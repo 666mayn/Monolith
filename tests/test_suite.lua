@@ -297,10 +297,11 @@ do
 
   -- zoom
   local lh = glue.host.lineHeight
+  local before = glue.fontSize
   key("=", { ctrl = true })
-  eq("code: zoom changes font size", glue.fontSize, 14)
+  eq("code: zoom changes font size", glue.fontSize, before + 1)
   key("0", { ctrl = true })
-  eq("code: ctrl+0 resets", glue.fontSize, 13)
+  eq("code: ctrl+0 resets", glue.fontSize, glue.DEFAULT_SIZE)
   print = REAL_PRINT
 end
 

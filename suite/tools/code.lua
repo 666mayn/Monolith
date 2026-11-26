@@ -8,6 +8,7 @@
 --   Ctrl+F find (Enter next, Shift+Enter previous)   F3 / Shift+F3   Ctrl+G go to line
 --   Ctrl+E  jump to the file:line of an error message on the clipboard
 --   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
+--   File menu (top-left, or Alt+F): New / Open... / Save / Save As...  (same actions as the keys above)
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
 
 local glue = require("suite.glue")
@@ -28,13 +29,15 @@ local C = {
   text = { 0.88, 0.90, 0.95, 1 }, dim = { 0.50, 0.54, 0.62, 1 },
   error = { 0.95, 0.40, 0.40, 1 }, line = { 0.19, 0.30, 0.52, 1 },
   bg = { 0.095, 0.105, 0.135, 1 },
+  bar = { 0.105, 0.115, 0.145, 1 }, menu = { 0.13, 0.145, 0.19, 1 }, menuSel = { 0.22, 0.34, 0.60, 1 },
 }
 
 local function tabH() return glue.host.lineHeight + 6 end
+local function topH() return tabH() * 2 end      -- menu bar row + doc tab row
 
 local function relayout()
   if not ws then return end
-  ws:setRect(rect[1], rect[2] + tabH(), rect[3], math.max(0, rect[4] - tabH()))
+  ws:setRect(rect[1], rect[2] + topH(), rect[3], math.max(0, rect[4] - topH()))
 end
 
 local function doc() return ws and ws.active end
@@ -149,6 +152,94 @@ local function zoom(delta)
   relayout()
 end
 
+-- Save for the menu: Save As when the file has no path yet
+local function saveActive()
+  local d = doc()
+  if not d then return end
+  if not d.path then saveAs(); return end
+  local ok, err = ws:save(d)
+  if not ok then shell.toast("Save failed: " .. tostring(err), 5, "error")
+  elseif d.error then shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
+  else shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
+end
+
+---------------------------------------------------------------- file menu --
+
+local menu = { open = false, sel = 1 }
+local menuRects = {}          -- { label = {x,y,w,h}, drop = {x,y,w,h}, rowH = n }
+
+local function menuItems()
+  local has = doc() ~= nil
+  return {
+    { label = "New",         key = "Ctrl+N",       enabled = true, run = function() ws:newFile(); relayout() end },
+    { label = "Open...",     key = "Ctrl+O",       enabled = true, run = quickOpen },
+    { label = "Save",        key = "Ctrl+S",       enabled = has,  run = saveActive },
+    { label = "Save As...",  key = "Ctrl+Shift+S", enabled = has,  run = saveAs },
+  }
+end
+
+local function inRect(x, y, r) return r and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
+
+local function openMenu()
+  menu.open, menu.sel = true, 1
+  for i, it in ipairs(menuItems()) do if it.enabled then menu.sel = i; break end end
+end
+
+-- index of the dropdown row under the mouse, or nil
+local function menuRowAt(x, y)
+  local r = menuRects.drop
+  if not menu.open or not inRect(x, y, r) then return nil end
+  local i = math.floor((y - r[2] - 2) / menuRects.rowH) + 1
+  return menuItems()[i] and i or nil
+end
+
+local function runMenuItem(i)
+  local it = menuItems()[i]
+  menu.open = false                       -- close first: the action may open a prompt
+  if it and it.enabled then it.run() end
+end
+
+local function menuStep(dir)
+  local items = menuItems()
+  local i = menu.sel
+  for _ = 1, #items do
+    i = (i - 1 + dir) % #items + 1
+    if items[i].enabled then menu.sel = i; return end
+  end
+end
+
+local function drawMenuBar(d, x, y, w, th)
+  local host = glue.host
+  d.rect(x, y, w, th, C.bar)
+  local lw = glue.textWidth("File") + 20
+  menuRects.label = { x, y, lw, th }
+  if menu.open then d.rect(x, y, lw, th, C.menuSel) end
+  d.text("File", x + 10, y + (th - host.lineHeight) / 2, menu.open and C.text or C.dim)
+end
+
+local function drawMenuDrop(d, x, y, th)
+  if not menu.open then menuRects.drop = nil; return end
+  local host = glue.host
+  local items = menuItems()
+  local rowH = host.lineHeight + 6
+  local widest = 0
+  for _, it in ipairs(items) do
+    widest = math.max(widest, glue.textWidth(it.label) + glue.textWidth("    " .. it.key))
+  end
+  local dw, dh = widest + 28, #items * rowH + 4
+  local dx, dy = x, y + th
+  menuRects.drop, menuRects.rowH = { dx, dy, dw, dh }, rowH
+  d.rect(dx - 1, dy - 1, dw + 2, dh + 2, C.line)
+  d.rect(dx, dy, dw, dh, C.menu)
+  for i, it in ipairs(items) do
+    local ry = dy + 2 + (i - 1) * rowH
+    if i == menu.sel and it.enabled then d.rect(dx, ry, dw, rowH, C.menuSel) end
+    local col = it.enabled and C.text or C.dim
+    d.text(it.label, dx + 12, ry + (rowH - host.lineHeight) / 2, col)
+    d.text(it.key, dx + dw - 12 - glue.textWidth(it.key), ry + (rowH - host.lineHeight) / 2, C.dim)
+  end
+end
+
 -- the view fired a non-editing command (see CodeView.keymap)
 function Code.onCommand(cmd, d)
   if cmd == "save" then
@@ -166,10 +257,23 @@ end
 
 --------------------------------------------------------------------- tool API --
 
+-- a fresh workspace for the current project (startup, and whenever the project changes)
+local function newWorkspace()
+  ws = code.Workspace.new(glue.host, { root = glue.projectRoot(), onCommand = Code.onCommand })
+  armedClose, armedT, lastFind = nil, 0, ""
+  menu.open = false
+  if glue.fs.read("main.lua") then ws:open("main.lua") end
+  relayout()
+end
+
 function Code.load(sh)
   shell = sh
-  ws = code.Workspace.new(glue.host, { root = glue.root(), onCommand = Code.onCommand })
-  if glue.fs.read("main.lua") then ws:open("main.lua") end
+  newWorkspace()
+end
+
+-- the shell only calls this when nothing is unsaved, so every tab can simply go
+function Code.projectChanged()
+  newWorkspace()
 end
 
 function Code.enter()
@@ -179,6 +283,7 @@ end
 
 function Code.leave()
   love.keyboard.setKeyRepeat(savedRepeat)
+  menu.open = false
 end
 
 function Code.layout(x, y, w, h)
@@ -202,26 +307,29 @@ function Code.update(dt)
 end
 
 function Code.draw(x, y, w, h)
-  if rect[1] ~= x or rect[2] ~= y or rect[3] ~= w or rect[4] ~= h or ws.rect[2] ~= y + tabH() then
+  if rect[1] ~= x or rect[2] ~= y or rect[3] ~= w or rect[4] ~= h or ws.rect[2] ~= y + topH() then
     rect = { x, y, w, h }
     relayout()
   end
   local d, host = glue.draw, glue.host
   d.rect(x, y, w, h, C.bg)
 
-  -- doc tab strip
   local th = tabH()
-  d.rect(x, y, w, th, C.tab)
+  drawMenuBar(d, x, y, w, th)
+
+  -- doc tab strip (second row)
+  local ty = y + th
+  d.rect(x, ty, w, th, C.tab)
   tabRects = {}
   local tx = x
   for _, t in ipairs(ws:tabs()) do
     local label = t.name .. (t.modified and " *" or "")
     local tw = glue.textWidth(label) + 20
     if t.active then
-      d.rect(tx, y, tw, th, C.tabActive)
-      d.rect(tx, y + th - 2, tw, 2, C.line)
+      d.rect(tx, ty, tw, th, C.tabActive)
+      d.rect(tx, ty + th - 2, tw, 2, C.line)
     end
-    d.text(label, tx + 10, y + (th - host.lineHeight) / 2,
+    d.text(label, tx + 10, ty + (th - host.lineHeight) / 2,
            t.doc.error and C.error or (t.active and C.text or C.dim))
     tabRects[#tabRects + 1] = { x = tx, w = tw, doc = t.doc }
     tx = tx + tw + 1
@@ -229,14 +337,16 @@ function Code.draw(x, y, w, h)
 
   local cur = doc()
   if cur then
-    cur.view.focused = true
+    cur.view.focused = not menu.open
     cur.view:draw(d)
   else
-    local msg = { "No file open", "", "Ctrl+P  open a file", "Ctrl+N  new file", "or drop a file on the window" }
+    local msg = { "No file open", "", "Ctrl+P  open a file", "Ctrl+N  new file", "Alt+F   File menu", "or drop a file on the window" }
     for i, line in ipairs(msg) do
-      d.text(line, x + 40, y + th + 40 + (i - 1) * host.lineHeight, i == 1 and C.text or C.dim)
+      d.text(line, x + 40, y + 2 * th + 40 + (i - 1) * host.lineHeight, i == 1 and C.text or C.dim)
     end
   end
+
+  drawMenuDrop(d, x, y, th)      -- last: the dropdown sits on top of the editor
 end
 
 function Code.status()
@@ -254,6 +364,14 @@ end
 
 function Code.keypressed(key, sc, isrepeat, mods)
   mods = mods or glue.mods()
+  if menu.open then                       -- the open menu owns the keyboard
+    if key == "escape" or (mods.alt and key == "f") then menu.open = false
+    elseif key == "up" then menuStep(-1)
+    elseif key == "down" then menuStep(1)
+    elseif key == "return" or key == "kpenter" then runMenuItem(menu.sel) end
+    return
+  end
+  if mods.alt and not mods.ctrl and key == "f" and not isrepeat then openMenu(); return end
   if mods.ctrl and not mods.alt then
     if (key == "p" or key == "o") and not isrepeat then quickOpen(); return
     elseif key == "n" and not isrepeat then ws:newFile(); relayout(); return
@@ -272,12 +390,24 @@ function Code.keypressed(key, sc, isrepeat, mods)
 end
 
 function Code.textinput(t)
+  if menu.open then return end            -- e.g. the character Alt+F types on some keyboards
   local d = doc()
   if d then d.view:textinput(t) end
 end
 
 function Code.mousepressed(x, y, button, presses)
-  if y < rect[2] + tabH() then
+  if button == 1 and inRect(x, y, menuRects.label) then      -- the "File" label toggles the menu
+    if menu.open then menu.open = false else openMenu() end
+    return
+  end
+  if menu.open then                       -- any other click: pick a row, or just dismiss
+    local i = menuRowAt(x, y)
+    menu.open = false
+    if button == 1 and i then runMenuItem(i) end
+    return
+  end
+  if y < rect[2] + tabH() then return end                    -- rest of the menu bar: nothing there
+  if y < rect[2] + topH() then
     for _, r in ipairs(tabRects) do
       if x >= r.x and x < r.x + r.w then
         ws.active = r.doc
@@ -292,6 +422,11 @@ function Code.mousepressed(x, y, button, presses)
 end
 
 function Code.mousemoved(x, y)
+  if menu.open then
+    local i = menuRowAt(x, y)
+    if i and menuItems()[i].enabled then menu.sel = i end
+    return
+  end
   local d = doc()
   if d then d.view:mousemoved(x, y) end
 end
@@ -302,6 +437,7 @@ function Code.mousereleased(x, y, button)
 end
 
 function Code.wheelmoved(dx, dy)
+  if menu.open then return end
   local d = doc()
   if d then d.view:wheelmoved(dx, dy, glue.mods()) end
 end

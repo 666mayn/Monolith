@@ -428,7 +428,17 @@ end
 
 ------------------------------------------------------------------ files --
 
+-- Optional I/O backend. A host (the Monolith Map tool) sets Map.io = { read = fn(path) -> text | nil, err,
+-- write = fn(path, text) -> true, where | false, err } so maps are read/written inside ITS project folder.
+-- Left nil, the love.filesystem / io.open behaviour below is used unchanged.
+Map.io = nil
+
 function Map.readFile(path)
+  if Map.io and Map.io.read then
+    local s, err = Map.io.read(path)
+    if s then return s end
+    return nil, err or ("cannot read " .. path)
+  end
   if love and love.filesystem and love.filesystem.getInfo(path) then
     return (love.filesystem.read(path))
   end
@@ -457,6 +467,7 @@ local function ensureDir(full)
 end
 
 function Map.writeFile(path, str)
+  if Map.io and Map.io.write then return Map.io.write(path, str) end
   if love and love.filesystem then
     if Map.writeToSource and not love.filesystem.isFused() then
       local src = love.filesystem.getSource()

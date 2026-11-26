@@ -8,24 +8,24 @@
 
 local glue = require("suite.glue")
 local Editor = require("map2d.editor")
+local MapCore = require("map2d.map")
 
 local Map = { id = "map", title = "Map" }
 
 local shell, ed
 local savedRepeat
 
--- every map under dir, one folder level deep: "demo", "mylevel/mylevel_full", ...
+-- every map under dir (inside the PROJECT), one folder level deep: "demo", "mylevel/mylevel_full", ...
 local function listMaps(dir)
   local out, seen = {}, {}
-  local fs = love.filesystem
   local function scan(d, prefix, depth)
-    for _, f in ipairs(fs.getDirectoryItems(d)) do
+    local dirs, files = glue.listFolder(d)
+    for _, f in ipairs(files) do
       local n = f:match("^(.*)%.lua$")
       if n and not seen[prefix .. n] then seen[prefix .. n] = true; out[#out + 1] = prefix .. n end
-      if not n and depth < 2 then
-        local info = fs.getInfo(d .. "/" .. f)
-        if info and info.type == "directory" then scan(d .. "/" .. f, prefix .. f .. "/", depth + 1) end
-      end
+    end
+    if depth < 2 then
+      for _, f in ipairs(dirs) do scan(d .. "/" .. f, prefix .. f .. "/", depth + 1) end
     end
   end
   scan(dir, "", 1)
@@ -33,8 +33,19 @@ local function listMaps(dir)
   return out
 end
 
+-- the map core reads/writes through the project (glue.fs), not love.filesystem / Monolith's own folder
+MapCore.io = {
+  read = function(path) return glue.fs.read(path) end,
+  write = function(path, text)
+    local ok, err = glue.fs.write(path, text)
+    if ok then return true, glue.realPath(path) or path end
+    return false, err
+  end,
+}
+
 local function create()
-  local first = "maps/test_room.lua"
+  local names = listMaps("maps")
+  local first = names[1] and ("maps/" .. names[1] .. ".lua") or nil   -- nil: start on a blank map
   ed = Editor.new{
     d = glue.draw, host = glue.host, textWidth = glue.textWidth,
     isDown = love.keyboard.isDown,
@@ -44,13 +55,18 @@ local function create()
     toast = function(text, secs, kind) shell.toast(text, secs, kind) end,
     listMaps = listMaps,
     mapDir = "maps", gameDir = "levels",
-    map = love.filesystem.getInfo(first) and first or nil,
+    map = first,
   }
   local x, y, w, h = shell.contentRect()
   ed:layout(x, y, w, h)
 end
 
 function Map.load(sh) shell = sh end
+
+-- a different project: its own maps/ and levels/. The shell only calls this when nothing is unsaved.
+function Map.projectChanged()
+  if ed then create() end      -- never entered yet: create() happens lazily in enter()
+end
 
 function Map.enter()
   savedRepeat = love.keyboard.hasKeyRepeat()

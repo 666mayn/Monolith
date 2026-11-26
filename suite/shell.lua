@@ -14,11 +14,15 @@
 --   mousepressed(x,y,button,presses)   mousereleased(x,y,button)   mousemoved(x,y,dx,dy)
 --   wheelmoved(dx,dy)   resize(w,h)   filedropped(file)
 --   status() -> string   shown in the status bar
+--   projectChanged(root) the project folder changed (Shell.openProject): drop anything cached from the old one.
+--                        Only called when no tool has unsaved work, so it is always safe to reset.
 --   dirty()  -> bool     unsaved work: tool-bar marker, and the window asks before closing
 -- Every call is wrapped: an error marks the tool as "faulted" (traceback shown in its panel,
 -- retried when you switch back to it) instead of crashing the app.
 --
--- SHELL KEYS   Alt+1..9  switch tool
+-- SHELL KEYS   Alt+1..9  switch tool      Ctrl+Shift+O  open project (folder with a main.lua)
+-- STARTUP      love . --project=C:/path/to/game   (or --project=none to edit Monolith itself)
+--              Without it the last opened project is reopened. A folder dropped on the window opens it.
 
 local glue = require("suite.glue")
 local paths = require("suite.paths")
@@ -114,6 +118,62 @@ local function layout()
   call(active, "layout", Shell.contentRect())
 end
 
+------------------------------------------------------------------- project --
+
+local function updateTitle()
+  local t = "Monolith"
+  if active then t = t .. " - " .. active.title end
+  if glue.hasProject() then t = t .. " - " .. glue.projectName() end
+  love.window.setTitle(t)
+end
+
+local function unsavedTools()
+  local dirty = {}
+  for _, tool in ipairs(tools) do
+    local ok, d = call(tool, "dirty")
+    if ok and d then dirty[#dirty + 1] = tool.title end
+  end
+  return dirty
+end
+
+-- Make `path` the project and tell every tool. Refuses while any tool has unsaved work.
+-- Returns true, or false + the reason (also shown as a toast unless quiet).
+function Shell.openProject(path, quiet)
+  local function fail(msg)
+    if not quiet then Shell.toast(msg, 5, "error") end
+    return false, msg
+  end
+  local dirty = unsavedTools()
+  if #dirty > 0 then return fail("Save or close unsaved work first (" .. table.concat(dirty, ", ") .. ")") end
+  local ok, err = glue.setProjectRoot(path)
+  if not ok then return fail(err) end
+  glue.rememberProject(glue.projectRoot())
+  for _, tool in ipairs(tools) do call(tool, "projectChanged", glue.projectRoot()) end
+  updateTitle()
+  if not quiet then Shell.toast("Project: " .. glue.projectName() .. "   (" .. glue.projectRoot() .. ")", 4, "ok") end
+  return true
+end
+
+-- Ctrl+Shift+O: pick a recent project or paste a folder path
+function Shell.openProjectPrompt()
+  local recents = glue.recentProjects()
+  Shell.prompt{
+    label = "Open project (folder with main.lua)",
+    items = #recents > 0 and recents or nil,
+    onSubmit = function(text, item)
+      text = text:match("^%s*(.-)%s*$")
+      -- a typed path that really is a project beats a fuzzy list match
+      local path = (text ~= "" and glue.isProject(text)) and text or item or text
+      if path == "" then return end
+      Shell.openProject(path)
+    end,
+  }
+end
+
+function Shell.directorydropped(path)
+  Shell.openProject(path)
+end
+
 ------------------------------------------------------------------ switching --
 
 function Shell.switch(id)
@@ -126,7 +186,7 @@ function Shell.switch(id)
   end
   active = tool
   tool.fault = nil
-  love.window.setTitle("Monolith - " .. tool.title)
+  updateTitle()
   layout()
   call(tool, "enter", Shell)
   Shell.toast(("%s   (Alt+1..%d switches tool)"):format(tool.title, #tools), 2)
@@ -143,10 +203,28 @@ function Shell.load(args)
   paths.install()
   glue.setFontSize(glue.DEFAULT_SIZE)
   love.graphics.setBackgroundColor(T.bg)
+
+  -- which project? --project=<path> | --project=none | else the last one opened | else Monolith itself
+  local wanted, wantedProject
+  for _, a in ipairs(args or {}) do
+    wanted = wanted or a:match("^%-%-tool=(.+)$")
+    wantedProject = wantedProject or a:match("^%-%-project=(.+)$")
+  end
+  local startupNote, startupKind
+  if wantedProject and wantedProject:lower() ~= "none" then
+    local ok, err = glue.setProjectRoot(wantedProject)
+    if ok then glue.rememberProject(glue.projectRoot())
+    else startupNote, startupKind = "--project: " .. tostring(err), "error"; print("[monolith] " .. startupNote) end
+  elseif not wantedProject then
+    local last = glue.recentProjects()[1]
+    if last then glue.setProjectRoot(last) end
+  end
+
+  -- the project must be known before the tools load: they read files from it
   for _, tool in ipairs(tools) do call(tool, "load", Shell) end
-  local wanted
-  for _, a in ipairs(args or {}) do wanted = wanted or a:match("^%-%-tool=(.+)$") end
   Shell.switch((wanted and byId[wanted] and wanted) or (tools[1] and tools[1].id))
+  if startupNote then Shell.toast(startupNote, 6, startupKind)
+  elseif glue.hasProject() then Shell.toast("Project: " .. glue.projectName() .. "   (Ctrl+Shift+O opens another)", 3.5) end
 end
 
 function Shell.update(dt)
@@ -248,6 +326,10 @@ function Shell.keypressed(key, sc, isrepeat)
   if prompt then
     prompt:keypressed(key, mods)
     pruneprompt()
+    return
+  end
+  if mods.ctrl and mods.shift and not mods.alt and key == "o" and not isrepeat then
+    Shell.openProjectPrompt()
     return
   end
   if mods.alt and not mods.ctrl and not isrepeat then

@@ -2,6 +2,7 @@
 --
 --   love .                  start (Code tool)
 --   love . --tool=map       start in another tool   (ids: code, map, ui)
+--   love . --project=C:/games/mygame   edit that game (--project=none: edit Monolith itself)
 --
 -- To add a tool: write suite/tools/<name>.lua (see the contract at the top of suite/shell.lua)
 -- and add one Shell.register(...) line below.
@@ -24,4 +25,5 @@ function love.mousereleased(x, y, b) Shell.mousereleased(x, y, b) end
 function love.mousemoved(x, y, dx, dy) Shell.mousemoved(x, y, dx, dy) end
 function love.wheelmoved(dx, dy)  Shell.wheelmoved(dx, dy) end
 function love.filedropped(file)   Shell.filedropped(file) end
+function love.directorydropped(path) Shell.directorydropped(path) end   -- drop a game folder = open it as the project
 function love.quit()              return Shell.quit() end   -- true = abort quit (unsaved changes)

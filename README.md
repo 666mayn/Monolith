@@ -10,6 +10,18 @@ One LÖVE window, several editors. Run with `love .` (LÖVE 11.5).
 
 `love . --tool=map` starts in another tool. Nothing needs to be dropped in: everything is in this folder.
 
+## Projects
+Monolith edits a **project**: a folder with a `main.lua` (a LÖVE game). Until you open one it edits itself.
+
+| How | What |
+|---|---|
+| `Ctrl+Shift+O` | pick a recent project, or paste a folder path (a path that is a real project beats a fuzzy list match) |
+| drop a folder on the window | opens it as the project |
+| `love . --project=C:/games/mygame` | start on that project (`--project=none` edits Monolith itself) |
+| (nothing) | the last opened project is reopened (list kept in `recent_projects.txt` in the save folder) |
+
+Opening a project is refused while any tool has unsaved work. The window title shows the project name. Paths must be absolute. Code (Ctrl+P, save, error-jump, external-change reload) and the Map tool (`<project>/maps`, `<project>/levels`, created on first save) follow the project.
+
 ## Map tool (2D)
 You look straight down at one layer (z) of a voxel map; the layers under it show through, darkened.
 Maps live in `maps/*.lua` in the **same format as the g3d map editor** (`g3d-mapedit` v1), so the 3D
@@ -43,6 +55,8 @@ press F5. (Gamepad input is not forwarded yet.) `suite/paths.lua` still makes th
 `require("ultimate_ui.ui_state")` style resolve to `ultimate_ui/src/`.
 
 ## Code tool keys
+`File` menu (top-left, or `Alt+F`; arrows + Enter, Esc closes): **New** `Ctrl+N` · **Open...** `Ctrl+O` · **Save** `Ctrl+S` · **Save As...** `Ctrl+Shift+S`. Save As creates missing folders.
+
 `Ctrl+P` open (fuzzy) · `Ctrl+N` new · `Ctrl+W` close (twice to discard) · `Ctrl+S` save · `Ctrl+Shift+S` save as ·
 `Ctrl+F` find (Enter / Shift+Enter) · `F3` · `Ctrl+G` go to line · `Ctrl+E` jump to the file:line of an error on the clipboard ·
 `Ctrl+PgUp/PgDn` switch file · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom · drop a file on the window to open it.
@@ -54,7 +68,7 @@ so it edits the project in place; CRLF files stay CRLF.
 main.lua            registers tools, forwards love.* callbacks to suite/shell
 conf.lua            window settings
 suite/shell.lua     tool bar, status bar, toasts, prompt, fault isolation, quit guard.  TOOL CONTRACT is at its top
-suite/glue.lua      the LÖVE adapter: host / draw / fs / mods / clip stack / font
+suite/glue.lua      the LÖVE adapter: host / draw / fs / mods / clip stack / font, editorRoot vs projectRoot, recent projects
 suite/prompt.lua    modal one-line input + fuzzy list (pure Lua)
 suite/paths.lua     require() fix-up for ultimate_ui/src
 suite/tools/*.lua   code, map, ui
@@ -79,6 +93,7 @@ No LÖVE needed. From the project root (Linux/macOS/WSL; `texlua` works too):
 - UI tool: no gamepad forwarding; no widget editor (use the template's own `love . --sandbox`, F11).
 - Not tested on Windows or macOS; Cmd is treated as Ctrl.
 - Nothing connects the tools to each other yet (e.g. open a map entity's script in Code).
+- Projects outside Monolith's folder: file listing (Ctrl+P) shells out to `ls` / `dir` (cached 3 s) because `love.filesystem` cannot see other folders; external changes are detected by polling file contents. Untested on Windows (a console window may flash per listing).
 
 ## Open questions
-- Should Code and Map share one project root / "open project" concept?
+- Run Project (F5 in Code) + a console panel.

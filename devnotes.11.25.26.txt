@@ -1,0 +1,170 @@
+LOVE2d-MONOLITH  -  DEV NOTES
+Last updated: 2026-11-26
+
+(Sections marked [PROPOSAL] are my suggested direction, not decisions. Edit freely.)
+
+
+1. THE GOAL
+-----------
+One LOVE2D window that is an all-in-one editor for LOVE2D games. A Godot-like
+workflow (open a project, edit code / maps / UI, press play) but NOT a clone of
+it. The aim is "good enough to springboard developers": get someone from an empty
+folder to a running game without leaving the window or installing other tools.
+
+
+2. WHERE WE ARE (today)
+-----------------------
+Three tools in one shell (Alt+1..3 switches):
+
+  Code   Edit / save / tabs / lint / find / go-to-line / error-jump / zoom.
+         NEW: File menu (File, or Alt+F): New, Open..., Save, Save As...
+         Save As creates missing folders. Fuzzy quick-open on Ctrl+P.
+  Map    Top-down 2D voxel map editor (map2d/). Same file format as the g3d
+         3D map editor. Play-test on F5 inside the editor.
+         NEW: reads/writes the PROJECT's maps/ and levels/ folders.
+  UI     Live previewer for the ultimate_ui template's menus.
+
+Project concept (new):
+  - A project is a folder containing main.lua.
+  - Ctrl+Shift+O opens one (recent list, or paste an absolute path).
+  - Dropping a folder on the window opens it.
+  - love . --project=<path>  (or --project=none to edit Monolith itself).
+  - Last project is reopened on startup (recent_projects.txt in the save folder).
+  - Opening a project is refused while any tool has unsaved work.
+  - Window title shows the project name.
+  - glue.editorRoot() = Monolith's own folder (fonts, ultimate_ui, ...)
+    glue.projectRoot() = the game being edited.
+
+Look: BoldPixels font (suite/fonts/boldpixels.ttf), default size 16.
+
+Architecture (keep this - it is working well):
+  - suite/shell.lua   owns the window; TOOL CONTRACT is documented at its top.
+                      Every tool call is wrapped: a crash faults ONE tool, not
+                      the app. Tools can implement projectChanged(root).
+  - suite/glue.lua    the only LOVE adapter for the code editor stack.
+  - code/, map2d/     pure Lua cores with injected host (testable without LOVE).
+  - Adding a tool = one file in suite/tools/ + one Shell.register line.
+  - Tests run with no LOVE (mock love):
+      luajit tests/test_code.lua && luajit tests/test_suite.lua && luajit tests/test_map2d.lua
+    (texlua also works.)  Currently 173 / 72 / 116 passing.
+
+Honest status: everything above has only been run in LOVE by you, on Windows.
+New project code (open project, Map-in-project, File menu) was written and
+checked against the mock tests / syntax only. Nothing is tested on macOS/Linux.
+
+
+3. KNOWN GAPS AND LOOSE ENDS
+----------------------------
+Project / files
+  - Paths for Open Project must be absolute (relative paths are rejected on
+    purpose; there is no cwd lookup).
+  - Listing folders outside Monolith shells out to ls / dir (cached 3 s) because
+    love.filesystem cannot see other folders. Windows may flash a console window;
+    mkdir for new folders (os.execute) does the same.
+  - External-change detection for non-Monolith projects polls file CONTENT once a
+    second (love.filesystem cannot stat them). Fine for small projects.
+  - Save As sets the document's path even if the write then fails.
+  - No file tree / sidebar, no rename / delete / new folder, no "new project".
+
+Code tool
+  - No Run Project (F5), no console panel.
+  - Autocomplete not wired; replace not wired (Buffer already has replaceAll).
+  - Single editor pane (no split), no multi-file search.
+
+Map tool
+  - After a project switch the map reloads (undo history resets).
+  - No palette delete (would renumber blocks), no multi-select, no region
+    copy/paste.
+  - No 3D view (the 3D editor is a separate project sharing the file format).
+
+UI tool
+  - No gamepad forwarding; no widget editor (use the template's own
+    love . --sandbox, F11). Not project-aware: previews Monolith's own ultimate_ui.
+
+Cross-cutting
+  - Tools do not talk to each other yet (e.g. open a map entity's script in Code).
+  - Cmd is treated as Ctrl on macOS; untested.
+  - "Loose odds and ends" you have noted - collect them in section 6 as they come
+    up so the polish pass has a list.
+
+
+4. DIRECTION TO 1.0
+--------------------------------
+Milestones in the order I would take them. Each one is meant to be small enough
+to finish and test before the next.
+
+M1  The run loop  (this is when it starts to feel like an engine editor)
+    - Run Project (F5 in Code): launch `love <projectRoot>` as a subprocess,
+      stdout/stderr redirected to a log file.
+    - Console panel that tails the log; Stop / Restart.
+    - Runtime errors jump to file:line (the Ctrl+E error-jump already exists).
+
+M2  Project workflow
+    - New Project: create a folder with a minimal main.lua + conf.lua template.
+    - File tree sidebar in Code (open, new file/folder, rename, delete).
+    - Project settings view for conf.lua (title, size, version).
+    - Make the UI tool project-aware (preview the project's own menus).
+
+M3  Code editor polish
+    - Find/replace, search across project, autocomplete (Lua symbols in the
+      project + LOVE API names), maybe split view.
+
+M4  Tools connected
+    - Open a map entity's script in Code; jump from an error to the map or asset.
+    - An asset browser (images/sounds) usable from Map entities and UI.
+    - Settle one shared concept of "scene / level / entity" across Map and UI.
+
+M5  Map tool completeness
+    - Multi-select, region copy/paste, palette delete, undo across tool switches.
+    - Decide the 3D question (stay 2D-only, or embed the g3d view).
+
+M6  Hardening and distribution
+    - Replace shell-outs (ls/dir/mkdir/popen) with one proper layer
+      (nativefs-style library or a tiny helper) behind glue.
+    - Windows / macOS / Linux pass; no flashing consoles.
+    - "Export / package project" to a .love (and ideally a fused build).
+    - Keybinding / theme settings that persist.
+
+1.0 means (draft acceptance checklist):
+    [ ] Create a new project from inside Monolith and run it with F5.
+    [ ] Edit code, a map and a UI menu of that project, run, see errors in the
+        console, jump to the failing line.
+    [ ] Nothing crashes the app (tool fault isolation holds); unsaved work is
+        never silently lost.
+    [ ] Works on Windows, macOS and Linux with no console flashes.
+    [ ] Tests cover the shell, glue, code core and map core; all pass without LOVE.
+    [ ] A README that gets a new user from download to first run in minutes.
+
+
+5. DESIGN PRINCIPLES (so we keep making consistent choices)
+-----------------------------------------------------------
+  - Godot-INSPIRED workflow, not a Godot clone. Prefer fewer, simpler things.
+  - Everything in one window; one broken tool never takes the app down.
+  - Edit real files in place (io.open on the project path); no hidden project
+    database. A project is just a folder a LOVE game can run from.
+  - Pure-Lua cores with an injected host; only glue touches love.*.
+  - Small steps, each testable, each leaving the app working.
+  - Be honest in the README about what is untested.
+
+
+6. LOOSE ENDS / POLISH LIST   (add items here as you spot them)
+---------------------------------------------------------------
+  -
+
+
+7. OPEN QUESTIONS
+-----------------
+  - Should the game run in a separate LOVE process (safest, simplest) or embedded
+    in the editor window (smoother, harder)? Proposal: separate process first.
+  - Scenes: does Map stay a voxel/level editor, or grow toward a general scene
+    editor with entities + scripts?
+  - How far should the UI tool go (previewer only, or a real widget editor)?
+  - Is 3D in scope for 1.0?
+  - Target platforms for 1.0 (Windows only vs all three)?
+
+
+RANDOM NOTES
+
+- Multi-Panel Support?
+	- Code editor on one monitor inside Monolith, Map Editor on another monitor inside Monolith, UI Editor on the third monitor
+	- Possible to create?
