@@ -1,14 +1,27 @@
-function love.load()
-    love.graphics.setBackgroundColor(0.08, 0.08, 0.1)
-end
+-- main.lua : Monolith entry point. Everything real lives in suite/.
+--
+--   love .                  start (Code tool)
+--   love . --tool=map       start in another tool   (ids: code, map, ui)
+--
+-- To add a tool: write suite/tools/<name>.lua (see the contract at the top of suite/shell.lua)
+-- and add one Shell.register(...) line below.
 
-function love.update(dt)
-end
+local Shell = require("suite.shell")
 
-function love.draw()
-    love.graphics.print("LOVE2d-Monolith", 20, 20)
-end
+Shell.register(require("suite.tools.code"))
+Shell.register(require("suite.tools.map"))
+Shell.register(require("suite.tools.ui"))
 
-function love.keypressed(key)
-    if key == "escape" then love.event.quit() end
-end
+function love.load(args)          Shell.load(args) end
+function love.update(dt)          Shell.update(dt) end
+function love.draw()              Shell.draw() end
+function love.resize(w, h)        Shell.resize(w, h) end
+function love.keypressed(k, sc, rep)  Shell.keypressed(k, sc, rep) end
+function love.keyreleased(k, sc)  Shell.keyreleased(k, sc) end
+function love.textinput(t)        Shell.textinput(t) end
+function love.mousepressed(x, y, b, touch, presses) Shell.mousepressed(x, y, b, presses) end
+function love.mousereleased(x, y, b) Shell.mousereleased(x, y, b) end
+function love.mousemoved(x, y, dx, dy) Shell.mousemoved(x, y, dx, dy) end
+function love.wheelmoved(dx, dy)  Shell.wheelmoved(dx, dy) end
+function love.filedropped(file)   Shell.filedropped(file) end
+function love.quit()              return Shell.quit() end   -- true = abort quit (unsaved changes)
