@@ -7,6 +7,9 @@ local Lexer     = require("code.lexer")
 local Errors    = require("code.errors")
 local CodeView  = require("code.view")
 local Workspace = require("code.workspace")
+local Console   = require("code.console")
+local Search    = require("code.search")
+local Complete  = require("code.complete")
 
 local passed, failed = 0, 0
 local function eq(name, got, want)
@@ -504,6 +507,117 @@ do
   ok("force close", ws:close(d, true))
   eq("doc removed", #ws.docs, n - 1)
   ok("active doc still valid", ws.active == nil or ws.active.buffer ~= nil)
+end
+
+------------------------------------------------------------------ console --
+do
+  local c = Console.new{ root = "C:/games/mygame" }
+  c:append("hello wor")
+  eq("console: partial line is held", #c.lines, 0)
+  c:append("ld\nError\n\nC:/games/mygame/main.lua:12: attempt to index nil\r\nstack traceback:\n")
+  eq("console: lines split on newline and CRLF", #c.lines, 6 - 1)   -- hello world, Error, "", main.lua..., stack traceback:
+  eq("console: first line text", c.lines[1].text, "hello world")
+  eq("console: plain line kind", c.lines[1].kind, "out")
+  eq("console: error line has relative file", c.lines[4].file, "main.lua")
+  eq("console: error line number", c.lines[4].line, 12)
+  eq("console: error line kind", c.lines[4].kind, "error")
+  c:append("\t[C]: in function 'error'\n\tsub/util.lua:7: in function 'f'\n[string \"x\"]:1: nope\n")
+  eq("console: [C] frame is not a jump", c.lines[6].file, nil)
+  eq("console: frame in a project file is a jump", c.lines[7].file, "sub/util.lua")
+  eq("console: [string] chunk is not a jump", c.lines[8].file, nil)
+  eq("console: firstError", c:firstError(), 4)
+  eq("console: nextJump from nothing", c:nextJump(nil, 1), 4)
+  eq("console: nextJump advances", c:nextJump(4, 1), 7)
+  eq("console: nextJump wraps", c:nextJump(7, 1), 4)
+  eq("console: nextJump backwards wraps", c:nextJump(4, -1), 7)
+  c:append("\27[31mred\27[0m text\n")
+  eq("console: ANSI colour codes are stripped", c.lines[#c.lines].text, "red text")
+  c:append("no newline yet")
+  c:flush()
+  eq("console: flush emits the partial line", c.lines[#c.lines].text, "no newline yet")
+  local v = c.version
+  c:clear()
+  ok("console: clear empties and bumps version", #c.lines == 0 and c.version > v)
+
+  local small = Console.new{ max = 5 }
+  for i = 1, 12 do small:add("line " .. i) end
+  eq("console: capped at max", #small.lines, 5)
+  eq("console: keeps the newest", small.lines[5].text, "line 12")
+  eq("console: drops the oldest", small.lines[1].text, "line 8")
+  eq("console: nextJump on no targets", small:nextJump(nil, 1), nil)
+end
+
+------------------------------------------------------------------- search --
+do
+  local files = { main = "local Player = 1\nprint(player)\n", sub = "-- nothing\r\n  return Player\n", bin = "a\0b needle", big = ("x"):rep(50) }
+  local function read(p) return files[p] end
+  local hits, info = Search.run({ "main", "sub", "bin", "missing" }, read, "player")
+  eq("search: lower-case needle ignores case", #hits, 3)
+  eq("search: hit file/line", hits[1].file .. ":" .. hits[1].line, "main:1")
+  eq("search: hit col is 0-based", hits[1].col, 6)
+  eq("search: text is trimmed", hits[3].text, "return Player")
+  eq("search: binary + unreadable skipped", info.skipped, 2)
+  hits = Search.run({ "main", "sub" }, read, "Player")
+  eq("search: a capital makes it case sensitive", #hits, 2)
+  ok("search: smartCase", Search.smartCase("aB") and not Search.smartCase("ab"))
+  hits = Search.run({ "main", "sub" }, read, "player", { matchCase = true })
+  eq("search: explicit matchCase", #hits, 1)
+  hits, info = Search.run({ "main", "sub" }, read, "e", { max = 2 })
+  ok("search: truncates at max", #hits == 2 and info.truncated)
+  hits = Search.run({ "big" }, read, "x", { maxBytes = 10 })
+  eq("search: oversize file skipped", #hits, 0)
+  eq("search: format", Search.format({ file = "a.lua", line = 3, text = "hi" }), "a.lua:3: hi")
+  hits = Search.run({ "main" }, read, "")
+  eq("search: empty needle finds nothing", #hits, 0)
+end
+
+---------------------------------------------------------------- complete --
+do
+  local function names(items) local t = {} for _, i in ipairs(items) do t[#t + 1] = i.text end return table.concat(t, ",") end
+  local function at(line, opts, col)
+    local ctx, prefix = Complete.contextAt(line, col or #line)
+    return names(Complete.candidates(prefix, ctx, opts)), ctx, prefix
+  end
+
+  local ctx, prefix, start = Complete.contextAt("  x = love.graphics.rec", 23)
+  eq("complete: ctx", ctx, "love.graphics"); eq("complete: prefix", prefix, "rec"); eq("complete: start col", start, 20)
+  ctx, prefix = Complete.contextAt("local pl", 8)
+  ok("complete: no ctx for a plain word", ctx == nil and prefix == "pl")
+  ctx, prefix = Complete.contextAt("player:mo", 9)
+  ok("complete: colon is a member access", ctx == "player" and prefix == "mo")
+  ctx = Complete.contextAt("a .. b", 6)
+  eq("complete: concat dots are not member access", ctx, nil)
+  ctx, prefix = Complete.contextAt("x = 12", 6)
+  ok("complete: digits are not a prefix", ctx == nil and prefix == "")
+  ctx, prefix = Complete.contextAt("love.", 5)
+  ok("complete: empty prefix after a dot", ctx == "love" and prefix == "")
+
+  eq("complete: love.graphics members", at("love.graphics.rect"), "rectangle")
+  eq("complete: love module list", (at("love.gra")), "graphics")
+  eq("complete: love callbacks", (at("love.mousep")), "mousepressed")
+  eq("complete: Lua library", (at("string.fo")), "format")
+  eq("complete: unknown names offer nothing without a source", (at("zzq")), "")
+  eq("complete: no ctx and no prefix offers nothing", (at("")), "")
+
+  local live = { "local playerSpeed = 1\nfunction player:move() end\nplayer.health = 3\nlocal o = {}\no.armor = 2" }
+  eq("complete: names from the open files", (at("playerS", { live = live })), "playerSpeed")
+  eq("complete: the word being typed is not offered", (at("playerSpeed", { live = live })), "")
+  eq("complete: members after obj.", (at("player.h", { live = live })), "health")
+  eq("complete: members after obj:", (at("player:m", { live = live })), "move")
+  eq("complete: keywords come first for a plain prefix", (at("fu", { live = live })):match("^[^,]*"), "function")
+  eq("complete: camel humps", (at("ps", { live = live })), "playerSpeed")
+  eq("complete: self. offers any member seen", (at("self.ar", { live = { "o.armor = 1" } })), "armor")
+
+  local idx = Complete.newIndex()
+  idx:set("a.lua", "-- comment only has banana\nlocal inventoryCount = 1\nfunction Inv.add() end")
+  eq("complete: project index supplies names", (at("inventoryC", { index = idx })), "inventoryCount")
+  eq("complete: comments are not indexed", (at("banan", { index = idx })), "")
+  eq("complete: project members", (at("Inv.a", { index = idx })), "add")
+  idx:set("a.lua", "local other = 1")
+  eq("complete: re-indexing replaces a file", (at("inventoryC", { index = idx })), "")
+  idx:remove("a.lua")
+  eq("complete: removed file is gone", idx:count(), 0)
+  eq("complete: limit", #Complete.candidates("s", nil, { limit = 3 }), 3)
 end
 
 print(("\n%d passed, %d failed"):format(passed, failed))

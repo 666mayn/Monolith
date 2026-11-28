@@ -38,7 +38,7 @@ MapCore.io = {
   read = function(path) return glue.fs.read(path) end,
   write = function(path, text)
     local ok, err = glue.fs.write(path, text)
-    if ok then return true, glue.realPath(path) or path end
+    if ok then return true, glue.projectName() .. "/" .. path end
     return false, err
   end,
 }
@@ -63,10 +63,15 @@ end
 
 function Map.load(sh) shell = sh end
 
--- a different project: its own maps/ and levels/. The shell only calls this when nothing is unsaved.
+-- an edited map that was never saved belongs to no project yet: it travels to the next one
+local function unsavedNew() return ed ~= nil and ed.path == nil and ed:isModified() end
+
+-- a different project: its own maps/ and levels/
 function Map.projectChanged()
-  if ed then create() end      -- never entered yet: create() happens lazily in enter()
+  if ed and not unsavedNew() then create() end      -- never entered yet: create() happens lazily in enter()
 end
+
+function Map.blocksSwitch() return ed ~= nil and ed.path ~= nil and ed:isModified() end
 
 function Map.enter()
   savedRepeat = love.keyboard.hasKeyRepeat()
@@ -95,6 +100,7 @@ function Map.wheelmoved(dx, dy) if ed then ed:wheelmoved(dx, dy) end end
 function Map.filedropped(file)
   if not ed then return end
   local name = file:getFilename():gsub("\\", "/")
+  if not glue.locate(name) then return shell.toast("Only maps inside your Monolith projects can be opened", 5, "error") end
   if not name:match("%.lua$") then return shell.toast("Drop a map .lua file", 3, "error") end
   ed:guard(function()
     local ok = file:open("r")

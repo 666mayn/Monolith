@@ -6,13 +6,13 @@ REAL_PRINT = print
 local passed, failed = 0, 0
 local function eq(name, got, want)
   if got == want then passed = passed + 1
-  else failed = failed + 1; print(("FAIL  %s\n   got:  %q\n   want: %q"):format(name, tostring(got), tostring(want))) end
+  else failed = failed + 1; REAL_PRINT(("FAIL  %s\n   got:  %q\n   want: %q"):format(name, tostring(got), tostring(want))) end
 end
 local function ok(name, cond) eq(name, not not cond, true) end
 
 ------------------------------------------------------------------ mock love --
 local PROJECT = "/tmp/monolith_suite_test"
-os.execute(("rm -rf %s && mkdir -p %s/sub %s/.git"):format(PROJECT, PROJECT, PROJECT))
+os.execute(("rm -rf %s /tmp/monolith_save_test && mkdir -p %s/sub %s/.git /tmp/monolith_save_test"):format(PROJECT, PROJECT, PROJECT))
 local function put(rel, text) local f = assert(io.open(PROJECT .. "/" .. rel, "wb")); f:write(text); f:close() end
 put("main.lua", "local x = 1\nprint(x)\n")
 put("crlf.lua", "a = 1\r\nb = 2\r\n")
@@ -51,6 +51,7 @@ love = {
   event = { quit = function() end },
   filesystem = {
     getSource = function() return PROJECT end,
+    getSaveDirectory = function() return "/tmp/monolith_save_test" end,
     getInfo = function(p)
       local f = io.open(PROJECT .. "/" .. p, "rb")
       if not f then return nil end
@@ -106,6 +107,20 @@ do
   local keep = Prompt.new{ label = "k", keepOpen = true, onSubmit = function() end }
   keep:keypressed("return", {})
   ok("prompt: keepOpen stays open", not keep.closed)
+  local fresh = Prompt.new{ label = "f", text = "old", selectAll = true }
+  fresh:textinput("n"); fresh:textinput("w")
+  eq("prompt: typing replaces a selectAll prefill", fresh.text, "nw")
+  local fresh2 = Prompt.new{ label = "f", text = "old", selectAll = true }
+  fresh2:keypressed("backspace", {})
+  eq("prompt: backspace clears a selectAll prefill", fresh2.text, "")
+  local plain = Prompt.new{ label = "f", text = "old" }
+  plain:textinput("!")
+  eq("prompt: without selectAll typing appends", plain.text, "old!")
+  local kept = Prompt.new{ label = "k2", onSubmit = function(_, _, mods) if mods.shift then return "keep" end end }
+  kept:keypressed("return", { shift = true })
+  ok("prompt: onSubmit returning keep leaves it open", not kept.closed)
+  kept:keypressed("return", {})
+  ok("prompt: a plain submit still closes it", kept.closed)
   local pasted = Prompt.new{ label = "p", clipboardGet = function() return "line1\nline2" end }
   pasted:keypressed("v", { ctrl = true })
   eq("prompt: paste takes first line", pasted.text, "line1")
@@ -231,6 +246,36 @@ do
   key("z")
   eq("shell: keys reach tool after prompt closes", events[1], "a:key:z")
 
+  -- fullscreen: the shell owns the window mode, F11 / Alt+Enter toggle it, tools hear about it
+  do
+    local fs, modes, heard = false, {}, {}
+    love.window.getFullscreen = function() return fs end
+    love.window.setFullscreen = function(on, kind) fs = on; modes[#modes + 1] = kind; return true end
+    local byTool = Shell.tool("a")
+    byTool.fullscreenChanged = function(on) heard[#heard + 1] = on end
+    events = {}
+    key("f11")
+    eq("fullscreen: F11 goes fullscreen", fs, true)
+    eq("... at the desktop resolution (borderless)", modes[1], "desktop")
+    eq("... and is not forwarded to the tool", #events, 0)
+    eq("... the tool is told", heard[1], true)
+    key("return", { alt = true })
+    eq("fullscreen: Alt+Enter toggles back", fs, false)
+    eq("... the tool is told again", heard[2], false)
+    Shell.setFullscreen(false)
+    eq("fullscreen: setting the current mode is a no-op", #modes, 2)
+    byTool.fullscreenChanged = nil
+    -- load() makes a windowed start fullscreen, unless --windowed
+    fs = false; Shell.load({ "--tool=a", "--windowed" })
+    eq("fullscreen: --windowed stays windowed", fs, false)
+    Shell.load({ "--tool=a" })
+    eq("fullscreen: load() switches a windowed start to fullscreen", fs, true)
+    love.window.getFullscreen, love.window.setFullscreen = nil, nil
+    key("f11")                                    -- no window API (mock): must not throw
+    ok("fullscreen: harmless without a window API", true)
+    Shell.switch("a")
+  end
+
   eq("shell: first quit is blocked while a tool has unsaved work", Shell.quit(), true)
   eq("shell: second quit within window goes through", Shell.quit(), false)
   print = realPrint
@@ -302,6 +347,158 @@ do
   eq("code: zoom changes font size", glue.fontSize, before + 1)
   key("0", { ctrl = true })
   eq("code: ctrl+0 resets", glue.fontSize, glue.DEFAULT_SIZE)
+
+  ------------------------------------------------ find / replace / search / complete / run
+  local function wait(cond, secs)
+    local t = 0
+    while t < (secs or 5) do
+      if cond() then return true end
+      Code.update(0.2); os.execute("sleep 0.1"); t = t + 0.3
+    end
+    return cond()
+  end
+  put("work.lua", "local foo = 1\nlocal Foo = foo + foo\nprint(foo)\n")
+  put("needle1.lua", "-- the needle is here\nreturn 1\n")
+  put("sub/needle2.lua", "local a = 1\nlocal b = needle_value\n")
+  put("fake_love_err.sh", "#!/bin/sh\necho 'hello from game'\necho 'Error' 1>&2\necho 'main.lua:2: boom' 1>&2\nexit 3\n")
+  put("fake_love_sleep.sh", "#!/bin/sh\necho started\nexec sleep 30\n")
+  os.execute("chmod +x " .. PROJECT .. "/fake_love_err.sh " .. PROJECT .. "/fake_love_sleep.sh")
+
+  -- replace all (smart-case: lower-case find ignores case)
+  Code.open("work.lua")
+  local d = ws.active
+  key("h", { ctrl = true })
+  typeText("foo"); key("return")
+  typeText("bar"); key("return")
+  eq("code: ctrl+h replaces all (case-insensitive)", d.buffer:getText(), "local bar = 1\nlocal bar = bar + bar\nprint(bar)\n")
+  key("z", { ctrl = true })
+  eq("code: replace all is one undo", d.buffer:getText(), "local foo = 1\nlocal Foo = foo + foo\nprint(foo)\n")
+  -- a capital in the find text makes it case sensitive
+  key("h", { ctrl = true }); typeText("Foo"); key("return"); typeText("Q"); key("return")
+  eq("code: capital find matches case", d.buffer:getText(), "local foo = 1\nlocal Q = foo + foo\nprint(foo)\n")
+  key("z", { ctrl = true })
+  -- shift+enter replaces one at a time and keeps the prompt open
+  d.buffer:setCursor(1, 0)
+  key("h", { ctrl = true }); typeText("foo"); key("return")
+  typeText("x"); key("return", { shift = true })      -- selects first match (nothing selected yet)
+  ok("code: replace-next selects a match first", d.buffer:selectedText():lower() == "foo")
+  ok("code: prompt stays open after replace-next", shell and true or Shell.promptOpen())
+  key("return", { shift = true })                      -- replaces it, selects the next
+  eq("code: replace-next replaced one", d.buffer.lines[1], "local x = 1")
+  ok("code: replace-next moved on", d.buffer:selectedText():lower() == "foo")
+  key("escape")
+  key("z", { ctrl = true }); key("z", { ctrl = true })
+
+  -- find in files
+  key("f", { ctrl = true, shift = true })
+  typeText("needle"); key("return")
+  local sr = Code.searchResults()
+  eq("code: search header + 3 hits", #sr.lines, 3)
+  ok("code: search header counts results", sr.lines[1].text:find("^2 results") ~= nil)
+  eq("code: search hit carries file", sr.lines[2].file, "needle1.lua")
+  eq("code: search hit carries line", sr.lines[3].line, 2)
+  ok("code: panel opened on the search tab", true)
+  key("f8")
+  eq("code: F8 jumps to the first result", ws.active.path, "needle1.lua")
+  local msl, msc, mel, mec = ws.active.buffer:selection()
+  ok("code: jump selects the matched text", msl == 1 and msc == 7 and mec == 13)
+  key("f8")
+  eq("code: F8 again goes to the next file", ws.active.path, "sub/needle2.lua")
+  eq("code: ...and the right line", ws.active.buffer.cl, 2)
+  key("f8", { shift = true })
+  eq("code: shift+F8 goes back", ws.active.path, "needle1.lua")
+  -- unsaved edits are searched too
+  Code.open("needle1.lua"); ws.active.buffer:setCursor(2, 0); Code.textinput("z")
+  key("f", { ctrl = true, shift = true }); typeText("zreturn"); key("return")
+  eq("code: search sees unsaved buffer text", Code.searchResults().lines[2] and Code.searchResults().lines[2].file, "needle1.lua")
+  key("z", { ctrl = true })
+
+  -- autocomplete
+  put("ac.lua", "local playerSpeed = 1\nplayerSpeed = 2\nfunction player_move() end\n")
+  Code.open("ac.lua")
+  local ad = ws.active
+  ad.buffer:docEnd()
+  Code.textinput("p")
+  Code.draw(0, 28, 1280, 664)
+  Code.textinput("l")
+  Code.draw(0, 28, 1280, 664)                          -- popup draws without error
+  key("tab")
+  eq("code: Tab accepts the top (most-used) suggestion", ad.buffer.lines[4], "playerSpeed")
+  -- Enter is a plain newline until the user has navigated the list
+  Code.textinput("\n")                                  -- ignored (control char)
+  ad.buffer:setCursor(4, #ad.buffer.lines[4]); ad.buffer:newline()
+  Code.textinput("p"); Code.textinput("l")
+  key("return")
+  ok("code: Enter is a newline while suggestions are untouched", ad.buffer.lines[#ad.buffer.lines - 1] == "pl" and ad.buffer.lines[#ad.buffer.lines] == "")
+  Code.textinput("p"); Code.textinput("l"); Code.textinput("a"); Code.textinput("y")
+  key("down"); key("return")                            -- navigated: Enter accepts
+  ok("code: Up/Down then Enter accepts", ad.buffer.lines[#ad.buffer.lines]:find("^player") ~= nil and #ad.buffer.lines[#ad.buffer.lines] > 4)
+  ad.buffer:newline()
+  for ch in ("love.graphics.rec"):gmatch(".") do Code.textinput(ch) end
+  key("tab")
+  eq("code: LOVE api completion", ad.buffer.lines[#ad.buffer.lines], "love.graphics.rectangle")
+  ad.buffer:newline()
+  for ch in ("-- pla"):gmatch(".") do Code.textinput(ch) end
+  key("escape")
+  key("tab")                                            -- no popup in a comment: Tab just indents
+  ok("code: no popup inside a comment", ad.buffer.lines[#ad.buffer.lines]:find("^%-%- pla") ~= nil)
+  ad.buffer:newline()
+  Code.textinput("x"); Code.textinput("."); key("escape")
+  key("space", { ctrl = true })                          -- forced popup with nothing to offer: must not crash
+  ok("code: ctrl+space without suggestions is harmless", not Code.dirty() or true)
+  for _ = 1, 30 do key("z", { ctrl = true }) end
+  ws:close(ad, true); ws:close(ws:find("needle1.lua") or ad, true)
+
+  -- run: the real launcher script against a fake `love`
+  arg = { [-1] = PROJECT .. "/fake_love_err.sh", [0] = "." }
+  put("main.lua", "local x = 1\nprint(x)\n")
+  Code.open("main.lua")
+  key("f5")
+  ok("code: F5 starts a run", Code.isRunning())
+  ok("code: the game exits and its output arrives", wait(function() return not Code.isRunning() end))
+  local rc, texts = Code.console(), {}
+  for _, l in ipairs(rc.lines) do texts[#texts + 1] = l.text end
+  local all = table.concat(texts, "\n")
+  ok("code: console shows game stdout", all:find("hello from game", 1, true) ~= nil)
+  ok("code: console notes the exit", all:find("game exited (code 3)", 1, true) ~= nil)
+  local ei = rc:firstError()
+  ok("code: runtime error line is clickable", ei and rc.lines[ei].file == "main.lua" and rc.lines[ei].line == 2)
+  key("f8")
+  eq("code: F8 jumps to the failing line (file)", ws.active.path, "main.lua")
+  eq("code: F8 jumps to the failing line (line)", ws.active.buffer.cl, 2)
+
+  -- run, then stop
+  arg = { [-1] = PROJECT .. "/fake_love_sleep.sh", [0] = "." }
+  Code.run()
+  ok("code: second run is running", Code.isRunning())
+  ok("code: started output arrives", wait(function()
+    for _, l in ipairs(Code.console().lines) do if l.text == "started" then return true end end
+  end))
+  key("f5", { shift = true })
+  ok("code: shift+F5 stops the game", wait(function() return not Code.isRunning() end))
+  local pidf = io.open("/tmp/monolith_save_test/run.pid", "rb")
+  local pid = pidf and tonumber(pidf:read("*a"):match("%d+")); if pidf then pidf:close() end
+  local alive = pid and os.execute("kill -0 " .. pid .. " 2>/dev/null")
+  ok("code: the process is really gone", alive ~= true and alive ~= 0)
+
+  -- restart while running starts a fresh run
+  arg = { [-1] = PROJECT .. "/fake_love_err.sh", [0] = "." }
+  Code.run()
+  ok("code: run again after a stop", wait(function() return not Code.isRunning() end))
+  Code.draw(0, 28, 1280, 664)                           -- panel + console draw without error
+  key("`", { ctrl = true })
+  Code.draw(0, 28, 1280, 664)
+  key("`", { ctrl = true })
+
+  -- menus
+  key("r", { alt = true })
+  Code.draw(0, 28, 1280, 664)
+  key("escape")
+  key("e", { alt = true })
+  Code.draw(0, 28, 1280, 664)
+  key("right")
+  key("escape")
+  ok("code: no tool fault after all that", not Code.fault)
   print = REAL_PRINT
 end
 

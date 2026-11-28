@@ -13,12 +13,9 @@
 --   }
 local Surfaces = {}
 
+-- One plain grey tile. Beginners create their own tile types from the editor ("+ New Tile Type").
 Surfaces.defaults = {
-  { id = "wall",     label = "Wall",     color = { 0.72, 0.33, 0.27 } },   -- brick red
-  { id = "concrete", label = "Concrete", color = { 0.55, 0.55, 0.58 } },   -- grey
-  { id = "ground",   label = "Ground",   color = { 0.30, 0.66, 0.30 } },   -- green
-  { id = "floor",    label = "Floor",    color = { 0.93, 0.82, 0.28 } },   -- yellow
-  { id = "ceiling",  label = "Ceiling",  color = { 0.58, 0.80, 0.93 } },   -- light blue
+  { id = "default", label = "Default", color = { 0.55, 0.55, 0.58 } },   -- grey
 }
 
 Surfaces.types = {}

@@ -2,7 +2,7 @@
 --
 --   love .                  start (Code tool)
 --   love . --tool=map       start in another tool   (ids: code, map, ui)
---   love . --project=C:/games/mygame   edit that game (--project=none: edit Monolith itself)
+--   love . --project=mygame            start with that project open
 --
 -- To add a tool: write suite/tools/<name>.lua (see the contract at the top of suite/shell.lua)
 -- and add one Shell.register(...) line below.

@@ -21,8 +21,16 @@ local mouseX, mouseY = 0, 0
 local TMP = "/tmp/map2d_test_maps"
 os.execute("rm -rf " .. TMP .. " && mkdir -p " .. TMP)
 
+-- the real default palette is ONE grey tile; most tests want several types to switch between
+local function manyTiles()
+  local p = {}
+  for i = 1, 8 do p[i] = { name = "tile" .. i, color = { i / 10, 0.5, 0.5 }, solid = true } end
+  return p
+end
+
 local function newEditor(extra)
   local o = {
+    palette = manyTiles,
     d = d, host = { lineHeight = 16, charWidth = 8 },
     isDown = function(...) for _, k in ipairs({ ... }) do if keys[k] then return true end end return false end,
     getMouse = function() return mouseX, mouseY end,
@@ -205,23 +213,141 @@ press(ed, "l"); frame(ed)
 ok("L (isolate) draws fewer cells on an empty upper layer", #calls <= rectsAll)
 
 --------------------------------------------------------------- palette --
+-- the out-of-the-box palette is a single grey "Default" tile
+do
+  local fresh = newEditor({ palette = false })
+  eq("fresh palette has one tile type", #fresh.map.palette, 1)
+  eq("... named Default", fresh.map.palette[1].name, "Default")
+  local c = fresh.map.palette[1].color
+  ok("... and it is grey", c[1] == c[2] or math.abs(c[1] - c[2]) < 0.1)
+  eq("starter floor uses it", fresh.map:get(3, 3, 0), 1)
+  eq("fresh map has no custom entity types", #fresh.map.entityTypes, 0)
+end
+
 ed = newEditor()
 local pal0 = #ed.map.palette
 ed.cur = 2; press(ed, ".")
 eq(". next block", ed.cur, 3)
 press(ed, ","); press(ed, ","); press(ed, ",")
 eq(", wraps around", ed.cur, pal0)
+
+-- "+ New Tile Type": a dialog with a name and a colour
+ed = newEditor(); frame(ed)
+local newTile
+for _, h in ipairs(ed.hits) do if h.hint and h.hint:find("^Make a new tile type") then newTile = h end end
+ok("right panel has a + New Tile Type button", newTile ~= nil)
 asked = {}
-ed:editColor(); asked[1].onSubmit("#ff0000")
-eq("colour edit applies", Editor.toHex(ed:curDef().color), "#ff0000")
-eq("palette edit marks the map modified", ed:isModified(), true)
+ed:mousepressed(newTile.x + 2, newTile.y + 2, 1); ed:mousereleased(newTile.x + 2, newTile.y + 2, 1)
+ok("clicking it opens the dialog", ed.dlg ~= nil)
+ok("dialog starts with the name prompt", asked[1] and asked[1].label:find("^Tile name") ~= nil)
+eq("a new item's prompt starts empty (typing replaces the default)", asked[1].text, "")
+asked[1].onSubmit("")
+eq("empty Enter keeps the default name", ed.dlg.name, "Tile 9")
+asked[1].onSubmit("  Lava  ")
+eq("name is trimmed", ed.dlg.name, "Lava")
+frame(ed); ok("dialog draws", #calls > 400)
+-- colour: hex field
+asked = {}; ed:dlgEditHex(); asked[1].onSubmit("#ff0000")
+eq("hex sets the colour", Editor.toHex(ed.dlg.color), "#ff0000")
 asked[1].onSubmit("nonsense")
-eq("bad colour rejected", Editor.toHex(ed:curDef().color), "#ff0000")
-ed:addBlockType(); eq("add block type", #ed.map.palette, pal0 + 1)
-asked = {}; ed:editSky(); asked[1].onSubmit("#102030")
+eq("bad hex is ignored", Editor.toHex(ed.dlg.color), "#ff0000")
+-- colour: square + hue bar
+frame(ed)
+local g = ed.dlgGeo
+ed:mousepressed(g.hx + 2, g.hy + (g.sq - 1) / 3, 1)              -- hue bar, a third of the way down = green-ish
+ok("hue bar picks a hue", ed.dlg.h > 0.3 and ed.dlg.h < 0.36)
+ed:mousemoved(g.sx + g.sq - 1, g.sy, 0, 0)                        -- drag into the top-right corner
+ed:mousepressed(g.sx + g.sq - 1, g.sy, 1)
+eq("square top-right = full saturation", math.floor(ed.dlg.s * 100), 100)
+eq("... and full value", math.floor(ed.dlg.v * 100), 100)
+ed:mousereleased(g.sx, g.sy, 1)
+eq("dragging stops on release", ed.dlg.drag, nil)
+local r, gg, b = Editor.hsv2rgb(0, 1, 1); eq("hsv red", r + gg + b, 1)
+local h2 = Editor.rgb2hsv(0.5, 0.5, 0.5, 0.7); eq("greys keep the old hue", h2, 0.7)
+-- preset swatch
+local preset
+for _, h in ipairs(ed.hits) do if h.modal and h.w == h.h and h.click and h.w < 60 then preset = h end end
+ok("quick-colour swatches exist", preset ~= nil)
+ed:dlgSetRGB(1, 1, 1); ed:mousepressed(preset.x + 1, preset.y + 1, 1)
+ok("clicking a swatch sets the colour", Editor.toHex(ed.dlg.color) ~= "#ffffff")
+-- clicks behind the dialog do nothing
+local before = ed.map.count
+ed:mousepressed(at(ed, 5, 5)); ed:mousereleased(at(ed, 5, 5))
+eq("clicks behind the dialog do not paint", ed.map.count, before)
+-- create
+ed:dlgSetRGB(1, 0, 0)
+press(ed, "return")
+eq("Enter creates the tile type", #ed.map.palette, 9)
+eq("... selected", ed.cur, 9)
+eq("... with the name", ed.map.palette[9].name, "Lava")
+eq("... and the colour", Editor.toHex(ed.map.palette[9].color), "#ff0000")
+eq("... solid by default", ed.map.palette[9].solid, true)
+eq("dialog closed", ed.dlg, nil)
+eq("palette change marks the map modified", ed:isModified(), true)
+-- empty name is refused, Esc cancels
+ed:newTileDialog(); ed.dlg.name = ""
+press(ed, "return"); ok("empty name keeps the dialog open", ed.dlg ~= nil)
+press(ed, "escape"); eq("Esc cancels", ed.dlg, nil); eq("... and creates nothing", #ed.map.palette, 9)
+-- edit the current tile
+ed:editTileDialog(); ed.dlg.name = "Lava2"; ed:dlgSetRGB(0, 1, 0); ed:dlgAccept()
+eq("edit applies the name", ed:curDef().name, "Lava2")
+eq("edit applies the colour", Editor.toHex(ed:curDef().color), "#00ff00")
+-- sky + solid
+ed:skyDialog(); ed:dlgSetRGB(16 / 255, 32 / 255, 48 / 255); ed:dlgAccept()
 eq("sky colour set", Editor.toHex(ed.map.sky), "#102030")
 ed:toggleSolid(); eq("solid toggle", ed:curDef().solid, false)
 do local r, g, b = Editor.parseHex("#fff"); eq("short hex", math.floor(r + g + b), 3) end
+-- keys do not leak through the dialog
+ed:newTileDialog(); local t0, l0 = ed.tool, ed.layer
+press(ed, "2"); press(ed, "e")
+eq("tool keys are ignored while the dialog is open", ed.tool, t0); eq("... layer keys too", ed.layer, l0)
+ed:dlgCancel()
+
+-- "+ New Entity": name + colour, saved with the map
+ed = newEditor(); press(ed, "5"); frame(ed)
+local newEnt
+for _, h in ipairs(ed.hits) do if h.hint and h.hint:find("^Make a new kind of entity") then newEnt = h end end
+ok("entity panel has a + New Entity button", newEnt ~= nil)
+asked = {}
+ed:mousepressed(newEnt.x + 2, newEnt.y + 2, 1)
+ok("entity dialog asks for a name", asked[1] and asked[1].label:find("^Entity name") ~= nil)
+asked[1].onSubmit("Chest"); ed:dlgSetRGB(0.9, 0.7, 0.1); ed:dlgAccept()
+eq("custom entity type exists", ed.entityIndex["Chest"] ~= nil, true)
+eq("... is first in the list", ed.entityTypes[1].name, "Chest")
+eq("... and selected", ed.entityType, "Chest")
+eq("... with its colour", Editor.toHex(ed.entityIndex["Chest"].color), "#e6b31a")
+eq("duplicate name refused", ed:addEntityType("Chest"), nil)
+eq("empty name refused", ed:addEntityType("  "), nil)
+eq("built-in names refused too", ed:addEntityType("light"), nil)
+click(ed, 4, 4)
+local chest = ed.map:firstEntity("Chest")
+ok("custom entity can be placed", chest ~= nil and chest.x == 4.5)
+frame(ed); ok("it draws", #calls > 100)
+local saved = ed.map:serialize()
+ok("custom types are written to the map file", saved:find("entity_types", 1, true) and saved:find('"Chest"', 1, true))
+local back = Map.deserialize(saved, "x")
+eq("... and read back", back.entityTypes[1] and back.entityTypes[1].name, "Chest")
+local ed2 = newEditor(); ed2:setMap(back, nil)
+eq("a reopened map shows the custom type", ed2.entityIndex["Chest"] ~= nil, true)
+ok("a map without custom types has no entity_types key", not Map.new():serialize():find("entity_types", 1, true))
+-- edit / delete
+ed:editEntityTypeDialog(); ed.dlg.name = "Crate"; ed:dlgAccept()
+eq("renamed", ed.entityIndex["Crate"] ~= nil and ed.entityIndex["Chest"] == nil, true)
+eq("placed entities follow the rename", chest.type, "Crate")
+ed:deleteEntityType()
+eq("cannot delete a type that is placed", ed.entityIndex["Crate"] ~= nil, true)
+ed.sel = chest; ed:deleteSelected(); ed:deleteEntityType()
+eq("unused custom type deletes", ed.entityIndex["Crate"], nil)
+eq("selection falls back to a built-in", ed.entityType ~= nil, true)
+ed.entityType = "light"; ed:deleteEntityType()
+eq("built-in types cannot be deleted", ed.entityIndex["light"] ~= nil, true)
+
+-- first-steps card
+ed = newEditor({ palette = false }); frame(ed)
+ok("tip shows on a fresh map", ed:tipVisible())
+click(ed, 4, 4)
+eq("tip goes away after the first edit", ed:tipVisible(), false)
+ed = newEditor(); ed.tipOff = true; eq("Got it hides it", ed:tipVisible(), false)
 
 ------------------------------------------------------------------ files --
 ed = newEditor(); click(ed, 4, 4)

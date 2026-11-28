@@ -59,7 +59,7 @@ local config = {
     -- Wired to Settings -> Other (see other_settings.lua)
     screenShakeIntensity = 1.0, -- multiply your shake magnitude by this (0 disables it)
     showFPS = false,            -- hud.drawFPS() only draws when this is true
-    fullscreen = false,         -- mirrored by the FULLSCREEN row; conf.lua starts windowed
+    fullscreen = true,          -- mirrored by the FULLSCREEN row; conf.lua should start fullscreen (t.window.fullscreen = true)
 }
 
 return config

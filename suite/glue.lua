@@ -5,16 +5,21 @@
 --
 --   glue.host   { lineHeight, charWidth, clipboardGet, clipboardSet, fs }   (metrics update in place)
 --   glue.draw   { rect, text, line, frame, clip, unclip }
---   glue.fs     { read, write, mtime }   real files via io.open, so projects can be edited in place
+--   glue.fs     { read, write, mtime }   files of the OPEN PROJECT only (see "filesystem" below)
 --   glue.mods() -> { ctrl, alt, shift }  (cmd counts as ctrl on macOS)
 --   glue.setFontSize(px) / glue.fontSize / glue.font
 --   glue.setBaseClip(x, y, w, h | nil)   outer clip that d.clip / d.unclip never escape
---   glue.editorRoot()   the folder Monolith itself runs from (its fonts, ultimate_ui, ...)
---   glue.projectRoot()  the folder of the game being edited (falls back to editorRoot until one is opened)
---   glue.root()         alias of projectRoot (older callers)
---   glue.setProjectRoot(path) / glue.isProject(path) / glue.hasProject() / glue.projectName()
---   glue.recentProjects() / glue.rememberProject(path)
---   glue.listFiles()    glue.listFolder(rel)    glue.listDir(realPath)    glue.mkdirs(realPath)
+--   glue.projectsDir()  real path of the folder that holds every project
+--   glue.listProjects() / glue.createProject(name) / glue.setProject(name | nil)
+--   glue.projectRoot()  real path of the open project, nil when none   (glue.root is an alias)
+--   glue.hasProject() / glue.projectName()
+--   glue.relPath(path)  project-relative form of a path, nil when it is not inside the open project
+--   glue.locate(path)   real path -> project name, path inside it (nil when outside the projects folder)
+--   glue.fileName(text) tidy a typed file name for saving, or nil + reason
+--   glue.exists(rel, project) / glue.writeFile(project, rel, text)
+--   glue.listFiles(project)    glue.listFolder(rel)
+--   glue.startGame(root) -> job | nil, err   run `love <root>` detached, output to a log in the save folder
+--   glue.stopGame(job)   glue.readLog(job) -> new text since the last call   (job = { log, pid, offset })
 
 local glue = {}
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
@@ -146,223 +151,83 @@ host.clipboardGet = function() return love.system.getClipboardText() or "" end
 host.clipboardSet = function(s) love.system.setClipboardText(s or "") end
 
 ------------------------------------------------------------------- filesystem --
--- love.filesystem can only WRITE inside the save folder, so project files are read/written with
--- io.open on the real path.
+-- Monolith's own source code is NOT editable from inside Monolith.
 --
--- Two roots exist:
---   editorRoot   where Monolith itself lives (love.filesystem.getSource()). Its own assets
---                (fonts, ultimate_ui, ...) are always loaded from here through love.filesystem.
---   projectRoot  the game being edited. Every project-relative path ("main.lua", "maps/x.lua")
---                is resolved against it. Until a project is opened it IS the editorRoot, so
---                `love .` still edits Monolith in place.
--- From a fused exe / .love file there is no real editor folder: paths then fall back to the save
--- folder (unless a project has been opened). mtime comes from love.filesystem.getInfo when the
--- project is the editor folder (love.filesystem can see it); otherwise from a content signature.
+-- Every project is a folder inside <Monolith folder>/my_projects/. The editor tools can list, read,
+-- write and run files there and nowhere else: all of it goes through this section, which only
+-- accepts paths inside the OPEN project.
+--
+-- love.filesystem can list and read that folder but only writes to LÖVE's save folder, so files are
+-- written with io.open on the real path. This needs Monolith to run from a folder (`love .`), not
+-- from a .love file or fused exe.
+-- love.filesystem shows the Monolith folder and the save folder as one merged tree, so anything that
+-- resolves to the SAVE folder is treated as not existing (see info()).
 
-local editorDir    -- string, or false when there is no real editor folder
-function glue.editorRoot()
-  if editorDir == nil then
-    local src = love.filesystem.getSource()
-    local f = src and io.open(src .. "/main.lua", "rb")
-    if f then f:close(); editorDir = (src:gsub("\\", "/")):gsub("/+$", "") else editorDir = false end
-  end
-  return editorDir or nil
-end
+glue.PROJECTS = "my_projects"
 
-local projectDir   -- string (absolute, forward slashes, no trailing slash) or nil
-
-function glue.projectRoot() return projectDir or glue.editorRoot() end
-glue.root = glue.projectRoot
-
-local function isAbsolute(p) return p:match("^/") or p:match("^%a:[/\\]") or p:match("^\\\\") end
-glue.isAbsolute = isAbsolute
-
--- trim, drop surrounding quotes ("Copy as path" on Windows adds them), forward slashes, no trailing "/"
-local function cleanPath(p)
-  p = tostring(p or ""):match("^%s*\"?(.-)\"?%s*$")
-  p = p:gsub("\\", "/"):gsub("/+$", "")
-  return p
-end
-
-local function readable(path)
-  local f = io.open(path, "rb")
-  if f then f:close(); return true end
-  return false
-end
-
--- an absolute folder that holds a main.lua
-function glue.isProject(path)
-  path = cleanPath(path)
-  return path ~= "" and isAbsolute(path) and readable(path .. "/main.lua") or false
-end
-
--- true once a project OTHER than the editor's own folder is open
-function glue.hasProject()
-  return projectDir ~= nil and projectDir ~= glue.editorRoot()
-end
-
-function glue.projectName()
-  local root = glue.projectRoot()
-  return root and (root:match("([^/]+)$") or root) or "(save folder)"
-end
-
-function glue.realPath(path)
-  if isAbsolute(path) then return path end
-  local root = glue.projectRoot()
-  return root and (root .. "/" .. path) or nil
-end
-
--- the project-relative form of a path, or nil when it is outside the project
-function glue.relPath(path)
-  path = path:gsub("\\", "/")
-  local root = glue.projectRoot()
-  if not isAbsolute(path) then return (path:gsub("^%./", "")) end
-  if root and path:sub(1, #root + 1) == root .. "/" then return path:sub(#root + 2) end
-  return nil
-end
-
-local crlf = {}   -- paths that were CRLF on disk: written back the same way (Buffer works in LF)
-
-local fileListCache   -- { t = os.time(), list = {...} } for external projects (listing shells out)
-
--- Make `path` the project. Returns true, or nil + a message that is fit for a toast.
-function glue.setProjectRoot(path)
-  path = cleanPath(path)
-  if path == "" then return nil, "No folder given" end
-  if not isAbsolute(path) then return nil, "Use an absolute path (C:/games/mygame or /home/me/mygame)" end
-  if not readable(path .. "/main.lua") then return nil, "No main.lua in " .. path end
-  projectDir = path
-  crlf = {}                  -- line-ending memory is per path: stale across projects
-  fileListCache = nil
-  return true
-end
-
-local RECENT_FILE, RECENT_MAX = "recent_projects.txt", 8
-
--- most recent first; folders that no longer hold a main.lua are dropped
-function glue.recentProjects()
-  local out = {}
-  local text = love.filesystem.read(RECENT_FILE)
-  if type(text) == "string" then
-    for line in text:gmatch("[^\r\n]+") do
-      if glue.isProject(line) then out[#out + 1] = cleanPath(line) end
-    end
-  end
-  return out
-end
-
-function glue.rememberProject(path)
-  path = cleanPath(path)
-  local list = { path }
-  for _, p in ipairs(glue.recentProjects()) do
-    if p ~= path and #list < RECENT_MAX then list[#list + 1] = p end
-  end
-  pcall(love.filesystem.write, RECENT_FILE, table.concat(list, "\n") .. "\n")
-end
-
-local fs = {}
-glue.fs = fs
-host.fs = fs
-
-function fs.read(path)
-  local real = glue.realPath(path)
-  local text, err
-  if real then
-    local f
-    f, err = io.open(real, "rb")
-    if f then text = f:read("*a"); f:close() end
-  else
-    text, err = love.filesystem.read(path)
-  end
-  if not text then return nil, tostring(err or ("cannot read " .. path)) end
-  crlf[path] = text:find("\r\n", 1, true) ~= nil or nil
-  return text
-end
-
-function fs.write(path, text)
-  if crlf[path] then text = text:gsub("\n", "\r\n") end
-  local real = glue.realPath(path)
-  if real then
-    local f, err = io.open(real, "wb")
-    if not f then
-      -- most likely a folder that does not exist yet (Save As "scripts/new.lua"): make it and retry
-      local dir = real:match("^(.*)[/\\][^/\\]*$")
-      if dir and dir ~= "" and glue.mkdirs(dir) then f, err = io.open(real, "wb") end
-    end
-    if not f then return nil, tostring(err) end
-    f:write(text); f:close()
-    return true
-  end
-  return love.filesystem.write(path, text)
-end
-
--- cheap content signature: length + 32-bit rolling hash (compared with ==, so a string is fine)
-local function signature(text)
-  local h, n = 0, #text
-  for i = 1, n, 4096 do
-    for _, b in ipairs({ text:byte(i, math.min(i + 4095, n)) }) do h = (h * 31 + b) % 4294967296 end
-  end
-  return n .. ":" .. h
-end
-
-function fs.mtime(path)
-  local root = glue.projectRoot()
-  if root and root ~= glue.editorRoot() then
-    -- external project: love.filesystem cannot stat it, so poll the content instead
-    local real = glue.realPath(path)
-    local f = real and io.open(real, "rb")
-    if not f then return nil end
-    local text = f:read("*a"); f:close()
-    return signature(text or "")
-  end
-  local rel = glue.relPath(path)
-  local info = rel and love.filesystem.getInfo(rel)
-  return info and info.modtime or nil
-end
-
--- project-relative paths of editable text files, for Ctrl+P
-glue.TEXT_EXT = { lua = 1, md = 1, txt = 1, json = 1, glsl = 1, frag = 1, vert = 1, cfg = 1, toml = 1,
-                  csv = 1, ini = 1, yml = 1, yaml = 1, bat = 1, sh = 1, py = 1, gitignore = 1 }
-glue.SKIP_DIRS = { [".git"] = 1, node_modules = 1, build = 1, dist = 1, [".idea"] = 1, [".vscode"] = 1 }
+local projectName_     -- name of the open project, or nil
+local crlf = {}        -- paths that were CRLF on disk: written back the same way (Buffer works in LF)
 
 local function isWindows() return love.system and love.system.getOS and love.system.getOS() == "Windows" end
+
+local function slashes(p) return (tostring(p or ""):gsub("\\", "/")) end
+
+local function saveReal(name)
+  local dir = love.filesystem.getSaveDirectory()
+  if not dir then return nil end
+  return slashes(dir):gsub("/+$", "") .. "/" .. name
+end
+
+local function isAbsolute(p) return (p:match("^/") or p:match("^%a:[/\\]") or p:match("^\\\\")) and true or false end
+glue.isAbsolute = isAbsolute
+
+function glue.projectsDir()
+  local src = love.filesystem.getSource()
+  if not src then return nil end
+  return slashes(src):gsub("/+$", "") .. "/" .. glue.PROJECTS
+end
+
+-- love.filesystem.getInfo, limited to things that really live in Monolith's folder
+local function info(vpath)
+  local i = love.filesystem.getInfo(vpath)
+  if not i then return nil end
+  local real = love.filesystem.getRealDirectory and love.filesystem.getRealDirectory(vpath)
+  local save = love.filesystem.getSaveDirectory()
+  if real and save and slashes(real):gsub("/+$", "") == slashes(save):gsub("/+$", "") then return nil end
+  return i
+end
+
+-- "a/./b" -> "a/b"; nil for anything that could climb out of a folder or confuse the OS
+local function safeRel(p)
+  local out = {}
+  for seg in slashes(p):gmatch("[^/]+") do
+    if seg ~= "." then
+      if seg:find('[%c:*?"<>|]') or seg:find("[%. ]$") then return nil end   -- covers ".."
+      out[#out + 1] = seg
+    end
+  end
+  if #out == 0 then return nil end
+  return table.concat(out, "/")
+end
+
+-- an absolute path with the projects folder taken off the front, or nil when it is somewhere else
+local function underProjects(path)
+  local base = glue.projectsDir()
+  if not base then return nil end
+  local p = slashes(path)
+  local head, want = p:sub(1, #base + 1), base .. "/"
+  if isWindows() then head, want = head:lower(), want:lower() end
+  if head ~= want then return nil end
+  return p:sub(#base + 2)
+end
 
 local function shellQuote(sv)
   if isWindows() then return '"' .. (sv:gsub('"', "")) .. '"' end
   return "'" .. (sv:gsub("'", "'\\''")) .. "'"
 end
 
--- Directory listing of a REAL folder (love.filesystem cannot see folders outside the editor).
--- Returns dirs, files (names only). Shells out, so keep calls few. Empty lists on failure.
-function glue.listDir(real)
-  local dirs, files = {}, {}
-  if isWindows() then
-    local winPath = shellQuote((real:gsub("/", "\\")))
-    local function run(flag, into)
-      local h = io.popen("dir /b /a:" .. flag .. " " .. winPath .. " 2>nul")
-      if not h then return end
-      for line in h:lines() do
-        line = line:gsub("\r$", "")
-        if line ~= "" then into[#into + 1] = line end
-      end
-      h:close()
-    end
-    run("d", dirs); run("-d", files)
-  else
-    local h = io.popen("ls -1Ap " .. shellQuote(real) .. " 2>/dev/null")
-    if h then
-      for line in h:lines() do
-        if line:sub(-1) == "/" then dirs[#dirs + 1] = line:sub(1, -2)
-        elseif line ~= "" then files[#files + 1] = line end
-      end
-      h:close()
-    end
-  end
-  return dirs, files
-end
-
 -- make a REAL folder (and its parents) if it is missing. Returns true when it exists afterwards.
-function glue.mkdirs(real)
+local function mkdirs(real)
   local function exists()
     local f = io.open(real .. "/.monolith_probe", "wb")
     if f then f:close(); os.remove(real .. "/.monolith_probe"); return true end
@@ -374,39 +239,220 @@ function glue.mkdirs(real)
   return exists()
 end
 
--- one folder of the PROJECT (project-relative, "" = the root): returns dirs, files (names only)
-function glue.listFolder(rel)
-  rel = (rel or ""):gsub("\\", "/"):gsub("/+$", "")
-  local root = glue.projectRoot()
-  if root and root ~= glue.editorRoot() then
-    return glue.listDir(rel == "" and root or (root .. "/" .. rel))
-  end
-  local dirs, files = {}, {}
-  for _, name in ipairs(love.filesystem.getDirectoryItems(rel)) do
-    local info = love.filesystem.getInfo(rel == "" and name or (rel .. "/" .. name))
-    if info and info.type == "directory" then dirs[#dirs + 1] = name else files[#files + 1] = name end
-  end
-  return dirs, files
+------------------------------------------------------------------- projects --
+
+function glue.makeProjectsFolder()
+  local dir = glue.projectsDir()
+  return dir ~= nil and mkdirs(dir)
 end
+
+local function validListed(name)
+  return name:sub(1, 1) ~= "." and safeRel(name) == name and not name:find("/")
+end
+
+-- every project, alphabetically
+function glue.listProjects()
+  local out = {}
+  if not info(glue.PROJECTS) then return out end
+  for _, name in ipairs(love.filesystem.getDirectoryItems(glue.PROJECTS)) do
+    local i = validListed(name) and info(glue.PROJECTS .. "/" .. name)
+    if i and i.type == "directory" then out[#out + 1] = name end
+  end
+  table.sort(out, function(a, b) return a:lower() < b:lower() end)
+  return out
+end
+
+-- the listed spelling of a project name (case-insensitive, as Windows folders are), or nil
+function glue.findProject(name)
+  name = tostring(name or ""):lower()
+  for _, p in ipairs(glue.listProjects()) do
+    if p:lower() == name then return p end
+  end
+end
+
+local RESERVED = { con = 1, prn = 1, aux = 1, nul = 1 }
+for i = 1, 9 do RESERVED["com" .. i], RESERVED["lpt" .. i] = 1, 1 end
+
+-- Returns the new project's name, or nil + a message that is fit for a toast.
+function glue.createProject(name)
+  name = tostring(name or ""):match("^%s*(.-)%s*$")
+  if name == "" then return nil, "Type a name for the project" end
+  if #name > 48 or not name:match("^[A-Za-z0-9][A-Za-z0-9 _%-]*$") or RESERVED[name:lower()] then
+    return nil, "Project names: letters, numbers, spaces, - and _ (up to 48)"
+  end
+  if glue.findProject(name) then return nil, "A project named " .. glue.findProject(name) .. " already exists" end
+  local dir = glue.projectsDir()
+  if not dir or not mkdirs(dir .. "/" .. name) or not glue.findProject(name) then
+    return nil, "Could not create a folder in " .. tostring(dir)
+  end
+  return name
+end
+
+-- Open a project by name (nil closes it). Returns true, or nil + message.
+function glue.setProject(name)
+  if name ~= nil then
+    local found = glue.findProject(name)
+    if not found then return nil, "No project named " .. tostring(name) end
+    name = found
+  end
+  projectName_ = name
+  crlf = {}                  -- line-ending memory is per path: stale across projects
+  return true
+end
+
+function glue.hasProject() return projectName_ ~= nil end
+function glue.projectName() return projectName_ end
+function glue.projectRoot() return projectName_ and (glue.projectsDir() .. "/" .. projectName_) or nil end
+glue.root = glue.projectRoot
+
+-- real path (e.g. a dropped file) -> project name, path inside it ("" for the project folder itself)
+function glue.locate(path)
+  local rest = underProjects(path)
+  if not rest then return nil end
+  local name, rel = rest:gsub("/+$", ""):match("^([^/]+)/?(.*)$")
+  name = name and glue.findProject(name)
+  if not name then return nil end
+  if rel ~= "" then
+    rel = safeRel(rel)
+    if not rel then return nil end
+  end
+  return name, rel
+end
+
+-- the project-relative form of a path, or nil when it is not inside the open project
+function glue.relPath(path)
+  if not projectName_ or type(path) ~= "string" then return nil end
+  if isAbsolute(path) then
+    local name, rel = glue.locate(path)
+    if name ~= projectName_ or rel == "" then return nil end
+    return rel
+  end
+  return safeRel(path)
+end
+
+---------------------------------------------------------------------- files --
+
+-- editable text files: what Open lists, and what Save As will create
+glue.TEXT_EXT = { lua = 1, md = 1, txt = 1, json = 1, glsl = 1, frag = 1, vert = 1, cfg = 1, toml = 1,
+                  csv = 1, ini = 1, yml = 1, yaml = 1, bat = 1, sh = 1, py = 1, gitignore = 1 }
+glue.SKIP_DIRS = { [".git"] = 1, node_modules = 1, build = 1, dist = 1, [".idea"] = 1, [".vscode"] = 1 }
 
 local function wantedFile(name)
   local ext = name:match("%.([%w_]+)$")
   return ext and glue.TEXT_EXT[ext:lower()]
 end
 
+-- a typed Save As name -> clean project-relative path (".lua" added when there is no extension)
+function glue.fileName(text)
+  text = slashes(tostring(text or ""):match("^%s*(.-)%s*$"))
+  if text == "" then return nil, "Type a file name" end
+  local rel = not isAbsolute(text) and text:sub(-1) ~= "/" and safeRel(text)
+  if not rel then return nil, "Use a name inside the project, like main.lua or scripts/player.lua" end
+  if not rel:match("[^/]+$"):find("%.") then rel = rel .. ".lua" end
+  if not wantedFile(rel) then return nil, "Monolith saves text files (.lua, .txt, .md, .json ...)" end
+  return rel
+end
+
+local function vpath(project, rel) return glue.PROJECTS .. "/" .. project .. "/" .. rel end
+
+-- is there a file or folder at rel in `project` (default: the open one)?
+function glue.exists(rel, project)
+  project = project or projectName_
+  rel = project and safeRel(rel)
+  return rel ~= nil and info(vpath(project, rel)) ~= nil
+end
+
+local function writeAt(project, rel, text)
+  local dir = rel:match("^(.*)/[^/]*$")
+  local root = glue.projectsDir() .. "/" .. project
+  if dir and not mkdirs(root .. "/" .. dir) then return nil, "cannot create folder " .. dir end
+  local f, err = io.open(root .. "/" .. rel, "wb")
+  if not f then return nil, tostring(err or "write failed") end
+  local ok, werr = f:write(text)
+  local closed, cerr = f:close()
+  if not ok or not closed then return nil, tostring(werr or cerr or "write failed") end
+  return true
+end
+
+-- write into a named project, which need not be the open one (Save As into another project)
+function glue.writeFile(project, rel, text)
+  local name = glue.findProject(project)
+  if not name then return nil, "No project named " .. tostring(project) end
+  local clean = safeRel(rel)
+  if not clean or isAbsolute(rel) then return nil, "That file name is not allowed" end
+  return writeAt(name, clean, text)
+end
+
+local fs = {}
+glue.fs = fs
+host.fs = fs
+
+local function refuse() return nil, projectName_ and "That file is outside the open project" or "No project open (make or open one from File in the Code tool)" end
+
+function fs.read(path)
+  local rel = glue.relPath(path)
+  if not rel then return refuse() end
+  local p = vpath(projectName_, rel)
+  local i = info(p)
+  if not i or i.type ~= "file" then return nil, "cannot read " .. path end
+  local text, err = love.filesystem.read(p)
+  if type(text) ~= "string" then return nil, tostring(err or ("cannot read " .. path)) end
+  crlf[rel] = text:find("\r\n", 1, true) ~= nil or nil
+  return text
+end
+
+function fs.write(path, text)
+  local rel = glue.relPath(path)
+  if not rel then return refuse() end
+  if crlf[rel] then text = text:gsub("\r?\n", "\r\n") end
+  return writeAt(projectName_, rel, text)
+end
+
+function fs.mtime(path)
+  local rel = glue.relPath(path)
+  local i = rel and info(vpath(projectName_, rel))
+  if not i or not i.modtime then return nil end
+  return i.modtime .. ":" .. tostring(i.size or "")
+end
+
+-- one folder of the open project (project-relative, "" = the root): returns dirs, files (names only)
+function glue.listFolder(rel)
+  local dirs, files = {}, {}
+  if not projectName_ then return dirs, files end
+  rel = slashes(rel):gsub("/+$", "")
+  if rel ~= "" then
+    rel = safeRel(rel)
+    if not rel then return dirs, files end
+  end
+  local dir = glue.PROJECTS .. "/" .. projectName_ .. (rel ~= "" and ("/" .. rel) or "")
+  if not info(dir) then return dirs, files end
+  for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
+    local i = info(dir .. "/" .. name)
+    if i and i.type == "directory" then dirs[#dirs + 1] = name elseif i then files[#files + 1] = name end
+  end
+  return dirs, files
+end
+
 local MAX_DEPTH = 10
-local function listExternal(root, limit)
+
+-- project-relative paths of the editable files in `project` (default: the open one; none open: empty)
+function glue.listFiles(project, limit)
+  project = project and glue.findProject(project) or (project == nil and projectName_) or nil
+  limit = limit or 5000
   local out = {}
+  if not project then return out end
   local function walk(rel, depth)
-    local dirs, files = glue.listDir(rel == "" and root or (root .. "/" .. rel))
-    for _, name in ipairs(files) do
+    local dir = glue.PROJECTS .. "/" .. project .. (rel ~= "" and ("/" .. rel) or "")
+    if not info(dir) then return end
+    for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
       if #out >= limit then return end
-      if wantedFile(name) then out[#out + 1] = rel == "" and name or (rel .. "/" .. name) end
-    end
-    if depth >= MAX_DEPTH then return end
-    for _, name in ipairs(dirs) do
-      if #out >= limit then return end
-      if not glue.SKIP_DIRS[name] then walk(rel == "" and name or (rel .. "/" .. name), depth + 1) end
+      local sub = rel == "" and name or (rel .. "/" .. name)
+      local i = safeRel(sub) and info(vpath(project, sub))
+      if i and i.type == "directory" then
+        if depth < MAX_DEPTH and not glue.SKIP_DIRS[name] then walk(sub, depth + 1) end
+      elseif i and wantedFile(name) then
+        out[#out + 1] = sub
+      end
     end
   end
   walk("", 1)
@@ -414,33 +460,113 @@ local function listExternal(root, limit)
   return out
 end
 
-function glue.listFiles(limit)
-  limit = limit or 5000
-  local root = glue.projectRoot()
-  if root and root ~= glue.editorRoot() then
-    -- external project: listing shells out per folder, so reuse a recent result (3 s)
-    local now = os.time()
-    if fileListCache and now - fileListCache.t < 3 then return fileListCache.list end
-    local list = listExternal(root, limit)
-    fileListCache = { t = now, list = list }
-    return list
+------------------------------------------------------------------ run a game --
+-- Run Project: start `love <projectRoot>` as its own process, stdout+stderr into a log file in the save
+-- folder (the console panel tails it), and a pid file so Stop can kill it. A tiny wrapper script (written
+-- fresh each time, so there is no quoting to get wrong) runs the game and appends an
+-- "[monolith] game exited (code N)" line when it ends: the editor learns the game is over from the log,
+-- with no polling of the process table.
+-- UNTESTED on real machines: written against the mock tests only (like the other shell-outs here).
+
+local RUN_LOG, RUN_PID = "run.log", "run.pid"
+
+-- stdout redirected to a file is block-buffered, so a crashing game's traceback could sit in a buffer while its error
+-- screen stays open. stdbuf (Linux coreutils) turns the buffering off; elsewhere the game can do it itself
+-- with io.stdout:setvbuf("no") (see the README).
+local SH = [[#!/bin/sh
+if command -v stdbuf >/dev/null 2>&1; then
+  stdbuf -o0 -e0 "$1" "$2" > "$3" 2>&1 &
+else
+  "$1" "$2" > "$3" 2>&1 &
+fi
+pid=$!
+echo $pid > "$4"
+wait $pid
+echo "[monolith] game exited (code $?)" >> "$3"
+]]
+
+local BAT = "@echo off\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
+
+local PS1 = [[param($exe, $root, $log, $pidfile, $bat)
+$p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"") -WindowStyle Hidden -PassThru
+Set-Content -Path $pidfile -Value $p.Id
+]]
+
+-- the love executable this editor runs under (the lowest arg index), or "love" from PATH
+function glue.loveExe()
+  if love.filesystem.isFused and love.filesystem.isFused() then return "love" end   -- a fused Monolith cannot run other games
+  local a = rawget(_G, "arg")
+  if type(a) == "table" then
+    local lo
+    for k in pairs(a) do if type(k) == "number" and (not lo or k < lo) then lo = k end end
+    if lo and lo < 0 and type(a[lo]) == "string" and a[lo] ~= "" then return (a[lo]:gsub("\\", "/")) end
   end
-  local out = {}
-  local function walk(dir)
-    for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
-      if #out >= limit then return end
-      local path = dir == "" and name or (dir .. "/" .. name)
-      local info = love.filesystem.getInfo(path)
-      if info and info.type == "directory" then
-        if not glue.SKIP_DIRS[name] then walk(path) end
-      elseif info and wantedFile(name) then
-        out[#out + 1] = path
-      end
-    end
+  return "love"
+end
+
+-- true when the log path of this job's save folder exists (creating it)
+local function ensureSaveDir()
+  love.filesystem.write(RUN_LOG, "")
+  return saveReal(RUN_LOG)
+end
+
+function glue.startGame(root)
+  local name, rel = glue.locate(root or "")
+  if not name or rel ~= "" then return nil, "Only projects can be run" end
+  if not glue.exists("main.lua", name) then return nil, name .. " has no main.lua yet" end
+  local log = ensureSaveDir()
+  if not log then return nil, "No save folder to write the run log to" end
+  local pidfile = saveReal(RUN_PID)
+  os.remove(pidfile)
+  local f = io.open(log, "wb"); if f then f:close() end
+  local exe = glue.loveExe()
+  if isWindows() then
+    local bat, ps1 = saveReal("run.bat"), saveReal("run.ps1")
+    local function put(path, text) local h = io.open(path, "wb"); if not h then return false end h:write(text); h:close(); return true end
+    if not (put(bat, BAT) and put(ps1, PS1)) then return nil, "Cannot write the launcher scripts" end
+    local w = function(p) return (p:gsub("/", "\\")) end
+    local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s"')
+      :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat))
+    pcall(os.execute, cmd)
+  else
+    local sh = saveReal("run.sh")
+    local h = io.open(sh, "wb")
+    if not h then return nil, "Cannot write the launcher script" end
+    h:write(SH); h:close()
+    pcall(os.execute, ("sh %s %s %s %s %s >/dev/null 2>&1 &"):format(shellQuote(sh), shellQuote(exe), shellQuote(root), shellQuote(log), shellQuote(pidfile)))
   end
-  walk("")
-  table.sort(out)
-  return out
+  return { log = log, pid = pidfile, offset = 0, root = root }
+end
+
+local function readPid(job)
+  local f = io.open(job.pid, "rb")
+  if not f then return nil end
+  local t = f:read("*a"); f:close()
+  return tonumber((t or ""):match("%d+"))
+end
+
+-- kill the game. true when a pid was known (the exit line may or may not follow, see the console tool)
+function glue.stopGame(job)
+  local pid = job and readPid(job)
+  if not pid then return false end
+  if isWindows() then pcall(os.execute, ("taskkill /PID %d /T /F >nul 2>nul"):format(pid))
+  else pcall(os.execute, ("kill %d >/dev/null 2>&1"):format(pid)) end
+  return true
+end
+
+-- text appended to the log since the last call (advances job.offset)
+function glue.readLog(job)
+  if not job then return "" end
+  local f = io.open(job.log, "rb")
+  if not f then return "" end
+  local size = f:seek("end")
+  if size < job.offset then job.offset = 0 end          -- the log was truncated: start over
+  if size == job.offset then f:close(); return "" end
+  f:seek("set", job.offset)
+  local text = f:read(size - job.offset) or ""
+  f:close()
+  job.offset = job.offset + #text
+  return text
 end
 
 return glue

@@ -14,15 +14,18 @@
 --   mousepressed(x,y,button,presses)   mousereleased(x,y,button)   mousemoved(x,y,dx,dy)
 --   wheelmoved(dx,dy)   resize(w,h)   filedropped(file)
 --   status() -> string   shown in the status bar
---   projectChanged(root) the project folder changed (Shell.openProject): drop anything cached from the old one.
---                        Only called when no tool has unsaved work, so it is always safe to reset.
+--   projectChanged(root, keep) another project was opened (Shell.openProject): drop anything cached from the
+--                        old one. Unsaved work that belongs to no project yet (and `keep`) must survive.
+--   blocksSwitch(keep) -> bool  unsaved work that belongs to the open project (default: dirty())
 --   dirty()  -> bool     unsaved work: tool-bar marker, and the window asks before closing
+--   fullscreenChanged(on) the window went fullscreen / windowed (F11, Alt+Enter, or any tool): keep your own copy of that state in sync
 -- Every call is wrapped: an error marks the tool as "faulted" (traceback shown in its panel,
 -- retried when you switch back to it) instead of crashing the app.
 --
--- SHELL KEYS   Alt+1..9  switch tool      Ctrl+Shift+O  open project (folder with a main.lua)
--- STARTUP      love . --project=C:/path/to/game   (or --project=none to edit Monolith itself)
---              Without it the last opened project is reopened. A folder dropped on the window opens it.
+-- SHELL KEYS   Alt+1..9  switch tool      Ctrl+Shift+O  open a project
+--              F11 or Alt+Enter  toggle fullscreen (Monolith starts fullscreen; `--windowed` opts out)
+-- STARTUP      blank: no project open. love . --project=<name> opens one of your projects.
+--              Projects live in <Monolith folder>/my_projects/ (see suite/glue.lua); nothing else can be opened.
 
 local glue = require("suite.glue")
 local paths = require("suite.paths")
@@ -35,6 +38,8 @@ local active, previous
 local prompt
 local toast = { text = "", left = 0, kind = "info" }
 local quitArmed = 0
+local closeBtn        -- { x, y, w, h } of the top-right close button, nil while no tool bar is shown
+local call            -- defined below (fault isolation); used by Shell.setFullscreen
 
 Shell.theme = {
   bg = { 0.075, 0.08, 0.10, 1 },
@@ -78,6 +83,30 @@ function Shell.prompt(opts)
   return prompt
 end
 
+---------------------------------------------------------------- fullscreen --
+
+-- Monolith is a fullscreen app: conf.lua asks for it and Shell.load() makes sure of it. This is the ONE
+-- place that changes the window mode, so every tool (and the UI template's FULLSCREEN row) hears about it.
+local function windowApi() return love.window and love.window.setFullscreen and love.window end
+
+function Shell.isFullscreen()
+  local w = windowApi()
+  return w ~= nil and w.getFullscreen ~= nil and w.getFullscreen() or false
+end
+
+function Shell.setFullscreen(on)
+  local w = windowApi()
+  if not w then return false end
+  on = not not on
+  if Shell.isFullscreen() ~= on then
+    if not w.setFullscreen(on, "desktop") then return false end
+  end
+  for _, tool in ipairs(tools) do call(tool, "fullscreenChanged", on) end
+  return true
+end
+
+function Shell.toggleFullscreen() return Shell.setFullscreen(not Shell.isFullscreen()) end
+
 -- the rectangle a tool owns right now
 function Shell.contentRect()
   local w, h = love.graphics.getDimensions()
@@ -99,7 +128,7 @@ local function resetGraphics()
 end
 
 -- call tool[name](...) with errors trapped. Returns ok, result
-local function call(tool, name, ...)
+function call(tool, name, ...)
   local fn = tool[name]
   if not fn or tool.fault then return false end
   local args = { n = select("#", ...), ... }
@@ -136,42 +165,86 @@ local function unsavedTools()
   return dirty
 end
 
--- Make `path` the project and tell every tool. Refuses while any tool has unsaved work.
--- Returns true, or false + the reason (also shown as a toast unless quiet).
-function Shell.openProject(path, quiet)
+-- titles of the tools holding unsaved work that belongs to the open project
+local function blockers(keep)
+  local out = {}
+  for _, tool in ipairs(tools) do
+    local ok, d = call(tool, tool.blocksSwitch and "blocksSwitch" or "dirty", keep)
+    if ok and d then out[#out + 1] = tool.title end
+  end
+  return out
+end
+
+-- Can project `name` be opened now? true, or false + the reason. `keep`: a document that is moving there.
+function Shell.canOpenProject(name, keep)
+  if name and name == glue.projectName() then return true end
+  local dirty = blockers(keep)
+  if #dirty > 0 then
+    return false, ("Save or close unsaved work in %s first (%s)"):format(glue.projectName() or "this project", table.concat(dirty, ", "))
+  end
+  return true
+end
+
+-- Open the project called `name` and tell every tool. Returns true, or false + the reason
+-- (also shown as a toast unless quiet).
+function Shell.openProject(name, quiet, keep)
   local function fail(msg)
     if not quiet then Shell.toast(msg, 5, "error") end
     return false, msg
   end
-  local dirty = unsavedTools()
-  if #dirty > 0 then return fail("Save or close unsaved work first (" .. table.concat(dirty, ", ") .. ")") end
-  local ok, err = glue.setProjectRoot(path)
+  local found = glue.findProject(name)
+  if not found then return fail("No project named " .. tostring(name)) end
+  if found == glue.projectName() then return true end
+  local ok, err = Shell.canOpenProject(found, keep)
   if not ok then return fail(err) end
-  glue.rememberProject(glue.projectRoot())
-  for _, tool in ipairs(tools) do call(tool, "projectChanged", glue.projectRoot()) end
+  ok, err = glue.setProject(found)
+  if not ok then return fail(err) end
+  for _, tool in ipairs(tools) do call(tool, "projectChanged", glue.projectRoot(), keep) end
   updateTitle()
-  if not quiet then Shell.toast("Project: " .. glue.projectName() .. "   (" .. glue.projectRoot() .. ")", 4, "ok") end
+  if not quiet then Shell.toast("Project: " .. found, 3, "ok") end
   return true
 end
 
--- Ctrl+Shift+O: pick a recent project or paste a folder path
+-- a prompt that only accepts the name of an existing project
+function Shell.pickProject(label, onPick)
+  local projects = glue.listProjects()
+  if #projects == 0 then Shell.toast("No projects yet - File > New Project makes one", 4, "error"); return end
+  local p = Shell.prompt{
+    label = label, items = projects,
+    onSubmit = function(_, item)
+      if not item then Shell.toast("Pick one of the listed projects", 3, "error"); return "keep" end
+      onPick(item)
+    end,
+  }
+  for i, e in ipairs(p.shown) do if e.item == glue.projectName() then p.sel = i end end
+end
+
+-- Ctrl+Shift+O
 function Shell.openProjectPrompt()
-  local recents = glue.recentProjects()
+  Shell.pickProject("Open project", function(name) Shell.openProject(name) end)
+end
+
+-- ask for a name, create the folder and open it. then(name) runs afterwards. `keep`: see openProject.
+function Shell.newProjectPrompt(after, keep)
+  local ok, why = Shell.canOpenProject(nil, keep)
+  if not ok then Shell.toast(why, 5, "error"); return end
   Shell.prompt{
-    label = "Open project (folder with main.lua)",
-    items = #recents > 0 and recents or nil,
-    onSubmit = function(text, item)
-      text = text:match("^%s*(.-)%s*$")
-      -- a typed path that really is a project beats a fuzzy list match
-      local path = (text ~= "" and glue.isProject(text)) and text or item or text
-      if path == "" then return end
-      Shell.openProject(path)
+    label = "New project name",
+    onSubmit = function(text)
+      local name, err = glue.createProject(text)
+      if not name then Shell.toast(err, 4, "error"); return "keep" end
+      if not Shell.openProject(name, false, keep) then return end
+      Shell.toast("Created project " .. name, 3, "ok")
+      if after then after(name) end
     end,
   }
 end
 
+-- a dropped folder opens only when it IS one of the projects
 function Shell.directorydropped(path)
-  Shell.openProject(path)
+  local name, rel = glue.locate(path)
+  if name and rel == "" then Shell.openProject(name)
+  else Shell.toast("Only folders inside your Monolith projects folder can be opened", 5, "error") end
 end
 
 ------------------------------------------------------------------ switching --
@@ -204,27 +277,30 @@ function Shell.load(args)
   glue.setFontSize(glue.DEFAULT_SIZE)
   love.graphics.setBackgroundColor(T.bg)
 
-  -- which project? --project=<path> | --project=none | else the last one opened | else Monolith itself
+  -- fullscreen by default (conf.lua asks for it; this also covers a conf that was edited or overridden)
+  local windowed = false
+  for _, a in ipairs(args or {}) do if a == "--windowed" then windowed = true end end
+  if not windowed and windowApi() and not Shell.isFullscreen() then Shell.setFullscreen(true) end
+
+  -- Monolith starts blank. --project=<name> opens one of the projects.
   local wanted, wantedProject
   for _, a in ipairs(args or {}) do
     wanted = wanted or a:match("^%-%-tool=(.+)$")
     wantedProject = wantedProject or a:match("^%-%-project=(.+)$")
   end
-  local startupNote, startupKind
-  if wantedProject and wantedProject:lower() ~= "none" then
-    local ok, err = glue.setProjectRoot(wantedProject)
-    if ok then glue.rememberProject(glue.projectRoot())
-    else startupNote, startupKind = "--project: " .. tostring(err), "error"; print("[monolith] " .. startupNote) end
-  elseif not wantedProject then
-    local last = glue.recentProjects()[1]
-    if last then glue.setProjectRoot(last) end
+  local startupNote
+  glue.setProject(nil)
+  if wantedProject then
+    local ok, err = glue.setProject(wantedProject)
+    if not ok then startupNote = "--project: " .. tostring(err); print("[monolith] " .. startupNote) end
   end
 
   -- the project must be known before the tools load: they read files from it
   for _, tool in ipairs(tools) do call(tool, "load", Shell) end
   Shell.switch((wanted and byId[wanted] and wanted) or (tools[1] and tools[1].id))
-  if startupNote then Shell.toast(startupNote, 6, startupKind)
-  elseif glue.hasProject() then Shell.toast("Project: " .. glue.projectName() .. "   (Ctrl+Shift+O opens another)", 3.5) end
+  if startupNote then Shell.toast(startupNote, 6, "error")
+  elseif glue.hasProject() then Shell.toast("Project: " .. glue.projectName(), 3.5)
+  else Shell.toast("File > New Project to start, or Ctrl+O to open one", 4) end
 end
 
 function Shell.update(dt)
@@ -261,6 +337,11 @@ local function drawFault(d, tool, x, y, w, h)
   love.graphics.printf(tool.fault, x + 16, y + 12 + glue.host.lineHeight * 3, w - 32)
 end
 
+local function overClose(x, y)
+  local r = closeBtn
+  return r ~= nil and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4]
+end
+
 local function drawBars(d, w, h)
   local bh, host = barH(), glue.host
   d.rect(0, 0, w, bh, T.bar)
@@ -273,7 +354,13 @@ local function drawBars(d, w, h)
     tool.tabX, tool.tabW = x, tw
     x = x + tw + 4
   end
-  d.text("MONOLITH", w - glue.textWidth("MONOLITH") - 10, (bh - host.lineHeight) / 2, T.dim)
+  -- close button in the very corner, MONOLITH to its left
+  local cw = math.floor(bh * 1.5)
+  closeBtn = { w - cw, 0, cw, bh }
+  local hover = overClose(love.mouse.getPosition())
+  if hover then d.rect(w - cw, 0, cw, bh, T.error) end
+  d.text("X", w - cw + math.floor((cw - glue.textWidth("X")) / 2), (bh - host.lineHeight) / 2, hover and T.caret or T.text)
+  d.text("MONOLITH", w - cw - glue.textWidth("MONOLITH") - 10, (bh - host.lineHeight) / 2, T.dim)
 
   d.rect(0, h - bh, w, bh, T.bar)
   d.clip(0, h - bh, w, bh)
@@ -292,6 +379,7 @@ function Shell.draw()
   local x, y, cw, ch = Shell.contentRect()
   if active then
     if active.fullscreen then
+      closeBtn = nil
       glue.setBaseClip(nil)
     else
       drawBars(d, w, h)
@@ -328,6 +416,10 @@ function Shell.keypressed(key, sc, isrepeat)
     pruneprompt()
     return
   end
+  if (key == "f11" or (mods.alt and not mods.ctrl and (key == "return" or key == "kpenter"))) and not isrepeat then
+    Shell.toggleFullscreen()
+    return
+  end
   if mods.ctrl and mods.shift and not mods.alt and key == "o" and not isrepeat then
     Shell.openProjectPrompt()
     return
@@ -354,7 +446,13 @@ local function inContent(x, y)
 end
 
 function Shell.mousepressed(x, y, button, presses)
-  if prompt then return end
+  -- works even while a prompt is open. love.event.quit() goes through Shell.quit(), so unsaved work still warns
+  if button == 1 and overClose(x, y) then love.event.quit(); return end
+  if prompt then
+    prompt:mousepressed(x, y, button, glue.mods())
+    pruneprompt()
+    return
+  end
   if active and not active.fullscreen and y < barH() then
     if button == 1 then
       for _, tool in ipairs(tools) do
@@ -372,11 +470,13 @@ function Shell.mousereleased(x, y, button)
 end
 
 function Shell.mousemoved(x, y, dx, dy)
-  if active and not prompt then call(active, "mousemoved", x, y, dx, dy) end
+  if prompt then prompt:mousemoved(x, y); return end
+  if active then call(active, "mousemoved", x, y, dx, dy) end
 end
 
 function Shell.wheelmoved(dx, dy)
-  if prompt or not active then return end
+  if prompt then prompt:wheelmoved(dy); return end
+  if not active then return end
   local x, y = love.mouse.getPosition()
   if active.fullscreen or inContent(x, y) then call(active, "wheelmoved", dx, dy) end
 end

@@ -76,6 +76,8 @@ Map tool
   - No palette delete (would renumber blocks), no multi-select, no region
     copy/paste.
   - No 3D view (the 3D editor is a separate project sharing the file format).
+  - Need to fix multi-layer, makes no sense top-down
+  - idea to add tiled-like isometric option and block number for map size
 
 UI tool
   - No gamepad forwarding; no widget editor (use the template's own
@@ -149,7 +151,12 @@ M6  Hardening and distribution
 
 6. LOOSE ENDS / POLISH LIST   (add items here as you spot them)
 ---------------------------------------------------------------
-  -
+  - DONE 11/27: window starts fullscreen (conf.lua), F11 / Alt+Enter toggle in the shell, --windowed opts out;
+    UI template FULLSCREEN row defaults ON and mirrors the real window.
+  - DONE 11/27: Map: one grey Default tile; "+ New Tile Type" / "+ New Entity" with a name + colour dialog;
+    custom entity types saved in the map file (entity_types); first-steps card on a fresh map.
+  - Map: no tile-type delete; custom entity types have no props; no rename of tile "surface" tags.
+  - Existing maps/demo.lua + test_room.lua keep their old 12-tile palettes (not migrated).
 
 
 7. OPEN QUESTIONS

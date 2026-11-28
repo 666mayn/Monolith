@@ -22,24 +22,9 @@ local function ckey(cx, cy, cz)
 end
 Map.chunkKey = ckey
 
+-- A new map has ONE tile type: a plain grey "Default". Everything else is made in the editor.
 function Map.defaultPalette()
-  local function b(name, r, g, bl, solid)
-    return { name = name, color = { r, g, bl }, solid = solid }
-  end
-  return {
-    b("grass", 0.36, 0.67, 0.30, true),
-    b("dirt", 0.47, 0.33, 0.22, true),
-    b("stone", 0.52, 0.53, 0.56, true),
-    b("cobble", 0.38, 0.39, 0.42, true),
-    b("sand", 0.86, 0.79, 0.55, true),
-    b("brick", 0.67, 0.30, 0.24, true),
-    b("wood", 0.55, 0.38, 0.20, true),
-    b("plank", 0.75, 0.58, 0.34, true),
-    b("snow", 0.94, 0.96, 0.98, true),
-    b("ice", 0.62, 0.82, 0.92, true),
-    b("lava", 0.95, 0.42, 0.10, true),
-    { name = "water", color = { 0.20, 0.45, 0.85 }, solid = false, alpha = 0.6 },
-  }
+  return { { name = "Default", color = { 0.55, 0.55, 0.58 }, solid = true } }
 end
 
 function Map.new(opts)
@@ -52,6 +37,7 @@ function Map.new(opts)
     count = 0,     -- total non-air blocks
     dirty = {},    -- ckey -> {cx,cy,cz}  (consumed by the mesher)
     entities = {},
+    entityTypes = {},   -- entity types made in the editor: { {name=, color={r,g,b}}, ... } (saved in the file)
     nextId = 1,
   }, Map)
 end
@@ -326,6 +312,14 @@ function Map:serialize()
   end
   add("  },\n")
 
+  if #self.entityTypes > 0 then
+    add("  entity_types = {\n")
+    for _, t in ipairs(self.entityTypes) do
+      add(string.format("    {name = %q, color = {%s, %s, %s}},\n", t.name, num(t.color[1]), num(t.color[2]), num(t.color[3])))
+    end
+    add("  },\n")
+  end
+
   add("  entities = {\n")
   for _, e in ipairs(self.entities) do
     local pk = {}
@@ -382,6 +376,18 @@ function Map.deserialize(str, name)
       if isnum(d.alpha) then def.alpha = d.alpha end
       if type(d.uv) == "table" and #d.uv == 4 then def.uv = { d.uv[1], d.uv[2], d.uv[3], d.uv[4] } end
       m.palette[i] = def
+    end
+  end
+
+  if type(t.entity_types) == "table" then
+    local seen = {}
+    for _, et in ipairs(t.entity_types) do
+      local c = type(et) == "table" and type(et.color) == "table" and et.color or {}
+      if type(et) == "table" and type(et.name) == "string" and et.name ~= "" and not seen[et.name] then
+        seen[et.name] = true
+        m.entityTypes[#m.entityTypes + 1] = { name = et.name,
+          color = { tonumber(c[1]) or 0.8, tonumber(c[2]) or 0.8, tonumber(c[3]) or 0.8 } }
+      end
     end
   end
 

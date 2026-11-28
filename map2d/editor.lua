@@ -17,7 +17,8 @@
 --   opts.toast      function(text, secs, kind)   kind = "error" | "ok" | nil
 --   opts.listMaps   function(dir) -> { "demo", "sub/other", ... }
 --   opts.mapDir ("maps")  opts.gameDir ("levels")  opts.map (path to open)
---   opts.entityTypes   list shaped like map2d/entities.lua      opts.palette  function -> fresh palette
+--   opts.entityTypes   list shaped like map2d/entities.lua (the built-in types)      opts.palette  function -> fresh palette
+--                      Entity types made in the editor ("+ New Entity") live in the map file (map.entityTypes).
 --
 -- Space for you: the editor draws into the rectangle given to layout(x, y, w, h).
 
@@ -60,6 +61,8 @@ Editor.theme = {
   button  = { 0.17, 0.19, 0.245, 1 },
   hover   = { 0.23, 0.26, 0.34, 1 },
   active  = { 0.19, 0.30, 0.52, 1 },
+  primary = { 0.20, 0.40, 0.72, 1 },
+  primaryHover = { 0.28, 0.50, 0.86, 1 },
   border  = { 0.24, 0.26, 0.33, 1 },
   text    = { 0.90, 0.92, 0.96, 1 },
   dim     = { 0.52, 0.56, 0.65, 1 },
@@ -78,6 +81,8 @@ local function inRect(px, py, x, y, w, h) return px >= x and px < x + w and py >
 local function clamp(v, lo, hi) return max(lo, min(hi, v)) end
 local function snap(v, step) return floor(v / step + 0.5) * step end
 local function cellKey(x, y) return (x + 8192) + (y + 8192) * KEY_W end
+
+local function trim(s) return (tostring(s or ""):match("^%s*(.-)%s*$")) end
 
 local function fmt(v)
   if v == floor(v) then return string.format("%d", v) end
@@ -131,9 +136,9 @@ function Editor.new(opts)
     c.group = c.group or "General"
     list[#list + 1] = c
   end
-  self.entityTypes = list
-  self.entityIndex = Entities.index(list)
+  self.builtinTypes = list
   self.entityType = list[1] and list[1].name
+  self.tipOff = false                     -- the first-steps card (see drawTip)
 
   self.tool, self.cur = "pencil", 1
   self.layer = 0
@@ -160,7 +165,7 @@ end
 
 function Editor.starterMap(newPalette)
   local m = Map.new(newPalette and { palette = newPalette() } or nil)
-  local floorId = Surfaces.find(m.palette, "concrete") or 1
+  local floorId = Surfaces.find(m.palette, "default") or 1
   m:fillBox(0, 0, 0, 15, 15, 0, floorId)
   m.dirty = {}
   return m
@@ -180,7 +185,9 @@ function Editor:setMap(map, path)
   local start = map:firstEntity("player_start")
   local _, _, _, _, _, z2 = map:bounds()
   self.layer = start and floor(start.z) or z2 or 0
-  self.palScroll = 0
+  self.palScroll, self.entScroll = 0, 0
+  self.dlg = nil
+  self:rebuildEntityTypes()
   self.mode = "edit"
   if self.vw then self:computeViewport(); self:focusMap() end
 end
@@ -296,7 +303,11 @@ function Editor:saveAs(name)
   name = sanitize(name)
   if name == "" then return false end
   local path = self:pathFor(name)
-  local function go() self.path = path; self:save() end
+  local function go()
+    local old = self.path
+    self.path = path
+    if not self:save() then self.path = old end
+  end
   if path ~= self.path and Map.readFile(path) then
     self:confirm("Overwrite " .. path .. "?", "Overwrite", go)
   else
@@ -381,23 +392,36 @@ function Editor:touchPalette()
   self.rev = self.rev + 1
 end
 
-function Editor:editColor()
-  local def = self:curDef()
-  if not (def and self.ask) then return end
-  self.ask{ label = "Colour of '" .. def.name .. "' (#rrggbb)", text = toHex(def.color), onSubmit = function(t)
-    local r, g, b = parseHex(t)
-    if not r then return self:flash("Not a colour: use #rrggbb", 3, true) end
-    def.color = { r, g, b }
-    self:touchPalette()
-  end }
+-- Add a tile type and select it. Returns its palette index.
+function Editor:addBlockType(name, color)
+  local base = self:curDef() or { color = Editor.DEFAULT_TILE_COLOR }
+  color = color or base.color
+  local n = #self.map.palette + 1
+  name = trim(name or "")
+  if name == "" then name = "Tile " .. n end
+  self.map.palette[n] = { name = name, color = { color[1], color[2], color[3] }, solid = true }
+  self.cur = n
+  self:touchPalette()
+  self:scrollPaletteTo(n)
+  return n
 end
 
-function Editor:editName()
+function Editor:newTileDialog()
+  local base = self:curDef() or { color = Editor.DEFAULT_TILE_COLOR }
+  self:openDialog{
+    title = "New tile type", nameLabel = "Tile name", fresh = true, name = "Tile " .. (#self.map.palette + 1),
+    color = base.color, okLabel = "Create",
+    onOK = function(name, color) self:addBlockType(name, color); self:flash("Created tile type '" .. name .. "'", 2.5) end,
+  }
+end
+
+function Editor:editTileDialog()
   local def = self:curDef()
-  if not (def and self.ask) then return end
-  self.ask{ label = "Name of block " .. self.cur, text = def.name, onSubmit = function(t)
-    if t ~= "" then def.name = t; self:touchPalette() end
-  end }
+  if not def then return end
+  self:openDialog{
+    title = "Edit tile type", nameLabel = "Tile name", name = def.name, color = def.color, okLabel = "Apply",
+    onOK = function(name, color) def.name, def.color = name, color; self:touchPalette() end,
+  }
 end
 
 function Editor:toggleSolid()
@@ -407,24 +431,211 @@ function Editor:toggleSolid()
   self:touchPalette()
 end
 
-function Editor:addBlockType()
-  local base = self:curDef() or { color = { 0.7, 0.7, 0.7 } }
-  local n = #self.map.palette + 1
-  self.map.palette[n] = { name = "block" .. n, color = { base.color[1], base.color[2], base.color[3] }, solid = true }
-  self.cur = n
-  self:touchPalette()
-  self:scrollPaletteTo(n)
-  self:editColor()
+function Editor:setSky(color)
+  self.map.sky = { color[1], color[2], color[3] }
+  self.paletteModified = true
 end
 
-function Editor:editSky()
-  if not self.ask then return end
-  self.ask{ label = "Sky colour (#rrggbb)", text = toHex(self.map.sky), onSubmit = function(t)
+function Editor:skyDialog()
+  self:openDialog{ title = "Sky colour", color = self.map.sky, okLabel = "Apply", onOK = function(_, color) self:setSky(color) end }
+end
+
+------------------------------------------------------ name + colour dialog ----
+-- One dialog for every "make or edit something with a name and a colour": tile types, entity types, the sky.
+--   d.title  d.name (nil = no name field)  d.nameLabel  d.color {r,g,b}  d.okLabel
+--   d.onOK(name, color) -> nil, or an error string (the dialog stays open and shows it)
+
+local PRESETS = {
+  { 0.55, 0.55, 0.58 }, { 0.85, 0.85, 0.88 }, { 0.30, 0.30, 0.34 }, { 0.10, 0.10, 0.12 },
+  { 0.90, 0.30, 0.30 }, { 0.95, 0.55, 0.20 }, { 0.95, 0.82, 0.25 }, { 0.50, 0.80, 0.30 },
+  { 0.25, 0.75, 0.45 }, { 0.25, 0.75, 0.85 }, { 0.30, 0.55, 0.95 }, { 0.50, 0.40, 0.90 },
+  { 0.80, 0.40, 0.90 }, { 0.95, 0.45, 0.70 }, { 0.55, 0.38, 0.22 }, { 0.45, 0.62, 0.85 },
+}
+Editor.PRESETS = PRESETS
+Editor.DEFAULT_TILE_COLOR = PRESETS[1]
+
+local function hsv2rgb(h, s, v)
+  h = (h % 1) * 6
+  local i = floor(h)
+  local f = h - i
+  local p, q, t = v * (1 - s), v * (1 - s * f), v * (1 - s * (1 - f))
+  i = i % 6
+  if i == 0 then return v, t, p elseif i == 1 then return q, v, p elseif i == 2 then return p, v, t
+  elseif i == 3 then return p, q, v elseif i == 4 then return t, p, v else return v, p, q end
+end
+
+-- hOld is kept for greys (no hue to recover), so dragging toward grey does not snap the hue to red
+local function rgb2hsv(r, g, b, hOld)
+  local mx, mn = max(r, g, b), min(r, g, b)
+  local dd = mx - mn
+  local h = hOld or 0
+  if dd > 1e-6 then
+    if mx == r then h = ((g - b) / dd) % 6 elseif mx == g then h = (b - r) / dd + 2 else h = (r - g) / dd + 4 end
+    h = h / 6
+  end
+  return h, mx <= 0 and 0 or dd / mx, mx
+end
+Editor.hsv2rgb, Editor.rgb2hsv = hsv2rgb, rgb2hsv
+
+function Editor:openDialog(dlg)
+  self:endDrag(true)
+  local c = dlg.color or Editor.DEFAULT_TILE_COLOR
+  dlg.color = { c[1], c[2], c[3] }
+  dlg.h, dlg.s, dlg.v = rgb2hsv(c[1], c[2], c[3], 0)
+  dlg.orig = { c[1], c[2], c[3] }
+  self.dlg = dlg
+  -- a name is the first thing you want to type; the colour has a sensible start already
+  if dlg.name ~= nil and self.ask then self:dlgEditName() end
+end
+
+function Editor:dlgSetRGB(r, g, b)
+  local dl = self.dlg
+  dl.color = { r, g, b }
+  dl.h, dl.s, dl.v = rgb2hsv(r, g, b, dl.h)
+end
+
+function Editor:dlgSetHSV(h, s, v)
+  local dl = self.dlg
+  dl.h, dl.s, dl.v = h % 1, clamp(s, 0, 1), clamp(v, 0, 1)
+  dl.color = { hsv2rgb(dl.h, dl.s, dl.v) }
+end
+
+-- Editing an existing name starts from it. A NEW item's default name ("Tile 2") is only a fallback:
+-- the prompt starts empty, so typing replaces it, and an empty Enter keeps it.
+function Editor:dlgEditName()
+  local dl = self.dlg
+  if not (dl and dl.name ~= nil and self.ask) then return end
+  local label, text = dl.nameLabel or "Name", dl.name
+  if dl.fresh then label, text = label .. "  (Enter keeps '" .. dl.name .. "')", "" end
+  self.ask{ label = label, text = text, onSubmit = function(t)
+    t = trim(t)
+    if t ~= "" then dl.name = t end
+  end }
+end
+
+function Editor:dlgEditHex()
+  local dl = self.dlg
+  if not (dl and self.ask) then return end
+  self.ask{ label = "Colour (#rrggbb)", text = toHex(dl.color), onSubmit = function(t)
     local r, g, b = parseHex(t)
     if not r then return self:flash("Not a colour: use #rrggbb", 3, true) end
-    self.map.sky = { r, g, b }
-    self.paletteModified = true
+    if self.dlg == dl then self:dlgSetRGB(r, g, b) end
   end }
+end
+
+function Editor:dlgAccept()
+  local dl = self.dlg
+  if not dl then return end
+  local name = dl.name ~= nil and trim(dl.name) or nil
+  if name == "" then return self:flash("Give it a name first (click the name box)", 3, true) end
+  local err = dl.onOK(name, { dl.color[1], dl.color[2], dl.color[3] })
+  if err then return self:flash(err, 4, true) end
+  self.dlg = nil
+end
+
+function Editor:dlgCancel() self.dlg = nil end
+
+-- mouse inside the colour square / hue bar (geometry is stored by drawDialog)
+function Editor:dlgPointer(x, y, press)
+  local dl, g = self.dlg, self.dlgGeo
+  if not (dl and g) then return false end
+  if press then
+    if inRect(x, y, g.sx, g.sy, g.sq, g.sq) then dl.drag = "sv"
+    elseif inRect(x, y, g.hx, g.hy, g.hw, g.sq) then dl.drag = "hue"
+    else return false end
+  end
+  if dl.drag == "sv" then
+    self:dlgSetHSV(dl.h, clamp((x - g.sx) / (g.sq - 1), 0, 1), 1 - clamp((y - g.sy) / (g.sq - 1), 0, 1))
+  elseif dl.drag == "hue" then
+    self:dlgSetHSV(clamp((y - g.hy) / (g.sq - 1), 0, 1) * 0.9999, dl.s, dl.v)
+  else
+    return false
+  end
+  return true
+end
+
+----------------------------------------------------------- entity types ----
+-- Built-in types (opts.entityTypes) + the ones made in the editor (map.entityTypes, saved in the map file).
+-- Yours come first in the list.
+
+function Editor:rebuildEntityTypes()
+  local list = {}
+  for _, t in ipairs(self.map.entityTypes) do
+    list[#list + 1] = { name = t.name, color = { t.color[1], t.color[2], t.color[3] }, size = { 0.8, 0.8, 0.8 },
+      group = "Yours", props = {}, custom = true }
+  end
+  for _, def in ipairs(self.builtinTypes) do list[#list + 1] = def end
+  self.entityTypes, self.entityIndex = list, Entities.index(list)
+  if not self.entityIndex[self.entityType] then self.entityType = list[1] and list[1].name end
+end
+
+local function customRecord(self, name)
+  for _, t in ipairs(self.map.entityTypes) do if t.name == name then return t end end
+end
+
+function Editor:entityTypeInUse(name)
+  local n = 0
+  for _, e in ipairs(self.map.entities) do if e.type == name then n = n + 1 end end
+  return n
+end
+
+-- core of "+ New Entity": returns true, or nil + the reason
+function Editor:addEntityType(name, color)
+  name = trim(name)
+  if name == "" then return nil, "Give the entity a name" end
+  if self.entityIndex[name] then return nil, "There is already an entity called '" .. name .. "'" end
+  color = color or PRESETS[(#self.map.entityTypes % #PRESETS) + 1]
+  self.map.entityTypes[#self.map.entityTypes + 1] = { name = name, color = { color[1], color[2], color[3] } }
+  self:rebuildEntityTypes()
+  self.entityType = name
+  self.entScroll = 0
+  self:touchPalette()
+  return true
+end
+
+function Editor:newEntityDialog()
+  local n, name = #self.map.entityTypes + 1, nil
+  repeat name = "Entity " .. n; n = n + 1 until not self.entityIndex[name]
+  self:openDialog{
+    title = "New entity", nameLabel = "Entity name", fresh = true, name = name,
+    color = PRESETS[(#self.map.entityTypes % #PRESETS) + 1], okLabel = "Create",
+    onOK = function(nm, color)
+      local ok, err = self:addEntityType(nm, color)
+      if not ok then return err end
+      self:setTool("entity")
+      self:flash("Created '" .. nm .. "'. Click the grid to place it.", 3.5)
+    end,
+  }
+end
+
+function Editor:editEntityTypeDialog()
+  local rec = customRecord(self, self.entityType)
+  if not rec then return self:flash("Only entities you made can be edited", 3, true) end
+  local old = rec.name
+  self:openDialog{
+    title = "Edit entity", nameLabel = "Entity name", name = rec.name, color = rec.color, okLabel = "Apply",
+    onOK = function(nm, color)
+      if nm ~= old and self.entityIndex[nm] then return "There is already an entity called '" .. nm .. "'" end
+      rec.name, rec.color = nm, { color[1], color[2], color[3] }
+      if nm ~= old then for _, e in ipairs(self.map.entities) do if e.type == old then e.type = nm end end end
+      self:rebuildEntityTypes()
+      self.entityType = nm
+      self:touchPalette()
+    end,
+  }
+end
+
+function Editor:deleteEntityType()
+  local rec = customRecord(self, self.entityType)
+  if not rec then return self:flash("Only entities you made can be deleted", 3, true) end
+  local used = self:entityTypeInUse(rec.name)
+  if used > 0 then
+    return self:flash(("%d '%s' placed on the map - delete those first"):format(used, rec.name), 4, true)
+  end
+  for i, t in ipairs(self.map.entityTypes) do if t == rec then table.remove(self.map.entityTypes, i); break end end
+  self:rebuildEntityTypes()
+  self:touchPalette()
+  self:flash("Deleted entity type '" .. rec.name .. "'")
 end
 
 ----------------------------------------------------------------- entities ----
@@ -702,7 +913,7 @@ local PAN_KEYS = { w = { 0, 1 }, s = { 0, -1 }, a = { -1, 0 }, d = { 1, 0 },
 
 function Editor:update(dt)
   if self.mode == "play" then return self:updatePlay(dt) end
-  if self.blocked() or self.modal or self.help then return end
+  if self.blocked() or self.modal or self.help or self.dlg then return end
   local down = self.isDown
   if down("lctrl", "rctrl", "lgui", "rgui", "lalt", "ralt") then return end
   local dx, dy = 0, 0
@@ -723,6 +934,11 @@ for _, t in ipairs(Editor.TOOLS) do TOOL_KEYS[t.key] = t.id end
 
 function Editor:keypressed(key, scancode, isrepeat, mods)
   mods = mods or {}
+  if self.dlg then
+    if key == "return" or key == "kpenter" then self:dlgAccept()
+    elseif key == "escape" then self:dlgCancel() end
+    return
+  end
   if self.modal then
     if key == "return" or key == "kpenter" or key == "y" then
       local m = self.modal; self.modal = nil; m.onYes()
@@ -782,15 +998,18 @@ end
 
 function Editor:mousepressed(x, y, button)
   self.mx, self.my = x, y
+  if self.dlg and button == 1 and self:dlgPointer(x, y, true) then return end
+  local locked = self.modal or self.dlg
   for i = #self.hits, 1, -1 do
     local h = self.hits[i]
     if inRect(x, y, h.x, h.y, h.w, h.h) then
-      if not self.modal or h.modal then
+      if not locked or h.modal then
         if h.click then h.click(button) end
         return
       end
     end
   end
+  if self.dlg then return end
   if self.modal or self.help then self.help = false; return end
   if self.mode == "play" or not self:inViewport(x, y) then return end
 
@@ -829,6 +1048,10 @@ end
 
 function Editor:mousemoved(x, y)
   self.mx, self.my = x, y
+  if self.dlg then
+    if self.dlg.drag then self:dlgPointer(x, y, false) end
+    return
+  end
   if self.pan then
     local p, z = self.pan, self.cam.zoom
     self.cam.x = p.cx - (x - p.sx) / z
@@ -853,13 +1076,14 @@ function Editor:mousemoved(x, y)
 end
 
 function Editor:mousereleased(x, y, button)
+  if self.dlg then self.dlg.drag = nil; return end
   if self.pan and (button == 3 or button == 1) then self.pan = nil; return end
   if self.drag and button == self.drag.button then self:endDrag(false)
   elseif self.drag and self.drag.kind == "move" and button == 1 then self:endDrag(false) end
 end
 
 function Editor:wheelmoved(dx, dy)
-  if dy == 0 then return end
+  if dy == 0 or self.dlg then return end
   local x, y = self.mx, self.my
   for _, h in ipairs(self.hits) do
     if h.scroll and inRect(x, y, h.x, h.y, h.w, h.h) then return h.scroll(-dy) end
@@ -918,10 +1142,19 @@ function Editor:button(x, y, w, h, label, click, opts)
   opts = opts or {}
   local d = self.d
   local hover = inRect(self.mx, self.my, x, y, w, h)
-  local bg = opts.active and T.active or (hover and T.hover or T.button)
+  local bg
+  if opts.active then bg = T.active
+  elseif opts.primary then bg = hover and T.primaryHover or T.primary
+  else bg = hover and T.hover or T.button end
   d.rect(x, y, w, h, bg)
   local col = opts.disabled and T.dim or T.text
-  d.text(label, x + floor((w - self.tw(label)) / 2), y + floor((h - self.host.lineHeight) / 2), col)
+  local ty = y + floor((h - self.host.lineHeight) / 2)
+  if opts.left then
+    d.text(label, x + 8, ty, col)
+    if opts.keyLabel then d.text(opts.keyLabel, x + w - self.tw(opts.keyLabel) - 7, ty, T.dim) end
+  else
+    d.text(label, x + floor((w - self.tw(label)) / 2), ty, col)
+  end
   self:addHit(x, y, w, h, (not opts.disabled) and click or nil, { hint = opts.hint, modal = opts.modal })
 end
 
@@ -1051,7 +1284,7 @@ function Editor:drawCursor()
     d.frame(rx, ry, rw, rh, { 1, 1, 1, 0.9 }, 1)
     return
   end
-  if self.pan or not self:inViewport(self.mx, self.my) or self:overPanel(self.mx, self.my) then return end
+  if self.dlg or self.modal or self.pan or not self:inViewport(self.mx, self.my) or self:overPanel(self.mx, self.my) then return end
   local cx, cy = self:cellAt(self.mx, self.my)
   local rx, ry, rw, rh = self:worldRect(cx, cy, cx + 1, cy + 1)
   local tool = self.tool
@@ -1072,29 +1305,45 @@ end
 
 ----------------------------------------------------------------- panels ----
 
+local function section(self, x, y, w, label)
+  local d, lh = self.d, self.host.lineHeight
+  d.text(label, x + 8, y, T.dim)
+  d.rect(x + 8 + self.tw(label) + 8, y + floor(lh / 2), max(0, w - 16 - self.tw(label) - 8), 1, T.border)
+  return y + lh + 6
+end
+
 function Editor:drawToolbar()
-  local d, lh, cw = self.d, self.host.lineHeight, self.host.charWidth
+  local d, lh = self.d, self.host.lineHeight
   local x0, y0, w, h = self.x, self.y, self.w, self.TB
   d.rect(x0, y0, w, h, T.header)
+  d.rect(x0, y0 + h - 1, w, 1, T.border)
   self:addHit(x0, y0, w, h, nil, { block = true })
-  local bx, by, bh = x0 + 6, y0 + 4, h - 8
+  local bx, by, bh = x0 + 6, y0 + 4, h - 9
   local function btn(label, click, opts)
-    local bw = self.tw(label) + 14
+    local bw = self.tw(label) + 16
     if bx + bw > x0 + w - 4 then return end
     self:button(bx, by, bw, bh, label, click, opts)
-    bx = bx + bw + 4
+    bx = bx + bw + 3
+  end
+  local function gap()
+    bx = bx + 5
+    d.rect(bx, by + 3, 1, bh - 6, T.border)
+    bx = bx + 7
   end
   btn("New", function() self:newMap() end, { hint = "New map (Ctrl+N)" })
   btn("Open", function() self:openPrompt() end, { hint = "Open a map (Ctrl+O)" })
-  btn("Save", function() self:save() end, { hint = "Save (Ctrl+S)" })
+  btn("Save", function() self:save() end, { hint = "Save (Ctrl+S)", primary = self:isModified() })
   btn("Save As", function() self:saveAsPrompt() end, { hint = "Save as (Ctrl+Shift+S)" })
+  btn("Export", function() self:exportToGame() end, { hint = "Copy the saved map into " .. self.gameDir .. "/ (Ctrl+G)" })
+  gap()
   btn("Undo", function() self:undo() end, { hint = "Undo (Ctrl+Z)", disabled = #self.hist.undoStack == 0 })
   btn("Redo", function() self:redo() end, { hint = "Redo (Ctrl+Y)", disabled = #self.hist.redoStack == 0 })
-  btn("Export", function() self:exportToGame() end, { hint = "Copy the saved map into " .. self.gameDir .. "/ (Ctrl+G)" })
-  btn("Play", function() self:startPlay() end, { hint = "Play-test in 2D (F5)" })
+  gap()
   btn("Grid", function() self.showGrid = not self.showGrid end, { active = self.showGrid, hint = "Toggle grid (G)" })
-  btn("Below", function() self.isolate = not self.isolate end, { active = not self.isolate,
+  btn("Layers below", function() self.isolate = not self.isolate end, { active = not self.isolate,
     hint = "Show the layers under this one, darkened (L toggles)" })
+  gap()
+  btn("Play", function() self:startPlay() end, { hint = "Play-test in 2D (F5)" })
   btn("Help", function() self.help = true end, { hint = "Shortcut list (F1)" })
 
   -- layer control, right-aligned
@@ -1113,29 +1362,24 @@ function Editor:drawToolColumn()
   local x0, y0, w = self.x, self.y + self.TBh, self.LW
   local h = self.h - self.TBh - self.SB
   d.rect(x0, y0, w, h, T.panel)
+  d.rect(x0 + w - 1, y0, 1, h, T.border)
   self:addHit(x0, y0, w, h, nil, { block = true })
-  local by, bh = y0 + 6, lh + 8
+  local by = section(self, x0, y0 + 6, w, "TOOLS")
+  local bh = lh + 8
   for _, t in ipairs(Editor.TOOLS) do
-    self:button(x0 + 5, by, w - 10, bh, t.key .. " " .. t.label, function() self:setTool(t.id) end,
-      { active = self.tool == t.id, hint = t.hint })
+    self:button(x0 + 5, by, w - 11, bh, t.label, function() self:setTool(t.id) end,
+      { active = self.tool == t.id, hint = t.hint, left = true, keyLabel = t.key })
     by = by + bh + 3
   end
-  -- current block / entity swatch
-  by = by + 8
-  d.text("Current", x0 + 8, by, T.dim)
-  by = by + lh + 2
-  if ENTITY_TOOLS[self.tool] then
-    local def = self.entityIndex[self.entityType]
-    if def then
-      d.rect(x0 + 8, by, w - 16, 24, { def.color[1], def.color[2], def.color[3], 1 })
-      d.text(fit(self, def.name, w - 12), x0 + 8, by + 28, T.text)
-    end
-  else
-    local def = self:curDef()
-    if def then
-      d.rect(x0 + 8, by, w - 16, 24, { def.color[1], def.color[2], def.color[3], def.alpha or 1 })
-      d.text(fit(self, def.name, w - 12), x0 + 8, by + 28, T.text)
-    end
+  -- what a click will place right now
+  by = section(self, x0, by + 8, w, ENTITY_TOOLS[self.tool] and "ENTITY" or "TILE")
+  local def, col, alpha
+  if ENTITY_TOOLS[self.tool] then def = self.entityIndex[self.entityType]; col = def and def.color
+  else def = self:curDef(); col = def and def.color; alpha = def and def.alpha end
+  if def then
+    d.rect(x0 + 8, by, w - 17, 26, { col[1], col[2], col[3], alpha or 1 })
+    d.frame(x0 + 8, by, w - 17, 26, { 0, 0, 0, 0.6 }, 1)
+    d.text(fit(self, def.name, w - 16), x0 + 8, by + 30, T.text)
   end
 end
 
@@ -1146,7 +1390,7 @@ end
 -- generic scrolling list; returns nothing. rows = array of { label, color, active, onClick, dim }
 function Editor:drawList(x, y, w, h, rows, scrollKey)
   local d, lh = self.d, self.host.lineHeight
-  local rowH = lh + 4
+  local rowH = lh + 6
   local visible = max(1, floor(h / rowH))
   local maxScroll = max(0, #rows - visible)
   self[scrollKey] = clamp(self[scrollKey], 0, maxScroll)
@@ -1161,11 +1405,12 @@ function Editor:drawList(x, y, w, h, rows, scrollKey)
     if r.active then d.rect(x, ry, w, rowH, T.active) elseif hover then d.rect(x, ry, w, rowH, T.hover) end
     local tx = x + 6
     if r.color then
-      d.rect(x + 5, ry + 2, rowH - 4, rowH - 4, { r.color[1], r.color[2], r.color[3], 1 })
-      d.frame(x + 5, ry + 2, rowH - 4, rowH - 4, { 0, 0, 0, 0.5 }, 1)
-      tx = x + 5 + rowH
+      local sz = rowH - 6
+      d.rect(x + 5, ry + 3, sz, sz, { r.color[1], r.color[2], r.color[3], 1 })
+      d.frame(x + 5, ry + 3, sz, sz, { 0, 0, 0, 0.6 }, 1)
+      tx = x + 5 + sz + 7
     end
-    d.text(fit(self, r.label, x + w - tx - 8), tx, ry + 2, r.dim and T.dim or T.text)
+    d.text(fit(self, r.label, x + w - tx - 8), tx, ry + 3, r.dim and T.dim or T.text)
     self:addHit(x, ry, w, rowH, r.onClick, { hint = r.hint })
   end
   d.unclip()
@@ -1180,34 +1425,36 @@ end
 
 function Editor:drawBlockPanel(x, y, w, h)
   local d, lh = self.d, self.host.lineHeight
-  d.text("BLOCKS", x + 8, y + 4, T.dim)
-  local footer = 2 * (lh + 8) + 3 + (lh + 6) + 10
+  local bh = lh + 10
+  local cy = section(self, x, y + 6, w, "TILE TYPES")
+  self:button(x + 6, cy, w - 12, bh, "+ New Tile Type", function() self:newTileDialog() end,
+    { primary = true, hint = "Make a new tile type: pick a colour and a name" })
+  cy = cy + bh + 6
+
+  local footer = (lh + 8) + (bh + 4) + (bh + 4) + 6
   local rows = {}
   for i, def in ipairs(self.map.palette) do
     rows[i] = { label = def.name .. (def.solid == false and " (soft)" or ""), color = def.color, active = i == self.cur,
+      hint = "Click to paint with this tile type",
       onClick = function(b) if b == 1 then self.cur = i end end }
   end
-  local top = y + lh + 10
-  self:drawList(x + 4, top, w - 8, h - (top - y) - footer, rows, "palScroll")
+  self:drawList(x + 4, cy, w - 8, max(lh + 6, y + h - footer - cy), rows, "palScroll")
 
   local fy = y + h - footer + 4
   local def = self:curDef()
   if def then
-    d.text(fit(self, ("#%d %s"):format(self.cur, toHex(def.color)), w - 12), x + 8, fy, T.dim)
+    d.text(fit(self, ("%s   %s"):format(def.name, toHex(def.color)), w - 16), x + 8, fy, T.dim)
   end
-  fy = fy + lh + 6
-  local bw = floor((w - 8 - 8) / 3)
-  local bh = lh + 8
-  self:button(x + 4, fy, bw, bh, "Colour", function() self:editColor() end, { hint = "Change this block's colour" })
-  self:button(x + 8 + bw, fy, bw, bh, "Name", function() self:editName() end, { hint = "Rename this block type" })
-  self:button(x + 12 + 2 * bw, fy, bw, bh, "Solid", function() self:toggleSolid() end,
-    { active = def and def.solid ~= false, hint = "Solid blocks stop the play-test walker" })
-  fy = fy + bh + 3
-  self:button(x + 4, fy, bw, bh, "+ New", function() self:addBlockType() end, { hint = "Add a block type" })
-  self:button(x + 8 + bw, fy, bw, bh, "Sky", function() self:editSky() end, { hint = "Sky colour: " .. toHex(self.map.sky) })
-  local skyDef = { color = self.map.sky }
-  d.rect(x + 12 + 2 * bw, fy, bw, bh, { skyDef.color[1], skyDef.color[2], skyDef.color[3], 1 })
-  d.frame(x + 12 + 2 * bw, fy, bw, bh, T.border, 1)
+  fy = fy + lh + 8
+  local half = floor((w - 8 - 4) / 2)
+  self:button(x + 4, fy, half, bh, "Edit tile", function() self:editTileDialog() end, { hint = "Change this tile type's name and colour" })
+  self:button(x + 8 + half, fy, half, bh, def and def.solid ~= false and "Solid: yes" or "Solid: no",
+    function() self:toggleSolid() end, { active = def and def.solid ~= false, hint = "Solid tiles stop the play-test walker" })
+  fy = fy + bh + 4
+  local sw = bh
+  self:button(x + 4, fy, w - 8 - sw - 4, bh, "Sky colour", function() self:skyDialog() end, { hint = "Background colour: " .. toHex(self.map.sky) })
+  d.rect(x + w - 4 - sw, fy, sw, bh, { self.map.sky[1], self.map.sky[2], self.map.sky[3], 1 })
+  d.frame(x + w - 4 - sw, fy, sw, bh, T.border, 1)
 end
 
 function Editor:inspectorRows()
@@ -1231,27 +1478,44 @@ end
 
 function Editor:drawEntityPanel(x, y, w, h)
   local d, lh = self.d, self.host.lineHeight
-  d.text("ENTITY TYPES", x + 8, y + 4, T.dim)
+  local bh = lh + 10
+  local cy = section(self, x, y + 6, w, "ENTITIES")
+  self:button(x + 6, cy, w - 12, bh, "+ New Entity", function() self:newEntityDialog() end,
+    { primary = true, hint = "Make a new kind of entity: pick a colour and a name" })
+  cy = cy + bh + 6
+
   local rows = {}
   for _, def in ipairs(self.entityTypes) do
     rows[#rows + 1] = { label = def.name, color = def.color, active = def.name == self.entityType,
-      onClick = function() self.entityType = def.name end }
+      hint = "Click, then click the grid to place one",
+      onClick = function() self.entityType = def.name; self:setTool("entity") end }
   end
-  local top = y + lh + 10
-  local listH = clamp(#rows * (lh + 4), 3 * (lh + 4), floor(h * 0.4))
-  self:drawList(x + 4, top, w - 8, listH, rows, "entScroll")
-  local iy = top + listH + 8
-  d.text(self.sel and "SELECTED" or "NOTHING SELECTED", x + 8, iy, T.dim)
-  iy = iy + lh + 6
+  local custom = self.entityIndex[self.entityType] and self.entityIndex[self.entityType].custom
+  local typeBtns = custom and (bh + 4) or 0
+  local listH = clamp(#rows * (lh + 6), 3 * (lh + 6), floor(h * 0.4))
+  self:drawList(x + 4, cy, w - 8, listH, rows, "entScroll")
+  local iy = cy + listH + 4
+  if custom then
+    local half = floor((w - 8 - 4) / 2)
+    self:button(x + 4, iy, half, bh, "Edit type", function() self:editEntityTypeDialog() end, { hint = "Change this entity's name and colour" })
+    self:button(x + 8 + half, iy, half, bh, "Delete type", function() self:deleteEntityType() end, { hint = "Remove this entity type (none may be placed)" })
+    iy = iy + typeBtns
+  end
+  iy = iy + 6
+  iy = section(self, x, iy, w, self.sel and "SELECTED" or "NOTHING SELECTED")
   local footerH = lh + 8 + 4
-  local irows = self:inspectorRows()
   if self.sel then
-    self:drawList(x + 4, iy, w - 8, max(lh + 4, y + h - iy - footerH - 4), irows, "inspScroll")
+    local irows = self:inspectorRows()
+    self:drawList(x + 4, iy, w - 8, max(lh + 6, y + h - iy - footerH - 4), irows, "inspScroll")
     local by = y + h - footerH
     local bw = floor((w - 8 - 8) / 3)
     self:button(x + 4, by, bw, lh + 8, "Delete", function() self:deleteSelected() end, { hint = "Delete selected (Del)" })
     self:button(x + 8 + bw, by, bw, lh + 8, "Dup", function() self:duplicateSelected() end, { hint = "Duplicate (Ctrl+D)" })
     self:button(x + 12 + 2 * bw, by, bw, lh + 8, "Rot", function() self:rotateSelected(90) end, { hint = "Rotate 90 (R)" })
+  else
+    d.text(fit(self, "Click the grid to place", w - 16), x + 8, iy, T.dim)
+    d.text(fit(self, "a '" .. tostring(self.entityType) .. "'.", w - 16), x + 8, iy + lh + 2, T.dim)
+    d.text(fit(self, "Click one to select it.", w - 16), x + 8, iy + 2 * (lh + 2), T.dim)
   end
 end
 
@@ -1260,10 +1524,142 @@ function Editor:drawRightPanel()
   local x, y, w = self.x + self.w - self.RW, self.y + self.TBh, self.RW
   local h = self.h - self.TBh - self.SB
   d.rect(x, y, w, h, T.panel)
+  d.rect(x, y, 1, h, T.border)
   d.clip(x, y, w, h)
   self:addHit(x, y, w, h, nil, { block = true })
   if ENTITY_TOOLS[self.tool] then self:drawEntityPanel(x, y, w, h) else self:drawBlockPanel(x, y, w, h) end
   d.unclip()
+end
+
+-- First-steps card on a fresh, untouched map. Goes away on the first edit or with "Got it".
+local TIP = {
+  "Start here",
+  "1  Pick a tile type on the right, or make your own",
+  "2  Click and drag the grid to paint, right-click erases",
+  "3  Press 5 for entities (players, enemies, your own)",
+  "4  Ctrl+S saves, F5 walks around your map",
+}
+
+function Editor:tipVisible()
+  return self.mode == "edit" and not self.tipOff and not self.path and #self.hist.undoStack == 0
+    and not self.dlg and not self.modal and not self.help
+end
+
+function Editor:drawTip()
+  if not self:tipVisible() then return end
+  local d, lh = self.d, self.host.lineHeight
+  local tw = 0
+  for _, l in ipairs(TIP) do tw = max(tw, self.tw(l)) end
+  local bw, bh = tw + 32, #TIP * (lh + 3) + lh + 26
+  if bw > self.vw - 16 or bh > self.vh - 16 then return end
+  local bx, by = self.vx + 12, self.vy + self.vh - bh - 12
+  d.rect(bx - 1, by - 1, bw + 2, bh + 2, T.accent)
+  d.rect(bx, by, bw, bh, { T.panel[1], T.panel[2], T.panel[3], 0.96 })
+  for i, l in ipairs(TIP) do d.text(l, bx + 16, by + 10 + (i - 1) * (lh + 3), i == 1 and T.accent or T.text) end
+  local gw = self.tw("Got it") + 20
+  self:button(bx + bw - gw - 10, by + bh - lh - 16, gw, lh + 8, "Got it", function() self.tipOff = true end, { hint = "Hide this" })
+  self:addHit(bx, by, bw, bh, nil, { block = true })
+end
+
+--------------------------------------------------------------- dialog ----
+
+function Editor:drawDialog()
+  local dl = self.dlg
+  if not dl then return end
+  local d, lh, cw = self.d, self.host.lineHeight, self.host.charWidth
+  local pad = 16
+  local sq = clamp(floor(min(self.w, self.h) * 0.3), 96, 176)
+  local hueW, gap = 18, 12
+  local rightW = max(110, 12 * cw)
+  local bw = min(self.w - 20, pad * 2 + sq + gap + hueW + gap + rightW)
+  local rows = (dl.name ~= nil) and 1 or 0
+  local nameH = rows > 0 and (lh + 12) or 0
+  local per = 8
+  local sw = floor((bw - pad * 2 - (per - 1) * 4) / per)
+  local presetH = 2 * sw + 4
+  local bh = pad + lh + 10 + nameH + sq + 12 + lh + 4 + presetH + 14 + (lh + 12) + pad
+  local bx, by = self.x + floor((self.w - bw) / 2), self.y + max(0, floor((self.h - bh) / 2))
+
+  d.rect(self.x, self.y, self.w, self.h, { 0, 0, 0, 0.55 })
+  self:addHit(self.x, self.y, self.w, self.h, nil, { modal = true })
+  d.rect(bx - 1, by - 1, bw + 2, bh + 2, T.accent)
+  d.rect(bx, by, bw, bh, T.panel)
+
+  local cy = by + pad
+  d.text(dl.title or "Colour", bx + pad, cy, T.accent)
+  cy = cy + lh + 10
+  if dl.name ~= nil then
+    local label = (dl.nameLabel or "Name")
+    local lw = self.tw(label) + 12
+    d.text(label, bx + pad, cy + 6, T.dim)
+    local shown = dl.name ~= "" and dl.name or "(click to type a name)"
+    self:button(bx + pad + lw, cy, bw - pad * 2 - lw, lh + 10, shown, function() self:dlgEditName() end,
+      { modal = true, hint = "Click to type a name" })
+    cy = cy + lh + 12
+  end
+
+  -- saturation / value square
+  local sx, sy = bx + pad, cy
+  local N = 20
+  local cs = sq / N
+  for i = 0, N - 1 do
+    for j = 0, N - 1 do
+      local r, g, b = hsv2rgb(dl.h, (i + 0.5) / N, 1 - (j + 0.5) / N)
+      local x1, y1 = sx + floor(i * cs), sy + floor(j * cs)
+      d.rect(x1, y1, floor((i + 1) * cs) - floor(i * cs), floor((j + 1) * cs) - floor(j * cs), { r, g, b, 1 })
+    end
+  end
+  d.frame(sx - 1, sy - 1, sq + 2, sq + 2, T.border, 1)
+  local mx, my = sx + dl.s * (sq - 1), sy + (1 - dl.v) * (sq - 1)
+  d.frame(mx - 5, my - 5, 10, 10, { 0, 0, 0, 1 }, 2)
+  d.frame(mx - 4, my - 4, 8, 8, { 1, 1, 1, 1 }, 1)
+
+  -- hue bar
+  local hx = sx + sq + gap
+  local HN = 36
+  local hs = sq / HN
+  for i = 0, HN - 1 do
+    local r, g, b = hsv2rgb((i + 0.5) / HN, 1, 1)
+    d.rect(hx, sy + floor(i * hs), hueW, floor((i + 1) * hs) - floor(i * hs), { r, g, b, 1 })
+  end
+  d.frame(hx - 1, sy - 1, hueW + 2, sq + 2, T.border, 1)
+  local hy = sy + dl.h * (sq - 1)
+  d.rect(hx - 3, floor(hy) - 1, hueW + 6, 3, { 0, 0, 0, 1 })
+  d.rect(hx - 2, floor(hy), hueW + 4, 1, { 1, 1, 1, 1 })
+  self.dlgGeo = { sx = sx, sy = sy, sq = sq, hx = hx, hy = sy, hw = hueW }
+
+  -- preview (old | new) + hex
+  local px = hx + hueW + gap
+  local pw = bx + bw - pad - px
+  local c, o = dl.color, dl.orig
+  d.text("Preview", px, sy, T.dim)
+  local py = sy + lh + 4
+  local ph = 3 * lh
+  d.rect(px, py, floor(pw / 2), ph, { o[1], o[2], o[3], 1 })
+  d.rect(px + floor(pw / 2), py, pw - floor(pw / 2), ph, { c[1], c[2], c[3], 1 })
+  d.frame(px, py, pw, ph, T.border, 1)
+  d.text("was", px + 4, py + ph + 2, T.dim)
+  d.text("new", px + floor(pw / 2) + 4, py + ph + 2, T.dim)
+  local hyb = py + ph + lh + 10
+  self:button(px, hyb, pw, lh + 10, toHex(c), function() self:dlgEditHex() end, { modal = true, hint = "Click to type a #rrggbb colour" })
+
+  -- quick colours
+  cy = sy + sq + 12
+  d.text("Quick colours", bx + pad, cy, T.dim)
+  cy = cy + lh + 4
+  for i, p in ipairs(PRESETS) do
+    local col, row = (i - 1) % per, floor((i - 1) / per)
+    local x1, y1 = bx + pad + col * (sw + 4), cy + row * (sw + 4)
+    d.rect(x1, y1, sw, sw, { p[1], p[2], p[3], 1 })
+    d.frame(x1, y1, sw, sw, inRect(self.mx, self.my, x1, y1, sw, sw) and { 1, 1, 1, 1 } or { 0, 0, 0, 0.6 }, 1)
+    self:addHit(x1, y1, sw, sw, function() self:dlgSetRGB(p[1], p[2], p[3]) end, { modal = true })
+  end
+
+  local by2 = by + bh - pad - (lh + 12)
+  local b1 = max(110, self.tw(dl.okLabel or "OK") + 30)
+  self:button(bx + bw - pad - b1, by2, b1, lh + 12, dl.okLabel or "OK", function() self:dlgAccept() end,
+    { modal = true, primary = true, hint = "Enter" })
+  self:button(bx + bw - pad - b1 - 8 - 90, by2, 90, lh + 12, "Cancel", function() self:dlgCancel() end, { modal = true, hint = "Esc" })
 end
 
 function Editor:statusText()
@@ -1294,8 +1690,10 @@ local HELP = {
   "VIEW        wheel zoom   MMB drag or Space+LMB pan   WASD / arrows pan (Shift faster)",
   "            F focus selection or map   Home fit map   G grid   L hide layers below",
   "LAYERS      Q / E (or [ ]) layer down / up     Shift+wheel too",
-  "BLOCKS      , . or Ctrl+wheel previous / next type     I pick under cursor",
-  "ENTITIES    Del / X delete   R rotate (Shift+R back)   Ctrl+D duplicate   Esc deselect",
+  "TILES       , . or Ctrl+wheel previous / next tile type     I pick under cursor",
+  "            \"+ New Tile Type\" (right panel) makes one: pick a colour, type a name",
+  "ENTITIES    \"+ New Entity\" makes your own: a colour and a name, then click the grid",
+  "            Del / X delete   R rotate (Shift+R back)   Ctrl+D duplicate   Esc deselect",
   "FILES       Ctrl+S save   Ctrl+Shift+S save as   Ctrl+O open   Ctrl+N new   Ctrl+G export",
   "EDIT        Ctrl+Z undo   Ctrl+Y or Ctrl+Shift+Z redo",
   "PLAY        F5 walk the map from player_start in 2D (Esc returns)",
@@ -1348,8 +1746,10 @@ function Editor:draw(x, y, w, h)
   end
   self:drawWorld()
   self:drawStatusBar()
+  self:drawTip()
   if self.help then self:drawHelp() end
   if self.modal then self:drawModal() end
+  if self.dlg then self:drawDialog() end
 end
 
 return Editor

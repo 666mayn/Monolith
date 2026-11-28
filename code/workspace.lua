@@ -68,9 +68,9 @@ function Workspace:open(path)
   return doc
 end
 
-function Workspace:newFile()
+function Workspace:newFile(text)
   self.untitledCount = self.untitledCount + 1
-  local doc = self:_newDoc(nil, "")
+  local doc = self:_newDoc(nil, text or "")
   doc.title = "untitled" .. (self.untitledCount > 1 and self.untitledCount or "")
   return doc
 end

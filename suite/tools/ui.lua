@@ -10,8 +10,8 @@
 --
 --   F5         reload the template from disk (picks up edits made in the Code tool)
 --
--- To edit what a screen looks like: ultimate_ui/ui/*.lua is plain data (see ui/widgets.lua); open
--- it in the Code tool (Ctrl+P), save, switch here and press F5.
+-- ultimate_ui is part of Monolith itself, so the Code tool cannot open it. To change the template,
+-- edit ultimate_ui/ui/*.lua (plain data, see ui/widgets.lua) in an outside editor, then press F5 here.
 -- The template's own live-reload sandbox (`love . --sandbox`, F11 widget editor) also still works.
 
 local glue = require("suite.glue")
@@ -39,9 +39,16 @@ local function boot()
   for name in pairs(package.loaded) do
     if name == "ultimate_ui" or name:match("^ultimate_ui%.") then package.loaded[name] = nil end
   end
+  local wasFullscreen = love.window and love.window.getFullscreen and love.window.getFullscreen()
   local ok, err = xpcall(function()
     UI = require("ultimate_ui")
     UI.init()
+    -- the template applies its saved FULLSCREEN row on init; the window mode belongs to the shell,
+    -- so put it back and make the row mirror the real state
+    if wasFullscreen ~= nil then
+      if love.window.getFullscreen() ~= wasFullscreen then love.window.setFullscreen(wasFullscreen, "desktop") end
+      if UI.other_settings and UI.other_settings.syncFullscreen then UI.other_settings.syncFullscreen(wasFullscreen) end
+    end
     ui = UI.ui
     ui_state = UI.state
     menu_input = UI.menu_input
@@ -54,6 +61,11 @@ local function boot()
 end
 
 function UI_TOOL.load(sh) shell = sh end
+
+-- F11 / Alt+Enter in the shell: keep the template's FULLSCREEN row truthful
+function UI_TOOL.fullscreenChanged(on)
+  if ready and UI.other_settings and UI.other_settings.syncFullscreen then UI.other_settings.syncFullscreen(on) end
+end
 
 function UI_TOOL.enter()
   if not ready then boot() end
@@ -95,7 +107,7 @@ function UI_TOOL.draw(x, y, w, h)
     love.graphics.setFont(glue.font)
     love.graphics.setColor(0.88, 0.90, 0.95, 1)
     love.graphics.printf(tostring(failure), x + 30, y + 30 + lh * 2, w - 60)
-    d.text("Fix the error (Code tool: Ctrl+P), then press F5 here to retry.", x + 30, y + h - lh * 2, { 0.5, 0.54, 0.62, 1 })
+    d.text("Fix the error, then press F5 here to retry.", x + 30, y + h - lh * 2, { 0.5, 0.54, 0.62, 1 })
     return
   end
 

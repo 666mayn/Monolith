@@ -1,28 +1,45 @@
 -- suite/tools/code.lua
 -- The code editor tool: code.Workspace (tabs, save, lint, error jumping) wired to LÖVE through
 -- suite/glue.lua, plus the things a window needs that the pure-Lua core does not have:
--- a doc tab strip, quick-open, find, go-to-line, save-as, drag-and-drop, zoom.
+-- a doc tab strip, quick-open, find / replace, project search, run + console, autocomplete, zoom.
 --
---   Ctrl+P / Ctrl+O  open file (fuzzy list of project files; type a path + Enter for others)
---   Ctrl+N new       Ctrl+W close (twice to discard)   Ctrl+S save   Ctrl+Shift+S save as
+--   Ctrl+O  open: pick a project, then one of its files     Ctrl+P  quick-open in the open project
+--   Ctrl+N new file   Ctrl+Shift+N new project   Ctrl+W close (twice to discard)
+--   Ctrl+S save       Ctrl+Shift+S save as: pick a project, then a file name
+--   Only files inside your projects can be opened or saved (see suite/glue.lua).
 --   Ctrl+F find (Enter next, Shift+Enter previous)   F3 / Shift+F3   Ctrl+G go to line
+--   Ctrl+H replace in this file   (type what to find, Enter; then the replacement:
+--                                  Enter = replace ALL, Shift+Enter = replace the next one)
+--   Ctrl+Shift+F  find in all project files -> results in the Search panel (click a line to jump)
+--   F5 run the project (saves open files first)   Ctrl+F5 restart   Shift+F5 stop
+--   Ctrl+`  show / hide the bottom panel          F8 / Shift+F8  next / previous error or result
 --   Ctrl+E  jump to the file:line of an error message on the clipboard
+--   Ctrl+Space autocomplete (also pops up by itself after 2 letters, or after "." / ":")
+--             Up/Down choose, Tab accepts (Enter accepts once you have used Up/Down), Esc closes
 --   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
---   File menu (top-left, or Alt+F): New / Open... / Save / Save As...  (same actions as the keys above)
+--   Menus (top-left, or Alt+F / Alt+E / Alt+R): File, Edit, Run - the same actions as the keys above
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
+--
+-- Run starts `love <project>` as its own process (see glue.startGame); the Console tab tails its output.
+-- A line like "main.lua:12: attempt to ..." is clickable. Case rule for find / replace / search:
+-- smart-case (all lower-case = ignore case; any capital = match case).
 
 local glue = require("suite.glue")
 local code = require("code")
+local Console = code.Console
+local Search = code.Search
+local Complete = code.Complete
 
 local Code = { id = "code", title = "Code" }
 
 local ws, shell
 local rect = { 0, 0, 800, 600 }
 local tabRects = {}
-local lastFind = ""
+local lastFind, lastSearch = "", ""
 local armedClose, armedT = nil, 0
 local pollT = 0
 local savedRepeat
+local SCRATCH = "-- Monolith\n"       -- what the untitled file holds at startup
 
 local C = {
   tab = { 0.12, 0.13, 0.17, 1 }, tabActive = { 0.095, 0.105, 0.135, 1 },
@@ -30,74 +47,262 @@ local C = {
   error = { 0.95, 0.40, 0.40, 1 }, line = { 0.19, 0.30, 0.52, 1 },
   bg = { 0.095, 0.105, 0.135, 1 },
   bar = { 0.105, 0.115, 0.145, 1 }, menu = { 0.13, 0.145, 0.19, 1 }, menuSel = { 0.22, 0.34, 0.60, 1 },
+  ok = { 0.45, 0.85, 0.55, 1 }, info = { 0.55, 0.72, 1.0, 1 }, panel = { 0.085, 0.092, 0.12, 1 },
 }
 
 local function tabH() return glue.host.lineHeight + 6 end
 local function topH() return tabH() * 2 end      -- menu bar row + doc tab row
 
+-------------------------------------------------------------- bottom panel --
+-- Two tabs share one panel: "console" (the running game's output + Monolith's own run messages)
+-- and "search" (project search results). Each is a code.Console, so lines can carry file:line.
+
+local panel = { open = false, tab = "console", rows = 10, sel = { console = nil, search = nil },
+                scroll = { console = 0, search = 0 }, follow = { console = true, search = true } }
+local runC = Console.new()
+local searchC = Console.new()
+local panelRects = {}      -- { tabs = { console = r, search = r }, buttons = { {id=, r=}... }, body = r }
+
+local function panelConsole() return panel.tab == "search" and searchC or runC end
+
+-- height the panel takes from the tool's area (0 when closed); never starves the editor
+local function panelH()
+  if not panel.open then return 0 end
+  local lh = glue.host.lineHeight
+  local avail = rect[4] - topH() - lh * 5 - tabH()
+  local rows = math.max(2, math.min(panel.rows, math.floor(avail / lh)))
+  return tabH() + rows * lh + 4, rows
+end
+
+local function expectedRect()
+  return rect[1], rect[2] + topH(), rect[3], math.max(0, rect[4] - topH() - panelH())
+end
+
 local function relayout()
   if not ws then return end
-  ws:setRect(rect[1], rect[2] + topH(), rect[3], math.max(0, rect[4] - topH()))
+  ws:setRect(expectedRect())
 end
 
 local function doc() return ws and ws.active end
 
 ---------------------------------------------------------------- operations --
 
+-- every open goes through here: only files of the open project can be read
 local function openPath(path)
-  local d, err = ws:open(path)
+  local d, err = ws:open(glue.relPath(path) or path)
   if not d then shell.toast("Cannot open: " .. tostring(err), 4, "error"); return nil end
   relayout()
   return d
 end
 
+-- File > Open: pick a project, then one of its files. The project switches once a file is chosen.
+local function openFromProject()
+  shell.pickProject("Open - project", function(name)
+    local ok, why = shell.canOpenProject(name)
+    if not ok then shell.toast(why, 5, "error"); return end
+    local files = glue.listFiles(name)
+    if #files == 0 then
+      if shell.openProject(name, true) then shell.toast(name .. " has no files yet - Save As puts one there", 4) end
+      return
+    end
+    shell.prompt{
+      label = "Open from " .. name, items = files,
+      onSubmit = function(_, item)
+        if not item then shell.toast("Pick one of the listed files", 3, "error"); return "keep" end
+        if shell.openProject(name, false) then openPath(item) end
+      end,
+    }
+  end)
+end
+
+-- Ctrl+P: the files of the open project
 local function quickOpen()
+  if not glue.hasProject() then openFromProject(); return end
+  local files = glue.listFiles()
+  if #files == 0 then openFromProject(); return end
   shell.prompt{
-    label = "Open", items = glue.listFiles(),
-    onSubmit = function(text, item)
-      if item then openPath(item); return end
-      if text == "" then return end
-      if glue.fs.read(text) then openPath(text); return end
-      -- a path that does not exist yet: start an unsaved file for it
-      local d = ws:newFile()
-      d.path = text
-      relayout()
-      shell.toast("New file " .. text .. " (Ctrl+S creates it)", 3)
+    label = "Open from " .. glue.projectName(), items = files,
+    onSubmit = function(_, item)
+      if not item then shell.toast("Pick one of the listed files", 3, "error"); return "keep" end
+      openPath(item)
     end,
   }
 end
 
+---------------------------------------------------------------- autocomplete --
+
+local index = Complete.newIndex()
+local indexQueue, indexPending = nil, true
+local ac = nil          -- { line, startCol, ctx, items, sel, live, touched } while the popup is open
+
+local function indexPendingAgain() indexPending = true end
+
+local function reindex(d)
+  if d and d.path and d.path:match("%.lua$") then index:set(d.path, d.buffer:getText()) end
+end
+
+local function closeAC() ac = nil end
+
+local function liveTexts()
+  local out = {}
+  for _, dd in ipairs(ws.docs) do out[#out + 1] = dd.buffer:getText() end
+  return out
+end
+
+-- is the cursor in code (not inside a string or a comment)?
+local function inCode(d)
+  local b = d.buffer
+  for _, t in ipairs(d.view.cache:get(b.lines, b.cl)) do
+    if t[1] <= b.cc and b.cc <= t[2] and (t[3] == "comment" or t[3] == "string") then return false end
+  end
+  return true
+end
+
+-- recompute the popup for the cursor position. force: Ctrl+Space (works with an empty prefix after a dot)
+local function updateAC(force, typed)
+  local d = doc()
+  if not d then closeAC(); return end
+  local b = d.buffer
+  if b:selection() then closeAC(); return end
+  local ctx, prefix, startCol = Complete.contextAt(b.lines[b.cl], b.cc)
+  local want = force or #prefix >= 2 or (ctx and (prefix ~= "" or typed == "." or typed == ":"))
+  if not want or not inCode(d) then closeAC(); return end
+  local live = (ac and ac.line == b.cl and ac.live) or liveTexts()
+  local items = Complete.candidates(prefix, ctx, { index = index, live = live, limit = 40 })
+  if #items == 0 then closeAC(); return end
+  local sel = 1
+  if ac and ac.line == b.cl and ac.startCol == startCol then
+    for i, it in ipairs(items) do if it.text == ac.items[ac.sel].text then sel = i; break end end
+  end
+  ac = { line = b.cl, startCol = startCol, ctx = ctx, items = items, sel = sel, live = live,
+         touched = (ac and ac.touched) or force or false }
+end
+
+local function acceptAC()
+  local d = doc()
+  if not (ac and d) then return end
+  local item = ac.items[ac.sel]
+  local b = d.buffer
+  if item and b.cl == ac.line then
+    -- replace the whole word under the cursor: from where it starts to where it ends (past the cursor too)
+    local endCol = b.cc + #(b.lines[b.cl]:sub(b.cc + 1):match("^[%w_]*") or "")
+    b:setCursor(ac.line, ac.startCol)
+    b:setCursor(ac.line, endCol, true)
+    b:insert(item.text)
+    d.view:resetBlink(); d.view:ensureCursorVisible()
+  end
+  closeAC()
+end
+
+-- a few files per frame, so opening a big project never stalls
+local function stepIndex()
+  if indexPending then
+    indexPending = false
+    indexQueue = {}
+    for _, p in ipairs(glue.listFiles()) do if p:match("%.lua$") then indexQueue[#indexQueue + 1] = p end end
+  end
+  if not indexQueue then return end
+  for _ = 1, 4 do
+    local p = table.remove(indexQueue)
+    if not p then indexQueue = nil; return end
+    local text = glue.fs.read(p)
+    if text then index:set(p, text) end
+  end
+end
+
+----------------------------------------------------------- save / find / replace --
+
+-- write document d as `rel` inside `project`, opening that project
+local function saveInto(d, project, rel)
+  local ok, why = shell.canOpenProject(project, d)
+  if not ok then shell.toast(why, 5, "error"); return end
+  local other
+  if project == glue.projectName() then
+    other = ws:find(rel)
+    if other == d then other = nil end
+    if other and other.buffer:isModified() then
+      shell.toast(rel .. " is open with unsaved changes - save or close it first", 5, "error"); return
+    end
+  end
+  -- write first: if it fails, nothing about the open document or project has changed
+  local wrote, err = glue.writeFile(project, rel, d.buffer:getText())
+  if not wrote then shell.toast("Save failed: " .. tostring(err), 5, "error"); return end
+  if not shell.openProject(project, true, d) then return end
+  if other then ws:close(other, true) end
+  ws.active = d
+  wrote, err = ws:save(d, rel)
+  if not wrote then shell.toast("Save failed: " .. tostring(err), 5, "error"); return end
+  indexPendingAgain()
+  relayout()
+  shell.toast("Saved " .. project .. "/" .. rel, 2.5, "ok")
+end
+
+local function askFileName(d, project)
+  if not d then return end
+  local start = d.path or (not glue.exists("main.lua", project) and "main.lua") or "untitled.lua"
+  shell.prompt{
+    label = "Save in " .. project, text = start, selectAll = true,
+    onSubmit = function(text)
+      local rel, err = glue.fileName(text)
+      if not rel then shell.toast(err, 4, "error"); return "keep" end
+      local same = project == glue.projectName() and rel == d.path
+      if not same and glue.exists(rel, project) then
+        shell.prompt{
+          label = "Replace " .. rel .. "? Enter=yes Esc=no",
+          onSubmit = function() saveInto(d, project, rel) end,
+        }
+        return
+      end
+      saveInto(d, project, rel)
+    end,
+  }
+end
+
+-- File > Save As: pick a project (listed below the prompt), then name the file
 local function saveAs()
   local d = doc()
   if not d then return end
-  shell.prompt{
-    label = "Save as", text = d.path or "untitled.lua",
-    onSubmit = function(text)
-      if text == "" then return end
-      local ok, err = ws:save(d, text)
-      if ok then shell.toast("Saved " .. text, 2, "ok") else shell.toast("Save failed: " .. tostring(err), 5, "error") end
-    end,
-  }
+  if #glue.listProjects() == 0 then
+    shell.newProjectPrompt(function(name) askFileName(d, name) end, d)
+    return
+  end
+  shell.pickProject("Save In Project", function(name) askFileName(d, name) end)
+end
+
+local function newFile() ws:newFile(); relayout() end
+local function newProject() shell.newProjectPrompt() end
+
+local function showProjectsFolder()
+  local dir = glue.projectsDir()
+  if not glue.makeProjectsFolder() then shell.toast("Could not create " .. tostring(dir), 5, "error"); return end
+  if love.system.openURL then love.system.openURL("file://" .. dir) end
+  shell.toast("Projects folder: " .. dir, 6)
 end
 
 local function doFind(backwards)
   local d = doc()
   if not d then return end
   if lastFind == "" then return end
-  local l, c1, c2 = d.buffer:find(lastFind, { backwards = backwards })
+  local l, c1, c2 = d.buffer:find(lastFind, { backwards = backwards, matchCase = Search.smartCase(lastFind) })
   if not l then shell.toast("Not found: " .. lastFind, 2, "error"); return end
   d.buffer:selectMatch(l, c1, c2)
   d.view:ensureCursorVisible()
   d.view:resetBlink()
 end
 
+local function selectionOrLast(last)
+  local d = doc()
+  local sel = d and d.buffer:selectedText()
+  if sel and sel ~= "" and not sel:find("\n") then return sel end
+  return last
+end
+
 local function openFind()
   local d = doc()
   if not d then return end
-  local sel = d.buffer:selectedText()
-  if sel and sel ~= "" and not sel:find("\n") then lastFind = sel end
+  lastFind = selectionOrLast(lastFind)
   shell.prompt{
-    label = "Find", text = lastFind, keepOpen = true,
+    label = "Find", text = lastFind, keepOpen = true, selectAll = true,
     onChange = function(text)
       lastFind = text
       local sl, sc = d.buffer:selection()
@@ -105,6 +310,55 @@ local function openFind()
       doFind(false)
     end,
     onSubmit = function(_, _, mods) doFind(mods and mods.shift) end,
+  }
+end
+
+-- replace the selection when it IS the match, then select the next one
+local function replaceNext(find, repl)
+  local d = doc()
+  if not d then return end
+  local b = d.buffer
+  local mc = Search.smartCase(find)
+  local sel = b:selectedText()
+  if sel ~= "" and ((mc and sel == find) or (not mc and sel:lower() == find:lower())) then b:insert(repl) end
+  local l, c1, c2 = b:find(find, { matchCase = mc })
+  if l then
+    b:selectMatch(l, c1, c2)
+    d.view:ensureCursorVisible(); d.view:resetBlink()
+  else
+    shell.toast("No more matches for " .. find, 2)
+  end
+end
+
+local function replaceAll(find, repl)
+  local d = doc()
+  if not d then return 0 end
+  local n = d.buffer:replaceAll(find, repl, { matchCase = Search.smartCase(find) })
+  d.view:ensureCursorVisible()
+  shell.toast(n == 0 and ("Not found: " .. find) or ("Replaced " .. n .. " in " .. ws:name(d) .. "  (Ctrl+Z undoes)"), 3, n == 0 and "error" or "ok")
+  return n
+end
+
+local function openReplace()
+  local d = doc()
+  if not d then return end
+  shell.prompt{
+    label = "Replace - find", text = selectionOrLast(lastFind), selectAll = true,
+    onSubmit = function(find)
+      if find == "" then return end
+      lastFind = find
+      local d2 = doc()
+      if d2 and #d2.buffer:findAll(find, { matchCase = Search.smartCase(find) }) == 0 then
+        shell.toast("Not found: " .. find, 2, "error"); return
+      end
+      shell.prompt{
+        label = "Replace '" .. find .. "' with (Enter: all, Shift+Enter: next)", text = "",
+        onSubmit = function(repl, _, mods)
+          if mods and mods.shift then replaceNext(find, repl); return "keep" end
+          replaceAll(find, repl)
+        end,
+      }
+    end,
   }
 end
 
@@ -138,7 +392,7 @@ end
 
 local function jumpToClipboardError()
   local text = love.system.getClipboardText() or ""
-  local d, e = ws:showError(text)
+  local d, e = ws:showError(text, function(file) return glue.relPath(file) or file end)
   if d then
     relayout()
     shell.toast(("%s:%d  %s"):format(e.file, e.line, e.message), 4)
@@ -159,30 +413,208 @@ local function saveActive()
   if not d.path then saveAs(); return end
   local ok, err = ws:save(d)
   if not ok then shell.toast("Save failed: " .. tostring(err), 5, "error")
-  elseif d.error then shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
-  else shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
+  elseif d.error then reindex(d); shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
+  else reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
 end
 
----------------------------------------------------------------- file menu --
+--------------------------------------------------------- jump / search results --
 
-local menu = { open = false, sel = 1 }
-local menuRects = {}          -- { label = {x,y,w,h}, drop = {x,y,w,h}, rowH = n }
+-- open file:line (selecting the matched text for search hits, marking the line for errors)
+local function jumpTo(file, line, col, len, msg)
+  local d = openPath(file)
+  if not d then return false end
+  d.view:gotoLine(line)
+  if col and len then d.buffer:selectMatch(math.min(line, d.buffer:lineCount()), col, col + len)
+  elseif msg then d.view:setMarkers({ { line = line, kind = "error", message = msg } }) end
+  d.view:resetBlink()
+  return true
+end
 
-local function menuItems()
-  local has = doc() ~= nil
-  return {
-    { label = "New",         key = "Ctrl+N",       enabled = true, run = function() ws:newFile(); relayout() end },
-    { label = "Open...",     key = "Ctrl+O",       enabled = true, run = quickOpen },
-    { label = "Save",        key = "Ctrl+S",       enabled = has,  run = saveActive },
-    { label = "Save As...",  key = "Ctrl+Shift+S", enabled = has,  run = saveAs },
+local function jumpToEntry(c, i)
+  local e = c.lines[i]
+  if not (e and e.file) then return end
+  jumpTo(e.file, e.line, e.col, e.len, e.kind == "error" and e.text or nil)
+end
+
+local function stepJump(dir)
+  local c = panelConsole()
+  local from = panel.sel[panel.tab]
+  local i = c:nextJump(from, dir)
+  if not i then shell.toast(panel.tab == "search" and "No search results" or "Nothing to jump to in the console", 2); return end
+  panel.open = true
+  panel.sel[panel.tab] = i
+  panel.follow[panel.tab] = false
+  local _, rows = panelH()
+  rows = rows or panel.rows
+  local sc = panel.scroll[panel.tab]
+  if i <= sc then panel.scroll[panel.tab] = i - 1 elseif i > sc + rows then panel.scroll[panel.tab] = i - rows end
+  relayout()
+  jumpToEntry(c, i)
+end
+
+local function searchProject()
+  if not glue.hasProject() then shell.toast("Open a project first (File menu)", 4, "error"); return end
+  lastSearch = selectionOrLast(lastSearch)
+  shell.prompt{
+    label = "Find in files", text = lastSearch, selectAll = true,
+    onSubmit = function(text)
+      if text == "" then return end
+      lastSearch = text
+      local files = {}
+      for _, p in ipairs(glue.listFiles()) do files[#files + 1] = p end
+      local function read(path)
+        local d = ws:find(path)
+        if d then return d.buffer:getText() end      -- unsaved edits count
+        return glue.fs.read(path)
+      end
+      local hits, info = Search.run(files, read, text, { max = 500 })
+      searchC:clear()
+      searchC.root = glue.projectRoot()
+      searchC:add(("%d result%s for '%s' in %d files%s"):format(#hits, #hits == 1 and "" or "s", text, info.files,
+        info.truncated and " (stopped at 500)" or ""), "info")
+      for _, h in ipairs(hits) do
+        searchC:add(Search.format(h), "out", h.file, h.line)
+        local e = searchC.lines[#searchC.lines]
+        e.col, e.len, e.kind = h.col, #text, "result"
+      end
+      panel.open, panel.tab = true, "search"
+      panel.scroll.search, panel.sel.search, panel.follow.search = 0, nil, false
+      relayout()
+      if #hits == 0 then shell.toast("No results for " .. text, 2, "error")
+      else shell.toast(#hits .. " results - click a line (or F8) to jump", 2.5) end
+    end,
   }
 end
 
+--------------------------------------------------------------------- run game --
+
+local run = { job = nil, running = false, stopping = 0, restart = false, announced = false, tail = 0 }
+
+local function runLine(text, kind) runC:add(text, kind or "info", nil, nil) end
+
+local function finishRun(msg)
+  runC:flush()
+  run.running, run.stopping, run.job = false, 0, nil
+  if msg then runLine(msg, "info") end
+end
+
+local function startRun()
+  local root = glue.projectRoot()
+  if not root then shell.toast("No project to run (File > New Project or Open)", 4, "error"); return end
+  local saved = ws:saveAll()
+  for _, dd in ipairs(ws.docs) do reindex(dd) end
+  local job, err = glue.startGame(root)
+  if not job then shell.toast("Cannot run: " .. tostring(err), 5, "error"); return end
+  runC:clear()
+  runC.root = root
+  runLine(("[monolith] running  %s %s"):format(glue.loveExe(), root))
+  run.job, run.running, run.stopping, run.restart, run.announced, run.tail = job, true, 0, false, false, 0
+  panel.open, panel.tab, panel.follow.console = true, "console", true
+  panel.sel.console = nil
+  relayout()
+  shell.toast(("Running %s%s"):format(glue.projectName(), saved > 0 and (" (saved " .. saved .. " file" .. (saved > 1 and "s" or "") .. ")") or ""), 2, "ok")
+end
+
+local function stopRun(quiet)
+  if not run.running then if not quiet then shell.toast("Nothing is running", 2) end return false end
+  if run.stopping > 0 then return true end
+  if not glue.stopGame(run.job) then
+    -- the pid file is written a moment after launch: try again shortly rather than giving up
+    run.stopping = -0.5
+    return true
+  end
+  run.stopping = 1.5
+  return true
+end
+
+local function runOrRestart()
+  if run.running then run.restart = true; stopRun(true) else startRun() end
+end
+
+local function togglePanel() panel.open = not panel.open; relayout() end
+
+-- called every frame while Code is the active tool
+local function pumpRun(dt)
+  if run.stopping < 0 then                                  -- waiting for the pid file
+    run.stopping = run.stopping + dt
+    if run.stopping >= 0 then
+      if glue.stopGame(run.job) then run.stopping = 1.5
+      else finishRun("[monolith] could not find the game's process to stop (close its window instead)"); run.restart = false end
+    end
+  end
+  if not run.job then return end
+  run.tail = run.tail - dt
+  if run.tail > 0 and run.stopping <= 0 then return end
+  run.tail = 0.15
+  local text = glue.readLog(run.job)
+  if text ~= "" then
+    local before = #runC.lines
+    runC:append(text)
+    if not run.announced then
+      for i = before + 1, #runC.lines do
+        local e = runC.lines[i]
+        if e.kind == "error" and e.file then
+          run.announced = true
+          shell.toast(("Error in %s:%d - F8 jumps there"):format(e.file, e.line), 6, "error")
+          panel.open, panel.tab = true, "console"; relayout()
+          break
+        end
+      end
+    end
+    if text:find("[monolith] game exited", 1, true) then finishRun() end
+  end
+  if run.stopping > 0 then
+    run.stopping = run.stopping - dt
+    if run.stopping <= 0 and run.running then finishRun("[monolith] stopped") end
+  end
+  if not run.running and run.restart then run.restart = false; startRun() end
+end
+
+---------------------------------------------------------------------- menus --
+
+local menu = { open = false, which = 1, sel = 1 }
+local menuRects = {}          -- { labels = { {x,y,w,h}... }, drop = {x,y,w,h}, rowH = n }
+
+local function has() return doc() ~= nil end
+
+local MENUS = {
+  { name = "File", key = "f", items = function() return {
+    { label = "New File",       key = "Ctrl+N",       enabled = true, run = newFile },
+    { label = "New Project...", key = "Ctrl+Shift+N", enabled = true, run = newProject },
+    { label = "Open...",        key = "Ctrl+O",       enabled = true, run = openFromProject },
+    { label = "Save",           key = "Ctrl+S",       enabled = has(), run = saveActive },
+    { label = "Save As...",     key = "Ctrl+Shift+S", enabled = has(), run = saveAs },
+    { label = "Show Projects Folder", key = "",       enabled = true, run = showProjectsFolder },
+  } end },
+  { name = "Edit", key = "e", items = function() return {
+    { label = "Find...",           key = "Ctrl+F",       enabled = has(), run = openFind },
+    { label = "Find Next",         key = "F3",           enabled = has(), run = function() if lastFind == "" then openFind() else doFind(false) end end },
+    { label = "Replace...",        key = "Ctrl+H",       enabled = has(), run = openReplace },
+    { label = "Find in Files...",  key = "Ctrl+Shift+F", enabled = true,  run = searchProject },
+    { label = "Go to Line...",     key = "Ctrl+G",       enabled = has(), run = gotoLine },
+    { label = "Autocomplete",      key = "Ctrl+Space",   enabled = has(), run = function() updateAC(true) end },
+  } end },
+  { name = "Run", key = "r", items = function() return {
+    { label = "Run Project",       key = "F5",        enabled = true,         run = function() if run.running then runOrRestart() else startRun() end end },
+    { label = "Restart",           key = "Ctrl+F5",   enabled = run.running,  run = runOrRestart },
+    { label = "Stop",              key = "Shift+F5",  enabled = run.running,  run = function() stopRun() end },
+    { label = "Show / Hide Panel", key = "Ctrl+`",    enabled = true,         run = togglePanel },
+    { label = "Next Error / Result", key = "F8",      enabled = true,         run = function() stepJump(1) end },
+  } end },
+}
+
+local function menuItems() return MENUS[menu.which].items() end
+
 local function inRect(x, y, r) return r and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
 
-local function openMenu()
-  menu.open, menu.sel = true, 1
-  for i, it in ipairs(menuItems()) do if it.enabled then menu.sel = i; break end end
+local function firstEnabled()
+  for i, it in ipairs(menuItems()) do if it.enabled then return i end end
+  return 1
+end
+
+local function openMenu(which)
+  menu.open, menu.which = true, which or menu.which
+  menu.sel = firstEnabled()
 end
 
 -- index of the dropdown row under the mouse, or nil
@@ -211,13 +643,23 @@ end
 local function drawMenuBar(d, x, y, w, th)
   local host = glue.host
   d.rect(x, y, w, th, C.bar)
-  local lw = glue.textWidth("File") + 20
-  menuRects.label = { x, y, lw, th }
-  if menu.open then d.rect(x, y, lw, th, C.menuSel) end
-  d.text("File", x + 10, y + (th - host.lineHeight) / 2, menu.open and C.text or C.dim)
+  menuRects.labels = {}
+  local lx = x
+  for i, m in ipairs(MENUS) do
+    local lw = glue.textWidth(m.name) + 20
+    menuRects.labels[i] = { lx, y, lw, th }
+    local on = menu.open and menu.which == i
+    if on then d.rect(lx, y, lw, th, C.menuSel) end
+    d.text(m.name, lx + 10, y + (th - host.lineHeight) / 2, on and C.text or C.dim)
+    lx = lx + lw
+  end
+  if run.running then
+    local label = run.stopping ~= 0 and "stopping..." or "game running"
+    d.text(label, x + w - glue.textWidth(label) - 12, y + (th - host.lineHeight) / 2, C.ok)
+  end
 end
 
-local function drawMenuDrop(d, x, y, th)
+local function drawMenuDrop(d, y, th)
   if not menu.open then menuRects.drop = nil; return end
   local host = glue.host
   local items = menuItems()
@@ -227,7 +669,7 @@ local function drawMenuDrop(d, x, y, th)
     widest = math.max(widest, glue.textWidth(it.label) + glue.textWidth("    " .. it.key))
   end
   local dw, dh = widest + 28, #items * rowH + 4
-  local dx, dy = x, y + th
+  local dx, dy = menuRects.labels[menu.which][1], y + th
   menuRects.drop, menuRects.rowH = { dx, dy, dw, dh }, rowH
   d.rect(dx - 1, dy - 1, dw + 2, dh + 2, C.line)
   d.rect(dx, dy, dw, dh, C.menu)
@@ -245,35 +687,62 @@ function Code.onCommand(cmd, d)
   if cmd == "save" then
     if not d.path then saveAs(); return end
     if d.buffer:isModified() then shell.toast("Save failed (is the location writable?)", 4, "error")
-    elseif d.error then shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
-    else shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
+    elseif d.error then reindex(d); shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
+    else reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
   elseif cmd == "find" then openFind()
   elseif cmd == "findNext" then if lastFind == "" then openFind() else doFind(false) end
   elseif cmd == "findPrev" then if lastFind == "" then openFind() else doFind(true) end
   elseif cmd == "gotoLine" then gotoLine()
-  elseif cmd == "complete" then shell.toast("Autocomplete is not wired up yet", 2)
+  elseif cmd == "complete" then updateAC(true); if not ac then shell.toast("No suggestions here", 1.5) end
   end
 end
 
 --------------------------------------------------------------------- tool API --
 
--- a fresh workspace for the current project (startup, and whenever the project changes)
-local function newWorkspace()
-  ws = code.Workspace.new(glue.host, { root = glue.projectRoot(), onCommand = Code.onCommand })
-  armedClose, armedT, lastFind = nil, 0, ""
+-- forget everything that was cached from the previous project
+local function resetProjectState()
+  ws.root = glue.projectRoot()
+  armedClose, armedT, lastFind, lastSearch = nil, 0, "", ""
   menu.open = false
-  if glue.fs.read("main.lua") then ws:open("main.lua") end
+  ac = nil
+  index = Complete.newIndex()
+  indexQueue, indexPending = nil, true
+  runC:clear(); searchC:clear()
+  runC.root, searchC.root = glue.projectRoot(), glue.projectRoot()
+  panel.scroll.console, panel.scroll.search, panel.sel.console, panel.sel.search = 0, 0, nil, nil
+  panel.follow.console, panel.follow.search = true, true
+end
+
+-- startup: one untitled file, no project
+function Code.load(sh)
+  shell = sh
+  ws = code.Workspace.new(glue.host, { root = glue.projectRoot(), onCommand = Code.onCommand })
+  resetProjectState()
+  local d = ws:newFile(SCRATCH)
+  d.buffer:setCursor(2, 0)
   relayout()
 end
 
-function Code.load(sh)
-  shell = sh
-  newWorkspace()
+-- Tabs that were saved in the old project close (the shell made sure they are not modified).
+-- Untitled tabs, and `keep` (a file being saved into the new project), stay.
+function Code.projectChanged(_, keep)
+  if run.running then glue.stopGame(run.job) end      -- a game from the old project must not keep running
+  run.job, run.running, run.stopping, run.restart = nil, false, 0, false
+  if keep then keep.path, keep.title = nil, keep.title or "untitled" end   -- saveInto gives it its new path
+  for i = #ws.docs, 1, -1 do
+    local d = ws.docs[i]
+    if d.path then ws:close(d, true) end
+  end
+  if keep then ws.active = keep end
+  resetProjectState()
+  relayout()
 end
 
--- the shell only calls this when nothing is unsaved, so every tab can simply go
-function Code.projectChanged()
-  newWorkspace()
+function Code.blocksSwitch(keep)
+  for _, d in ipairs(ws.docs) do
+    if d ~= keep and d.path and d.buffer:isModified() then return true end
+  end
+  return false
 end
 
 function Code.enter()
@@ -284,6 +753,7 @@ end
 function Code.leave()
   love.keyboard.setKeyRepeat(savedRepeat)
   menu.open = false
+  ac = nil
 end
 
 function Code.layout(x, y, w, h)
@@ -295,6 +765,8 @@ function Code.update(dt)
   local d = doc()
   if d then d.view:update(dt) end
   if armedT > 0 then armedT = armedT - dt; if armedT <= 0 then armedClose = nil end end
+  stepIndex()
+  pumpRun(dt)
   pollT = pollT + dt
   if pollT >= 1 then
     pollT = 0
@@ -306,11 +778,120 @@ function Code.update(dt)
   end
 end
 
-function Code.draw(x, y, w, h)
-  if rect[1] ~= x or rect[2] ~= y or rect[3] ~= w or rect[4] ~= h or ws.rect[2] ~= y + topH() then
-    rect = { x, y, w, h }
-    relayout()
+-------------------------------------------------------------------- drawing --
+
+local KIND_COLOR = { error = C.error, info = C.info, result = C.text, out = C.text }
+
+local function drawPanel(d, x, y, w)
+  local host = glue.host
+  local th, lh = tabH(), host.lineHeight
+  local total, rows = panelH()
+  if total == 0 then panelRects = {}; return end
+  d.rect(x, y, w, total, C.panel)
+  d.rect(x, y, w, 1, C.line)
+  -- header: tabs on the left, buttons on the right
+  d.rect(x, y + 1, w, th - 1, C.tab)
+  panelRects = { tabs = {}, buttons = {}, body = { x, y + th, w, rows * lh } }
+  local tx = x
+  for _, t in ipairs({ { "console", "Console" }, { "search", "Search" } }) do
+    local label = t[2]
+    if t[1] == "search" and #searchC.lines > 0 then label = label .. " (" .. math.max(0, #searchC.lines - 1) .. ")" end
+    local tw = glue.textWidth(label) + 20
+    local on = panel.tab == t[1]
+    if on then d.rect(tx, y + 1, tw, th - 1, C.tabActive); d.rect(tx, y + th - 2, tw, 2, C.line) end
+    d.text(label, tx + 10, y + 1 + (th - 1 - lh) / 2, on and C.text or C.dim)
+    panelRects.tabs[t[1]] = { tx, y, tw, th }
+    tx = tx + tw + 1
   end
+  local btns = {}
+  if panel.tab == "console" then
+    btns = { { "run", run.running and "Restart" or "Run F5" }, { "stop", "Stop", not run.running }, { "clear", "Clear" }, { "close", "x" } }
+  else
+    btns = { { "clear", "Clear" }, { "close", "x" } }
+  end
+  local bx = x + w
+  for i = #btns, 1, -1 do
+    local b = btns[i]
+    local bw = glue.textWidth(b[2]) + 16
+    bx = bx - bw - 2
+    d.text(b[2], bx + 8, y + 1 + (th - 1 - lh) / 2, b[3] and C.dim or C.text)
+    panelRects.buttons[#panelRects.buttons + 1] = { id = b[1], r = { bx, y, bw, th }, disabled = b[3] }
+  end
+
+  -- body
+  local c = panelConsole()
+  local n = #c.lines
+  local maxScroll = math.max(0, n - rows)
+  if panel.follow[panel.tab] then panel.scroll[panel.tab] = maxScroll end
+  local sc = math.max(0, math.min(panel.scroll[panel.tab], maxScroll))
+  panel.scroll[panel.tab] = sc
+  local by = y + th
+  d.clip(x, by, w, rows * lh)
+  if n == 0 then
+    local hint = panel.tab == "console" and "Press F5 to run the project. Its output appears here." or "Ctrl+Shift+F searches every file in the project."
+    d.text(hint, x + 10, by + 2, C.dim)
+  end
+  for r = 1, rows do
+    local i = sc + r
+    local e = c.lines[i]
+    if not e then break end
+    local ly = by + (r - 1) * lh
+    if panel.sel[panel.tab] == i then d.rect(x, ly, w, lh, C.menuSel) end
+    local col = KIND_COLOR[e.kind] or C.text
+    if e.kind == "result" then
+      local head = e.text:match("^(.-:%d+:)") or ""
+      d.text(head, x + 8, ly, C.info)
+      d.text(e.text:sub(#head + 1), x + 8 + glue.textWidth(head), ly, col)
+    else
+      d.text(e.text, x + 8, ly, col)
+    end
+  end
+  d.unclip()
+  if maxScroll > 0 then                                     -- scrollbar
+    local bh = math.max(12, (rows * lh) * rows / n)
+    local bar = by + (rows * lh - bh) * (sc / maxScroll)
+    d.rect(x + w - 4, bar, 3, bh, C.line)
+  end
+end
+
+local KIND_TAG = { api = "api", keyword = "kw", ["local"] = "", member = "", project = "" }
+
+local function drawAC(d)
+  if not ac then return end
+  local cur = doc()
+  if not cur then return end
+  local v, host = cur.view, glue.host
+  local lh, cw = host.lineHeight, host.charWidth
+  local rows = math.min(8, #ac.items)
+  local first = math.max(1, math.min(ac.sel - rows + 1, #ac.items - rows + 1))
+  local widest = 0
+  for i = first, first + rows - 1 do
+    local it = ac.items[i]
+    widest = math.max(widest, #it.text + (KIND_TAG[it.kind] ~= "" and (#KIND_TAG[it.kind] + 3) or 0))
+  end
+  local pw, ph = widest * cw + 20, rows * lh + 4
+  local px, py = v:xOf(ac.line, ac.startCol), v:yOf(ac.line) + lh
+  if py + ph > v.y + v.h then py = v:yOf(ac.line) - ph end     -- no room below: open upwards
+  px = math.max(v.x, math.min(px, v.x + v.w - pw))
+  d.rect(px - 1, py - 1, pw + 2, ph + 2, C.line)
+  d.rect(px, py, pw, ph, C.menu)
+  for r = 1, rows do
+    local i = first + r - 1
+    local it = ac.items[i]
+    local ry = py + 2 + (r - 1) * lh
+    if i == ac.sel then d.rect(px, ry, pw, lh, C.menuSel) end
+    d.text(it.text, px + 8, ry, C.text)
+    local tag = KIND_TAG[it.kind]
+    if tag ~= "" then d.text(tag, px + pw - 8 - #tag * cw, ry, C.dim) end
+  end
+  ac.rect = { px, py, pw, ph, lh }
+end
+
+function Code.draw(x, y, w, h)
+  if rect[1] ~= x or rect[2] ~= y or rect[3] ~= w or rect[4] ~= h then rect = { x, y, w, h } end
+  local ex, ey, ew, eh = expectedRect()
+  local r = ws.rect
+  if r[1] ~= ex or r[2] ~= ey or r[3] ~= ew or r[4] ~= eh then relayout() end
   local d, host = glue.draw, glue.host
   d.rect(x, y, w, h, C.bg)
 
@@ -340,20 +921,27 @@ function Code.draw(x, y, w, h)
     cur.view.focused = not menu.open
     cur.view:draw(d)
   else
-    local msg = { "No file open", "", "Ctrl+P  open a file", "Ctrl+N  new file", "Alt+F   File menu", "or drop a file on the window" }
+    local msg = { "No file open", "", "Ctrl+N        new file", "Ctrl+Shift+N  new project", "Ctrl+O        open from a project", "Alt+F         File menu" }
     for i, line in ipairs(msg) do
       d.text(line, x + 40, y + 2 * th + 40 + (i - 1) * host.lineHeight, i == 1 and C.text or C.dim)
     end
   end
 
-  drawMenuDrop(d, x, y, th)      -- last: the dropdown sits on top of the editor
+  drawPanel(d, x, y + h - panelH(), w)
+  drawAC(d)
+  drawMenuDrop(d, y, th)      -- last: the dropdown sits on top of everything
 end
 
 function Code.status()
   local cur = doc()
-  if not cur then return "No file open" end
-  local s = ("%s    Ln %d, Col %d    %d lines"):format(ws:name(cur), cur.buffer.cl, cur.buffer.cc + 1, cur.buffer:lineCount())
-  if cur.error then s = s .. ("    !! line %d: %s"):format(cur.error.line, cur.error.message) end
+  local s
+  if not cur then s = "No file open"
+  else
+    s = ("%s    Ln %d, Col %d    %d lines"):format(ws:name(cur), cur.buffer.cl, cur.buffer.cc + 1, cur.buffer:lineCount())
+    if cur.error then s = s .. ("    !! line %d: %s"):format(cur.error.line, cur.error.message) end
+  end
+  s = (glue.projectName() and ("[" .. glue.projectName() .. "]  ") or "[no project]  ") .. s
+  if run.running then s = s .. "    [game running - Shift+F5 stops]" end
   return s
 end
 
@@ -362,21 +950,62 @@ function Code.dirty()
   return false
 end
 
+----------------------------------------------------------------------- input --
+
+local MODIFIER_KEY = { lctrl = 1, rctrl = 1, lshift = 1, rshift = 1, lalt = 1, ralt = 1, lgui = 1, rgui = 1, capslock = 1 }
+
+local function menuKey(key, mods)
+  if key == "escape" then menu.open = false; return end
+  for i, m in ipairs(MENUS) do
+    if mods.alt and key == m.key then
+      if menu.open and menu.which == i then menu.open = false else openMenu(i) end
+      return
+    end
+  end
+  if key == "up" then menuStep(-1)
+  elseif key == "down" then menuStep(1)
+  elseif key == "left" then openMenu((menu.which - 2) % #MENUS + 1)
+  elseif key == "right" then openMenu(menu.which % #MENUS + 1)
+  elseif key == "return" or key == "kpenter" then runMenuItem(menu.sel) end
+end
+
 function Code.keypressed(key, sc, isrepeat, mods)
   mods = mods or glue.mods()
-  if menu.open then                       -- the open menu owns the keyboard
-    if key == "escape" or (mods.alt and key == "f") then menu.open = false
-    elseif key == "up" then menuStep(-1)
-    elseif key == "down" then menuStep(1)
-    elseif key == "return" or key == "kpenter" then runMenuItem(menu.sel) end
+  if menu.open then menuKey(key, mods); return end        -- the open menu owns the keyboard
+  if mods.alt and not mods.ctrl then
+    for i, m in ipairs(MENUS) do
+      if key == m.key and not isrepeat then openMenu(i); return end
+    end
+  end
+
+  -- autocomplete popup keys come before the editor's own (Tab / Enter / arrows would otherwise edit)
+  if ac then
+    if key == "escape" then closeAC(); return
+    elseif key == "up" and not mods.ctrl then ac.sel = (ac.sel - 2) % #ac.items + 1; ac.touched = true; return
+    elseif key == "down" and not mods.ctrl then ac.sel = ac.sel % #ac.items + 1; ac.touched = true; return
+    elseif key == "tab" and not mods.shift then acceptAC(); return
+    elseif (key == "return" or key == "kpenter") and ac.touched then acceptAC(); return
+    end
+  end
+
+  if key == "f5" and not isrepeat then
+    if mods.shift then stopRun() elseif mods.ctrl then runOrRestart() else
+      if run.running then runOrRestart() else startRun() end
+    end
     return
   end
-  if mods.alt and not mods.ctrl and key == "f" and not isrepeat then openMenu(); return end
+  if key == "f8" and not isrepeat then stepJump(mods.shift and -1 or 1); return end
+
   if mods.ctrl and not mods.alt then
-    if (key == "p" or key == "o") and not isrepeat then quickOpen(); return
-    elseif key == "n" and not isrepeat then ws:newFile(); relayout(); return
+    if key == "p" and not isrepeat then quickOpen(); return
+    elseif key == "o" and not isrepeat then openFromProject(); return
+    elseif key == "n" and mods.shift and not isrepeat then newProject(); return
+    elseif key == "n" and not isrepeat then newFile(); return
     elseif key == "w" and not isrepeat then closeActive(); return
     elseif key == "e" and not isrepeat then jumpToClipboardError(); return
+    elseif key == "h" and not isrepeat then openReplace(); return
+    elseif key == "f" and mods.shift and not isrepeat then searchProject(); return
+    elseif key == "`" and not isrepeat then togglePanel(); return
     elseif key == "s" and mods.shift and not isrepeat then saveAs(); return
     elseif key == "pageup" then cycle(-1); return
     elseif key == "pagedown" then cycle(1); return
@@ -386,19 +1015,61 @@ function Code.keypressed(key, sc, isrepeat, mods)
     end
   end
   local d = doc()
-  if d then d.view:keypressed(key, mods) end
+  if d then
+    local handled = d.view:keypressed(key, mods)
+    if ac and not MODIFIER_KEY[key] then
+      if handled and key == "backspace" then updateAC(false) else closeAC() end
+    end
+  end
 end
 
 function Code.textinput(t)
   if menu.open then return end            -- e.g. the character Alt+F types on some keyboards
   local d = doc()
-  if d then d.view:textinput(t) end
+  if not d then return end
+  if d.view:textinput(t) then
+    if t:match("^[%w_%.:]$") then updateAC(false, t) else closeAC() end
+  end
+end
+
+local function panelClick(x, y, button)
+  local r = panelRects.body
+  for id, tr in pairs(panelRects.tabs or {}) do
+    if inRect(x, y, tr) then panel.tab = id; return true end
+  end
+  for _, b in ipairs(panelRects.buttons or {}) do
+    if inRect(x, y, b.r) then
+      if not b.disabled then
+        if b.id == "run" then runOrRestart()
+        elseif b.id == "stop" then stopRun()
+        elseif b.id == "clear" then panelConsole():clear(); panel.sel[panel.tab] = nil; panel.scroll[panel.tab] = 0
+        elseif b.id == "close" then panel.open = false; relayout() end
+      end
+      return true
+    end
+  end
+  if inRect(x, y, r) then
+    if button == 1 then
+      local c = panelConsole()
+      local i = panel.scroll[panel.tab] + math.floor((y - r[2]) / glue.host.lineHeight) + 1
+      if c.lines[i] then
+        panel.sel[panel.tab] = i
+        jumpToEntry(c, i)
+      end
+    end
+    return true
+  end
+  return false
 end
 
 function Code.mousepressed(x, y, button, presses)
-  if button == 1 and inRect(x, y, menuRects.label) then      -- the "File" label toggles the menu
-    if menu.open then menu.open = false else openMenu() end
-    return
+  if button == 1 and menuRects.labels then
+    for i, r in ipairs(menuRects.labels) do                  -- a menu label toggles its menu
+      if inRect(x, y, r) then
+        if menu.open and menu.which == i then menu.open = false else openMenu(i) end
+        return
+      end
+    end
   end
   if menu.open then                       -- any other click: pick a row, or just dismiss
     local i = menuRowAt(x, y)
@@ -406,6 +1077,18 @@ function Code.mousepressed(x, y, button, presses)
     if button == 1 and i then runMenuItem(i) end
     return
   end
+  if ac then                               -- click a suggestion to take it; any other click closes the popup
+    local r = ac.rect
+    if r and button == 1 and inRect(x, y, r) then
+      local rows = math.min(8, #ac.items)
+      local first = math.max(1, math.min(ac.sel - rows + 1, #ac.items - rows + 1))
+      local i = first + math.floor((y - r[2] - 2) / r[5])
+      if ac.items[i] then ac.sel = i; acceptAC() end
+      return
+    end
+    closeAC()
+  end
+  if panel.open and panelClick(x, y, button) then return end
   if y < rect[2] + tabH() then return end                    -- rest of the menu bar: nothing there
   if y < rect[2] + topH() then
     for _, r in ipairs(tabRects) do
@@ -423,6 +1106,9 @@ end
 
 function Code.mousemoved(x, y)
   if menu.open then
+    for i, r in ipairs(menuRects.labels or {}) do            -- sliding across the bar switches menus
+      if inRect(x, y, r) and menu.which ~= i then openMenu(i); return end
+    end
     local i = menuRowAt(x, y)
     if i and menuItems()[i].enabled then menu.sel = i end
     return
@@ -438,17 +1124,38 @@ end
 
 function Code.wheelmoved(dx, dy)
   if menu.open then return end
+  local mx, my = love.mouse.getPosition()
+  if panel.open and panelRects.body and (my >= panelRects.body[2] - tabH()) then
+    local c = panelConsole()
+    local _, rows = panelH()
+    local maxScroll = math.max(0, #c.lines - (rows or panel.rows))
+    local sc = panel.scroll[panel.tab] - dy * 3
+    sc = math.max(0, math.min(sc, maxScroll))
+    panel.scroll[panel.tab] = sc
+    panel.follow[panel.tab] = (sc >= maxScroll)             -- scrolled to the bottom: follow new output again
+    return
+  end
   local d = doc()
-  if d then d.view:wheelmoved(dx, dy, glue.mods()) end
+  if d then
+    if ac then closeAC() end
+    d.view:wheelmoved(dx, dy, glue.mods())
+  end
 end
 
+-- a dropped file opens only when it lives in one of the projects
 function Code.filedropped(file)
-  local path = file:getFilename()
-  if openPath(path) then shell.toast("Opened " .. path, 2) end
+  local name, rel = glue.locate(file:getFilename())
+  if not name or rel == "" then shell.toast("Only files inside your Monolith projects can be opened", 5, "error"); return end
+  if shell.openProject(name) and openPath(rel) then shell.toast("Opened " .. name .. "/" .. rel, 2) end
 end
 
 -- exposed for other tools (e.g. "open this script from the map editor")
 function Code.open(path) return openPath(path) end
 function Code.workspace() return ws end
+-- also for tests / other tools: the run state and the two panel consoles
+function Code.console() return runC end
+function Code.searchResults() return searchC end
+function Code.isRunning() return run.running end
+function Code.run() runOrRestart() end
 
 return Code

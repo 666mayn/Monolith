@@ -100,7 +100,7 @@ local ROW_DEFS = {
             { label = "OFF", value = false },
             { label = "ON",  value = true },
         },
-        defaultIndex = 1, -- "OFF"
+        defaultIndex = 2, -- "ON" (nobody plays these in a window; conf.lua should start fullscreen too)
     },
 }
 
@@ -162,6 +162,13 @@ function other_settings.cycle(id)
     applyRow(def)
     other_settings.save()
     return other_settings.getCurrentLabel(id)
+end
+
+-- Show the FULLSCREEN row as `on` WITHOUT touching the window. For a host that owns the window mode
+-- (Monolith's shell: F11, Alt+Enter) and only wants the row to mirror the truth.
+function other_settings.syncFullscreen(on)
+    config.fullscreen = not not on
+    if selections.fullscreen then selections.fullscreen = on and 2 or 1 end
 end
 
 function other_settings.resetToDefaults()

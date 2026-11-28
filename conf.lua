@@ -12,4 +12,9 @@ function love.conf(t)
     t.window.resizable = true
     t.window.vsync     = 1
 
+    -- Monolith always opens fullscreen (borderless, at the desktop resolution).
+    -- F11 / Alt+Enter toggles it; `love . --windowed` starts windowed instead.
+    t.window.fullscreen     = true
+    t.window.fullscreentype = "desktop"
+
 end
