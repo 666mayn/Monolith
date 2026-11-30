@@ -196,8 +196,27 @@ RANDOM NOTES
   	
   	
   	
-Focus for Nov 30 2026...Shared project & asset state: Having the coding hub, map editor, and UI editor all read/write against the exact same active project folder, palette, and font registry so changes in one tab reflect immediately when you switch views or hit play.
+Focus for Nov 30 2026...
 
-Unified input & focus routing: Making sure global shortcuts, scroll wheels, and text-input focus in the coding suite don't collide with canvas panning/zooming in map2d or live widget dragging in ultimate_ui.
+Focus Version 1: Original Human Vision
 
-Clean export / runtime separation: Ensuring a game built inside Monolith only packages the lightweight runtime loaders it actually needs—without dragging the editor UI, themes, or coding suite into final builds.
+1. Shared project & asset state: Having the coding hub, map editor, and UI editor all read/write against the exact same active project folder (see: 3.)
+
+2. Clean export/runtime separation: Ensuring a game built inside Monolith only packages the lightweight runtime loaders it actually needs—without dragging the Monolith into any final builds, we need to have a way to CLEANLY export a finished build... perhaps a project builder tool (Tool 4?) that compiles your build with love2d as a .love file?
+
+3. When wiring up EXPORTS (UI EDITOR) in the Code Explorer so that it instantly goes into open projects, making the drop-in workflow completely zero-copy, write it to make a back-up copy ultimate_ui/exports/
+
+Focus Version 2: AI Detail Version
+
+1. Shared Active Project Context
+  - Single source of truth: Hold one active project table (root_path, name, maps_dir, ui_dir, assets_dir, config) that Code, Map, and UI all read from when opening, saving, or listing files.
+  - No-project fallback: When no project is loaded ([no project]), fall back cleanly to Monolith's working/sandbox paths so standalone testing still works.
+
+2. Zero-Copy UI Export + Backup (ultimate_ui/exports/)
+  - Dual-write on export: When a project is open and you export in the UI editor (Ctrl+E), write directly into <project>/ui/... (matching the drop-in structure your runtime loaders expect) and simultaneously write a timestamped or latest backup copy to ultimate_ui/exports/.
+  - Instant visibility in Code Explorer: Refreshing the project/UI tree on export makes the updated file immediately visible and editable in Code with zero manual copying.
+
+3. Clean .love Packer / Build Tool (Tool 4)
+  - Allowlist over blocklist: Packaging only what a game needs—main.lua, conf.lua, game code/assets, exported UI/map files, and lightweight runtime modules—is safer than trying to exclude every editor file, test folder, or temporary cache.
+  - .love archive creation: In LÖVE, a .love file is just a standard ZIP archive containing main.lua at the root (using love.filesystem.mount or a clean file collector/ZIP writer targeting your chosen output folder).
+  - Dedicated tab or menu action: Making it a dedicated Build / Export tab (4 Build or Alt+4) or Run / Build .love action keeps final packaging isolated from live editor state.
