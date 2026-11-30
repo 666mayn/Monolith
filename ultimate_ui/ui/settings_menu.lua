@@ -18,7 +18,7 @@ local getFont = helpers.getFont
 -- looked up by its `action` (a stable key), so a saved edit follows its button.
 local page = widgets.textPage{
     id = "settingsMenu", file = "ui/settings_menu.lua",
-    labels = { { id = "title", text = "S E T T I N G S", fontSize = 60, color = "rainbow" } },
+    labels = { { id = "title", text = "S E T T I N G S", fontSize = 60 } },
 }
 
 local settings_menu = {}
@@ -59,7 +59,7 @@ function settings_menu.drawSettingsMenu(screenWidth, screenHeight, selection, mo
     local t = helpers.getPopupTime("settingsMenu")
 
     helpers.drawMenuBackdrop(screenWidth, screenHeight, 180/255)
-    local r, g, b = helpers.getRainbowColor(ui_state.getState().pulseTime)
+    local r, g, b = helpers.textColor(ui_state.getState().pulseTime)
     local buttonWidth, buttonHeight, buttonSpacing, centerX, startY, extraGap = layout(screenWidth, screenHeight, uiScale)
 
     -- Title sits a fixed distance above the first button, so the gap stays
@@ -100,7 +100,7 @@ function settings_menu.drawSettingsMenu(screenWidth, screenHeight, selection, mo
         local text = widgets.resolveText(entry.text)
         local br, bg, bb = page.rgb(entry, r, g, b)
         helpers.drawPoppedButton(text, centerX, y, buttonWidth, buttonHeight,
-            selection == i, hovers[i], anyHovered, uiScale, br, bg, bb, t, baseDelay + (i - 1) * stagger, entry.font, entry.radius)
+            selection == i, hovers[i], anyHovered, uiScale, br, bg, bb, t, baseDelay + (i - 1) * stagger, entry.font, entry.radius, entry)
         reported[#reported + 1] = { kind = "button", id = "rows", key = category.action, index = i,
             text = text, color = entry.color, x = centerX - buttonWidth / 2, y = y, w = buttonWidth, h = buttonHeight }
     end

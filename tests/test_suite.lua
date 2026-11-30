@@ -246,7 +246,8 @@ do
   key("z")
   eq("shell: keys reach tool after prompt closes", events[1], "a:key:z")
 
-  -- fullscreen: the shell owns the window mode, F11 / Alt+Enter toggle it, tools hear about it
+  -- fullscreen: the shell owns the window mode, but has NO hotkey for it (F11 / F1 / Alt+Enter belong to
+  -- the tools); the Monolith settings menu (click MONOLITH, or Ctrl+,) toggles it. Tools hear about it.
   do
     local fs, modes, heard = false, {}, {}
     love.window.getFullscreen = function() return fs end
@@ -255,23 +256,50 @@ do
     byTool.fullscreenChanged = function(on) heard[#heard + 1] = on end
     events = {}
     key("f11")
-    eq("fullscreen: F11 goes fullscreen", fs, true)
-    eq("... at the desktop resolution (borderless)", modes[1], "desktop")
-    eq("... and is not forwarded to the tool", #events, 0)
-    eq("... the tool is told", heard[1], true)
+    eq("fullscreen: F11 does NOT toggle fullscreen", fs, false)
+    eq("... F11 reaches the tool", events[1], "a:key:f11")
+    key("f1")
+    eq("... F1 reaches the tool", events[2], "a:key:f1")
     key("return", { alt = true })
-    eq("fullscreen: Alt+Enter toggles back", fs, false)
+    eq("fullscreen: Alt+Enter does NOT toggle either", fs, false)
+    eq("... and reaches the tool", events[3], "a:key:return")
+    eq("... no window mode change happened", #modes, 0)
+    -- the settings menu
+    eq("settings: closed at start", Shell.settingsOpen(), false)
+    events = {}
+    key(",", { ctrl = true })
+    eq("settings: Ctrl+, opens the menu", Shell.settingsOpen(), true)
+    eq("... and is not forwarded to the tool", #events, 0)
+    Shell.draw()
+    events = {}                                   -- (draw logs an event too)
+    key("x")
+    eq("settings: keys do not leak to the tool while open", #events, 0)
+    key("return")
+    eq("settings: Enter flips Fullscreen on", fs, true)
+    eq("... at the desktop resolution (borderless)", modes[1], "desktop")
+    eq("... the tool is told", heard[1], true)
+    key("space")
+    eq("settings: Space flips it back off", fs, false)
     eq("... the tool is told again", heard[2], false)
+    key("escape")
+    eq("settings: Esc closes the menu", Shell.settingsOpen(), false)
+    key("f11")
+    eq("settings: F11 still reaches the tool afterwards", events[#events], "a:key:f11")
+    Shell.toggleSettings(); Shell.draw()
+    Shell.mousepressed(5, 500, 1, 1)
+    eq("settings: a click outside closes the menu", Shell.settingsOpen(), false)
+    Shell.toggleSettings(); Shell.switch("a"); Shell.toggleSettings()
     Shell.setFullscreen(false)
     eq("fullscreen: setting the current mode is a no-op", #modes, 2)
     byTool.fullscreenChanged = nil
+    Shell.closeSettings()
     -- load() makes a windowed start fullscreen, unless --windowed
     fs = false; Shell.load({ "--tool=a", "--windowed" })
     eq("fullscreen: --windowed stays windowed", fs, false)
     Shell.load({ "--tool=a" })
     eq("fullscreen: load() switches a windowed start to fullscreen", fs, true)
     love.window.getFullscreen, love.window.setFullscreen = nil, nil
-    key("f11")                                    -- no window API (mock): must not throw
+    Shell.openSettings(); key("return"); Shell.closeSettings()   -- no window API (mock): must not throw
     ok("fullscreen: harmless without a window API", true)
     Shell.switch("a")
   end

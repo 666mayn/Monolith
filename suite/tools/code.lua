@@ -16,8 +16,10 @@
 --   Ctrl+E  jump to the file:line of an error message on the clipboard
 --   Ctrl+Space autocomplete (also pops up by itself after 2 letters, or after "." / ":")
 --             Up/Down choose, Tab accepts (Enter accepts once you have used Up/Down), Esc closes
+--   Ctrl+B  show / hide the Explorer (left sidebar: your project's files + the UI editor's exports/)
 --   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
---   Menus (top-left, or Alt+F / Alt+E / Alt+R): File, Edit, Run - the same actions as the keys above
+--   Menus (top-left, or Alt+F / Alt+E / Alt+V / Alt+R / Alt+O): File, Edit, View, Run, Options
+--   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints (see "options" below)
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
 --
 -- Run starts `love <project>` as its own process (see glue.startGame); the Console tab tails its output.
@@ -29,15 +31,19 @@ local code = require("code")
 local Console = code.Console
 local Search = code.Search
 local Complete = code.Complete
+local Explorer = require("suite.explorer")
 
 local Code = { id = "code", title = "Code" }
 
 local ws, shell
 local rect = { 0, 0, 800, 600 }
 local tabRects = {}
+local hoverX, hoverY = -1, -1   -- last mouse position seen by the tool (for the tab close "x")
+local TAB_X_W = 16             -- room reserved at the right of every tab for its close "x"
 local lastFind, lastSearch = "", ""
 local armedClose, armedT = nil, 0
 local pollT = 0
+local exploreT = 0
 local savedRepeat
 local SCRATCH = "-- Monolith\n"       -- what the untitled file holds at startup
 
@@ -74,8 +80,16 @@ local function panelH()
   return tabH() + rows * lh + 4, rows
 end
 
+local explorer          -- the left sidebar (suite/explorer.lua), created in Code.load
+
+-- width the sidebar takes from the left of the tool's area (0 when hidden)
+local function sideW()
+  return (explorer and explorer.open) and explorer:widthFor(rect[3]) or 0
+end
+
 local function expectedRect()
-  return rect[1], rect[2] + topH(), rect[3], math.max(0, rect[4] - topH() - panelH())
+  local sw = sideW()
+  return rect[1] + sw, rect[2] + topH(), math.max(0, rect[3] - sw), math.max(0, rect[4] - topH() - panelH())
 end
 
 local function relayout()
@@ -374,14 +388,15 @@ local function gotoLine()
   }
 end
 
-local function closeActive()
-  local d = doc()
+local function closeDoc(d, again)
   if not d then return end
   local ok = ws:close(d, armedClose == d)
   if ok then armedClose = nil; return end
   armedClose, armedT = d, 3
-  shell.toast("Unsaved changes in " .. ws:name(d) .. " - Ctrl+W again to discard", 3, "error")
+  shell.toast("Unsaved changes in " .. ws:name(d) .. " - " .. (again or "Ctrl+W again to discard"), 3, "error")
 end
+
+local function closeActive() closeDoc(doc()) end
 
 local function cycle(dir)
   if #ws.docs < 2 then return end
@@ -570,12 +585,244 @@ local function pumpRun(dt)
   if not run.running and run.restart then run.restart = false; startRun() end
 end
 
----------------------------------------------------------------------- menus --
-
-local menu = { open = false, which = 1, sel = 1 }
-local menuRects = {}          -- { labels = { {x,y,w,h}... }, drop = {x,y,w,h}, rowH = n }
+local menu = { open = false, which = 1, sel = 1, subs = {} }
+-- menu.sel is the highlighted row of the first dropdown. menu.subs[k] = { sel = n } is an open
+-- flyout (a dropdown to the right of the row that opened it): subs[1] is level 2, subs[2] level 3.
+local menuRects = {}          -- { labels = { {x,y,w,h}... }, drops = { {x,y,w,h}... }, drop = drops[1], rowH = n }
 
 local function has() return doc() ~= nil end
+
+local function toggleExplorer()
+  explorer.open = not explorer.open
+  if explorer.open then explorer:refresh() end
+  relayout()
+end
+
+-------------------------------------------------------------------- options --
+-- Options > Code Color        pick a color for each part of the code text (words only: a list of
+--                             color names, or a custom #RRGGBB)
+-- Options > Suite Themes      the look of the whole Code page (backdrop, bars, panels). Onyx is the original.
+-- Options > Suite Font        the typeface of the whole suite (bars, Code, prompts)  -- glue.lua "suite" slot
+-- Options > Map Editor Font   the typeface inside the Map tool only                  -- glue.lua "map" slot
+-- Options > Map Editor Themes the colors AROUND the map (panels, header, buttons); never the map itself
+-- Options > Hints             On / Off: the Map "Start here" card and the UI editor's 3-page tutorial (glue.hints)
+-- Saved to monolith_code_options.txt in LÖVE's save folder.
+
+local View = code.View
+local OPTIONS_PATH = "monolith_code_options.txt"
+
+local function copyColor(c) return { c[1], c[2], c[3], c[4] or 1 } end
+local function clamp01(v) return math.max(0, math.min(1, v)) end
+local function shade(c, add, a) return { clamp01(c[1] + add), clamp01(c[2] + add), clamp01(c[3] + add), a or 1 } end
+local function scale(c, k, a) return { clamp01(c[1] * k), clamp01(c[2] * k), clamp01(c[3] * k), a or 1 } end
+
+local themes = require("suite.themes")
+local MapTool = require("suite.tools.map")
+
+-- the parts of the code text that can be recolored: theme key(s) in code/view.lua
+local TOKENS = {
+  { id = "text",     label = "Text",      keys = { "text", "name" } },
+  { id = "keyword",  label = "Keywords",  keys = { "keyword" } },
+  { id = "builtin",  label = "Functions", keys = { "builtin" } },
+  { id = "number",   label = "Numbers",   keys = { "number" } },
+  { id = "string",   label = "Strings",   keys = { "string" } },
+  { id = "comment",  label = "Comments",  keys = { "comment" } },
+  { id = "operator", label = "Operators", keys = { "operator" } },
+  { id = "bracket",  label = "Brackets",  keys = { "bracket" } },
+}
+
+local PRESETS = {
+  { "White", 235, 238, 245 }, { "Silver", 180, 186, 198 }, { "Grey", 125, 132, 148 },
+  { "Red", 240, 100, 100 }, { "Orange", 245, 160, 90 }, { "Amber", 245, 205, 90 },
+  { "Green", 130, 215, 120 }, { "Mint", 110, 225, 180 }, { "Cyan", 90, 215, 225 },
+  { "Sky", 110, 180, 255 }, { "Blue", 100, 130, 245 }, { "Violet", 190, 140, 245 }, { "Pink", 245, 140, 200 },
+}
+
+local SYNTAX_DEFAULT = {}                         -- the shipped code colors, captured once
+for _, t in ipairs(TOKENS) do SYNTAX_DEFAULT[t.id] = copyColor(View.theme[t.keys[1]]) end
+
+local look = { theme = "onyx", mapTheme = "onyx", colors = {} }   -- colors[tokenId] = { r, g, b, 1 } (only the customized ones)
+
+local themeById = themes.byId
+
+local function toHex(c)
+  return ("#%02X%02X%02X"):format(math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
+end
+
+local function parseHex(s)
+  local h = tostring(s or ""):match("^%s*#?(%x%x%x%x%x%x)%s*$")
+  if not h then return nil end
+  return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, 1 }
+end
+
+local function tokenColor(tok) return look.colors[tok.id] or SYNTAX_DEFAULT[tok.id] end
+
+-- push the current choices into the live palette (in place: the Explorer and every open view share these tables)
+local function applyLook()
+  local th = themeById(look.theme).code
+  for k, c in pairs(th.chrome) do C[k] = copyColor(c) end
+  for k, c in pairs(th.view) do View.theme[k] = copyColor(c) end
+  for _, t in ipairs(TOKENS) do
+    for _, key in ipairs(t.keys) do View.theme[key] = copyColor(tokenColor(t)) end
+  end
+  MapTool.applyTheme(look.mapTheme)
+end
+
+local function saveLook()
+  local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "hints=" .. (glue.hintsOn() and "on" or "off") }
+  if glue.fontChoice.suite then lines[#lines + 1] = "suitefont=" .. glue.fontChoice.suite end
+  if glue.fontChoice.map then lines[#lines + 1] = "mapfont=" .. glue.fontChoice.map end
+  if glue.fontSize ~= glue.DEFAULT_SIZE then lines[#lines + 1] = "fontsize=" .. glue.fontSize end
+  for _, t in ipairs(TOKENS) do
+    if look.colors[t.id] then lines[#lines + 1] = "color." .. t.id .. "=" .. toHex(look.colors[t.id]) end
+  end
+  pcall(love.filesystem.write, OPTIONS_PATH, table.concat(lines, "\n") .. "\n")
+end
+
+local function loadLook()
+  look = { theme = "onyx", mapTheme = "onyx", colors = {} }
+  glue.setHints(true)
+  local ok, text = pcall(function()
+    if love.filesystem.getInfo(OPTIONS_PATH) then return love.filesystem.read(OPTIONS_PATH) end
+  end)
+  if ok and text then
+    for line in text:gmatch("[^\r\n]+") do
+      local k, v = line:match("^([%w_.]+)=(.+)$")
+      if k == "theme" then look.theme = themeById(v).id
+      elseif k == "maptheme" then look.mapTheme = themeById(v).id
+      elseif k == "hints" then glue.setHints(v ~= "off")
+      elseif k == "suitefont" then
+        -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
+        -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
+        if v ~= "boldpixels" then glue.setFontChoice("suite", v) end
+      elseif k == "mapfont" then glue.setFontChoice("map", v); MapTool.refreshFont()
+      elseif k == "fontsize" then
+        local n = tonumber(v)
+        if n then glue.setFontSize(n); relayout(); MapTool.refreshFont() end
+      elseif k and k:match("^color%.") then
+        local id, c = k:sub(7), parseHex(v)
+        for _, t in ipairs(TOKENS) do if t.id == id and c then look.colors[id] = c end end
+      end
+    end
+  end
+  applyLook()
+end
+
+local function setTheme(id)
+  look.theme = id; applyLook(); saveLook()
+end
+
+local function setMapTheme(id)
+  look.mapTheme = id; applyLook(); saveLook()
+end
+
+local function setFontSizePx(px)
+  glue.setFontSize(px)
+  relayout()
+  MapTool.refreshFont()
+  saveLook()
+end
+
+local function setFont(slot, id)
+  glue.setFontChoice(slot, id)
+  relayout()
+  MapTool.refreshFont()
+  saveLook()
+end
+
+local function setTokenColor(tok, c)
+  look.colors[tok.id] = c and copyColor(c) or nil
+  applyLook(); saveLook()
+end
+
+local function sameColor(a, b)
+  return math.abs(a[1] - b[1]) < 0.01 and math.abs(a[2] - b[2]) < 0.01 and math.abs(a[3] - b[3]) < 0.01
+end
+
+local function customHex(tok)
+  shell.prompt{
+    label = "Custom color for " .. tok.label:lower() .. " (#RRGGBB)", text = toHex(tokenColor(tok)),
+    onSubmit = function(text)
+      local c = parseHex(text)
+      if not c then shell.toast("Type a color like #C78FF5", 3, "error"); return "keep" end
+      setTokenColor(tok, c)
+    end,
+  }
+end
+
+local function colorItems(tok)
+  local items, cur = {}, tokenColor(tok)
+  for _, p in ipairs(PRESETS) do
+    local c = { p[2] / 255, p[3] / 255, p[4] / 255, 1 }
+    items[#items + 1] = { label = p[1], key = sameColor(c, cur) and "current" or "", enabled = true,
+                          run = function() setTokenColor(tok, c) end }
+  end
+  items[#items + 1] = { label = "Custom Hex...", key = "", enabled = true, run = function() customHex(tok) end }
+  items[#items + 1] = { label = "Default", key = "", enabled = look.colors[tok.id] ~= nil, run = function() setTokenColor(tok, nil) end }
+  return items
+end
+
+local function codeItems()
+  local items = {}
+  for _, t in ipairs(TOKENS) do
+    items[#items + 1] = { label = t.label, key = toHex(tokenColor(t)), enabled = true, sub = function() return colorItems(t) end }
+  end
+  items[#items + 1] = { label = "Reset Code Colors", key = "", enabled = next(look.colors) ~= nil,
+                        run = function() look.colors = {}; applyLook(); saveLook() end }
+  return items
+end
+
+local function themeItems()
+  local items = {}
+  for _, t in ipairs(themes.list) do
+    items[#items + 1] = { label = t.name, key = look.theme == t.id and "current" or "", enabled = true, run = function() setTheme(t.id) end }
+  end
+  return items
+end
+
+local function mapThemeItems()
+  local items = {}
+  for _, t in ipairs(themes.list) do
+    items[#items + 1] = { label = t.name, key = look.mapTheme == t.id and "current" or "", enabled = true, run = function() setMapTheme(t.id) end }
+  end
+  return items
+end
+
+-- Options > Hints: On shows the first-run tips (each until you press GOT IT), Off never shows them.
+-- Choosing On, even when it is already On, brings back hints you put away this session.
+local function setHints(on)
+  glue.setHints(on); saveLook()
+  shell.toast(on and "Hints on" or "Hints off", 2)
+end
+
+local function hintItems()
+  local on = glue.hintsOn()
+  return {
+    { label = "On",  key = on and "current" or "",     enabled = true, run = function() setHints(true) end },
+    { label = "Off", key = (not on) and "current" or "", enabled = true, run = function() setHints(false) end },
+  }
+end
+
+-- the 12 fonts of ultimate_ui/fonts/, for one font slot ("suite" or "map")
+local function fontItems(slot)
+  local items, cur = {}, glue.fontIdOf(slot)
+  for _, f in ipairs(glue.FONT_CHOICES) do
+    items[#items + 1] = { label = f.name, key = cur == f.id and "current" or "", enabled = true, run = function() setFont(slot, f.id) end }
+  end
+  return items
+end
+
+-- Options > Suite Font Size: one size for the Code tool and the Map editor (not the MONOLITH label)
+local function fontSizeItems()
+  local items = {}
+  for _, px in ipairs(glue.FONT_SIZES) do
+    local label = tostring(px) .. (px == glue.DEFAULT_SIZE and "  (default)" or "")
+    items[#items + 1] = { label = label, key = glue.fontSize == px and "current" or "", enabled = true, run = function() setFontSizePx(px) end }
+  end
+  return items
+end
+
+----------------------------------------------------------------------- menus --
 
 local MENUS = {
   { name = "File", key = "f", items = function() return {
@@ -594,6 +841,11 @@ local MENUS = {
     { label = "Go to Line...",     key = "Ctrl+G",       enabled = has(), run = gotoLine },
     { label = "Autocomplete",      key = "Ctrl+Space",   enabled = has(), run = function() updateAC(true) end },
   } end },
+  { name = "View", key = "v", items = function() return {
+    { label = "Explorer",          key = "Ctrl+B",    enabled = true, run = toggleExplorer },
+    { label = "Refresh Explorer",  key = "",          enabled = true, run = function() explorer.open = true; explorer:refresh(); relayout() end },
+    { label = "Show / Hide Panel", key = "Ctrl+`",    enabled = true, run = togglePanel },
+  } end },
   { name = "Run", key = "r", items = function() return {
     { label = "Run Project",       key = "F5",        enabled = true,         run = function() if run.running then runOrRestart() else startRun() end end },
     { label = "Restart",           key = "Ctrl+F5",   enabled = run.running,  run = runOrRestart },
@@ -601,42 +853,88 @@ local MENUS = {
     { label = "Show / Hide Panel", key = "Ctrl+`",    enabled = true,         run = togglePanel },
     { label = "Next Error / Result", key = "F8",      enabled = true,         run = function() stepJump(1) end },
   } end },
+  { name = "Options", key = "o", items = function() return {
+    { label = "Code Color",         key = "", enabled = true, sub = codeItems },
+    { label = "Suite Themes",       key = "", enabled = true, sub = themeItems },
+    { label = "Suite Font",         key = "", enabled = true, sub = function() return fontItems("suite") end },
+    { label = "Map Editor Font",    key = "", enabled = true, sub = function() return fontItems("map") end },
+    { label = "Suite Font Size",    key = "", enabled = true, sub = fontSizeItems },
+    { label = "Map Editor Themes",  key = "", enabled = true, sub = mapThemeItems },
+    { label = "Hints",              key = glue.hintsOn() and "On" or "Off", enabled = true, sub = hintItems },
+  } end },
 }
 
 local function menuItems() return MENUS[menu.which].items() end
 
 local function inRect(x, y, r) return r and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
 
-local function firstEnabled()
-  for i, it in ipairs(menuItems()) do if it.enabled then return i end end
+-- level 1 = the dropdown under the label; level 2+ = flyouts opened by rows that have a `sub`
+local function menuDepth() return 1 + #menu.subs end
+local function levelSel(k) if k == 1 then return menu.sel end; return menu.subs[k - 1] and menu.subs[k - 1].sel end
+local function levelItems(k)
+  if k == 1 then return menuItems() end
+  local parent = levelItems(k - 1)[levelSel(k - 1)]
+  return parent and parent.sub and parent.sub() or {}
+end
+
+local function firstEnabled(items)
+  for i, it in ipairs(items) do if it.enabled then return i end end
   return 1
 end
 
 local function openMenu(which)
   menu.open, menu.which = true, which or menu.which
-  menu.sel = firstEnabled()
+  menu.subs = {}
+  menu.sel = firstEnabled(menuItems())
 end
 
--- index of the dropdown row under the mouse, or nil
+-- highlight row i of level k and close deeper flyouts. With `openSub` (mouse hover) the flyout of a row
+-- that has a `sub` opens right away; with the arrow keys it opens on Right / Enter instead.
+local function setLevelSel(k, i, openSub)
+  local it = levelItems(k)[i]
+  if not it then return end
+  if levelSel(k) == i and (#menu.subs >= k or not (openSub and it.sub)) then return end
+  if k == 1 then menu.sel = i else menu.subs[k - 1].sel = i end
+  for j = #menu.subs, k, -1 do menu.subs[j] = nil end
+  if openSub and it.sub then menu.subs[k] = { sel = firstEnabled(it.sub()) } end
+end
+
+-- (level, row) under the mouse, or nil
 local function menuRowAt(x, y)
-  local r = menuRects.drop
-  if not menu.open or not inRect(x, y, r) then return nil end
-  local i = math.floor((y - r[2] - 2) / menuRects.rowH) + 1
-  return menuItems()[i] and i or nil
+  if not menu.open then return nil end
+  for k = #(menuRects.drops or {}), 1, -1 do
+    local r = menuRects.drops[k]
+    if inRect(x, y, r) then
+      local i = math.floor((y - r[2] - 2) / menuRects.rowH) + 1
+      if levelItems(k)[i] then return k, i end
+      return nil
+    end
+  end
+  return nil
 end
 
-local function runMenuItem(i)
-  local it = menuItems()[i]
+-- activate row i of level k: a row with a flyout opens it, anything else runs and closes the menu
+local function runMenuItem(k, i)
+  local it = levelItems(k)[i]
+  if not it then menu.open = false; return end
+  if it.sub then
+    if it.enabled then
+      for j = #menu.subs, k, -1 do menu.subs[j] = nil end
+      if k == 1 then menu.sel = i else menu.subs[k - 1].sel = i end
+      menu.subs[k] = { sel = firstEnabled(it.sub()) }
+    end
+    return
+  end
   menu.open = false                       -- close first: the action may open a prompt
-  if it and it.enabled then it.run() end
+  if it.enabled then it.run() end
 end
 
 local function menuStep(dir)
-  local items = menuItems()
-  local i = menu.sel
+  local k = menuDepth()
+  local items, i = levelItems(k), levelSel(k) or 1
   for _ = 1, #items do
     i = (i - 1 + dir) % #items + 1
-    if items[i].enabled then menu.sel = i; return end
+    if items[i].enabled then setLevelSel(k, i); return end
   end
 end
 
@@ -659,27 +957,43 @@ local function drawMenuBar(d, x, y, w, th)
   end
 end
 
+local function keyText(it) return it.key .. (it.sub and (it.key ~= "" and "  >" or ">") or "") end
+
 local function drawMenuDrop(d, y, th)
-  if not menu.open then menuRects.drop = nil; return end
+  if not menu.open then menuRects.drop, menuRects.drops = nil, nil; return end
   local host = glue.host
-  local items = menuItems()
   local rowH = host.lineHeight + 6
-  local widest = 0
-  for _, it in ipairs(items) do
-    widest = math.max(widest, glue.textWidth(it.label) + glue.textWidth("    " .. it.key))
+  local bottom, right = rect[2] + rect[4], rect[1] + rect[3]
+  menuRects.drops, menuRects.rowH = {}, rowH
+  for k = 1, menuDepth() do
+    local items = levelItems(k)
+    local widest = 0
+    for _, it in ipairs(items) do
+      widest = math.max(widest, glue.textWidth(it.label) + glue.textWidth("    " .. keyText(it)))
+    end
+    local dw, dh = widest + 28, #items * rowH + 4
+    local dx, dy
+    if k == 1 then
+      dx, dy = menuRects.labels[menu.which][1], y + th
+    else
+      local p = menuRects.drops[k - 1]
+      dx, dy = p[1] + p[3], p[2] + (levelSel(k - 1) - 1) * rowH
+      if dx + dw > right then dx = p[1] - dw end           -- no room on the right: open to the left
+    end
+    if dy + dh + 2 > bottom then dy = math.max(y + th, bottom - dh - 2) end
+    menuRects.drops[k] = { dx, dy, dw, dh }
+    d.rect(dx - 1, dy - 1, dw + 2, dh + 2, C.line)
+    d.rect(dx, dy, dw, dh, C.menu)
+    for i, it in ipairs(items) do
+      local ry = dy + 2 + (i - 1) * rowH
+      if i == levelSel(k) and it.enabled then d.rect(dx, ry, dw, rowH, C.menuSel) end
+      local col = it.enabled and C.text or C.dim
+      d.text(it.label, dx + 12, ry + (rowH - host.lineHeight) / 2, col)
+      local kt = keyText(it)
+      d.text(kt, dx + dw - 12 - glue.textWidth(kt), ry + (rowH - host.lineHeight) / 2, C.dim)
+    end
   end
-  local dw, dh = widest + 28, #items * rowH + 4
-  local dx, dy = menuRects.labels[menu.which][1], y + th
-  menuRects.drop, menuRects.rowH = { dx, dy, dw, dh }, rowH
-  d.rect(dx - 1, dy - 1, dw + 2, dh + 2, C.line)
-  d.rect(dx, dy, dw, dh, C.menu)
-  for i, it in ipairs(items) do
-    local ry = dy + 2 + (i - 1) * rowH
-    if i == menu.sel and it.enabled then d.rect(dx, ry, dw, rowH, C.menuSel) end
-    local col = it.enabled and C.text or C.dim
-    d.text(it.label, dx + 12, ry + (rowH - host.lineHeight) / 2, col)
-    d.text(it.key, dx + dw - 12 - glue.textWidth(it.key), ry + (rowH - host.lineHeight) / 2, C.dim)
-  end
+  menuRects.drop = menuRects.drops[1]
 end
 
 -- the view fired a non-editing command (see CodeView.keymap)
@@ -711,12 +1025,22 @@ local function resetProjectState()
   runC.root, searchC.root = glue.projectRoot(), glue.projectRoot()
   panel.scroll.console, panel.scroll.search, panel.sel.console, panel.sel.search = 0, 0, nil, nil
   panel.follow.console, panel.follow.search = true, true
+  if explorer then explorer.expanded, explorer.scroll = {}, 0; explorer:refresh() end
 end
 
 -- startup: one untitled file, no project
 function Code.load(sh)
   shell = sh
   ws = code.Workspace.new(glue.host, { root = glue.projectRoot(), onCommand = Code.onCommand })
+  explorer = Explorer.new{
+    theme = C,
+    onOpen = function(path) openPath(path) end,
+    onOpenProject = function(name) shell.openProject(name) end,
+    onNote = function(text) shell.toast(text, 3) end,
+    isModified = function(path) local dd = ws:find(path); return dd ~= nil and dd.buffer:isModified() end,
+    activePath = function() return ws.active and ws.active.path end,
+  }
+  loadLook()
   resetProjectState()
   local d = ws:newFile(SCRATCH)
   d.buffer:setCursor(2, 0)
@@ -746,6 +1070,7 @@ function Code.blocksSwitch(keep)
 end
 
 function Code.enter()
+  if explorer then explorer:refresh() end
   savedRepeat = love.keyboard.hasKeyRepeat()
   love.keyboard.setKeyRepeat(true)
 end
@@ -768,6 +1093,8 @@ function Code.update(dt)
   stepIndex()
   pumpRun(dt)
   pollT = pollT + dt
+  exploreT = exploreT + dt
+  if exploreT >= 1.5 then exploreT = 0; if explorer.open then explorer:refresh() end end
   if pollT >= 1 then
     pollT = 0
     for _, r in ipairs(ws:checkExternal()) do
@@ -898,6 +1225,10 @@ function Code.draw(x, y, w, h)
   local th = tabH()
   drawMenuBar(d, x, y, w, th)
 
+  local sw = sideW()
+  if sw > 0 then explorer:draw(d, x, y + th, sw, h - th) else explorer.geom = nil end
+  x, w = x + sw, w - sw                       -- everything below lives right of the sidebar
+
   -- doc tab strip (second row)
   local ty = y + th
   d.rect(x, ty, w, th, C.tab)
@@ -905,14 +1236,20 @@ function Code.draw(x, y, w, h)
   local tx = x
   for _, t in ipairs(ws:tabs()) do
     local label = t.name .. (t.modified and " *" or "")
-    local tw = glue.textWidth(label) + 20
+    local tw = glue.textWidth(label) + 20 + TAB_X_W
     if t.active then
       d.rect(tx, ty, tw, th, C.tabActive)
       d.rect(tx, ty + th - 2, tw, 2, C.line)
     end
     d.text(label, tx + 10, ty + (th - host.lineHeight) / 2,
            t.doc.error and C.error or (t.active and C.text or C.dim))
-    tabRects[#tabRects + 1] = { x = tx, w = tw, doc = t.doc }
+    local xr = { tx + tw - TAB_X_W - 2, ty, TAB_X_W + 2, th }      -- the close "x" hit area
+    if hoverX >= tx and hoverX < tx + tw and hoverY >= ty and hoverY < ty + th then
+      local onX = inRect(hoverX, hoverY, xr)
+      if onX then d.rect(xr[1] + 1, ty + 3, xr[3] - 2, th - 6, C.menuSel) end
+      d.text("x", xr[1] + (xr[3] - glue.textWidth("x")) / 2, ty + (th - host.lineHeight) / 2, onX and C.text or C.dim)
+    end
+    tabRects[#tabRects + 1] = { x = tx, w = tw, doc = t.doc, xr = xr }
     tx = tx + tw + 1
   end
 
@@ -921,7 +1258,7 @@ function Code.draw(x, y, w, h)
     cur.view.focused = not menu.open
     cur.view:draw(d)
   else
-    local msg = { "No file open", "", "Ctrl+N        new file", "Ctrl+Shift+N  new project", "Ctrl+O        open from a project", "Alt+F         File menu" }
+    local msg = { "No file open", "", "Ctrl+N        new file", "Ctrl+Shift+N  new project", "Ctrl+O        open from a project", "Ctrl+B        show / hide the Explorer", "Alt+F         File menu" }
     for i, line in ipairs(msg) do
       d.text(line, x + 40, y + 2 * th + 40 + (i - 1) * host.lineHeight, i == 1 and C.text or C.dim)
     end
@@ -955,7 +1292,10 @@ end
 local MODIFIER_KEY = { lctrl = 1, rctrl = 1, lshift = 1, rshift = 1, lalt = 1, ralt = 1, lgui = 1, rgui = 1, capslock = 1 }
 
 local function menuKey(key, mods)
-  if key == "escape" then menu.open = false; return end
+  if key == "escape" then
+    if #menu.subs > 0 then menu.subs[#menu.subs] = nil else menu.open = false end
+    return
+  end
   for i, m in ipairs(MENUS) do
     if mods.alt and key == m.key then
       if menu.open and menu.which == i then menu.open = false else openMenu(i) end
@@ -964,9 +1304,13 @@ local function menuKey(key, mods)
   end
   if key == "up" then menuStep(-1)
   elseif key == "down" then menuStep(1)
-  elseif key == "left" then openMenu((menu.which - 2) % #MENUS + 1)
-  elseif key == "right" then openMenu(menu.which % #MENUS + 1)
-  elseif key == "return" or key == "kpenter" then runMenuItem(menu.sel) end
+  elseif key == "left" then
+    if #menu.subs > 0 then menu.subs[#menu.subs] = nil else openMenu((menu.which - 2) % #MENUS + 1) end
+  elseif key == "right" then
+    local k = menuDepth()
+    local it = levelItems(k)[levelSel(k)]
+    if it and it.sub and it.enabled then runMenuItem(k, levelSel(k)) else openMenu(menu.which % #MENUS + 1) end
+  elseif key == "return" or key == "kpenter" then runMenuItem(menuDepth(), levelSel(menuDepth())) end
 end
 
 function Code.keypressed(key, sc, isrepeat, mods)
@@ -1006,6 +1350,7 @@ function Code.keypressed(key, sc, isrepeat, mods)
     elseif key == "h" and not isrepeat then openReplace(); return
     elseif key == "f" and mods.shift and not isrepeat then searchProject(); return
     elseif key == "`" and not isrepeat then togglePanel(); return
+    elseif key == "b" and not isrepeat then toggleExplorer(); return
     elseif key == "s" and mods.shift and not isrepeat then saveAs(); return
     elseif key == "pageup" then cycle(-1); return
     elseif key == "pagedown" then cycle(1); return
@@ -1072,9 +1417,10 @@ function Code.mousepressed(x, y, button, presses)
     end
   end
   if menu.open then                       -- any other click: pick a row, or just dismiss
-    local i = menuRowAt(x, y)
+    local k, i = menuRowAt(x, y)
+    if button == 1 and i and levelItems(k)[i].sub then runMenuItem(k, i); return end   -- opens a flyout: stay open
     menu.open = false
-    if button == 1 and i then runMenuItem(i) end
+    if button == 1 and i then runMenuItem(k, i) end
     return
   end
   if ac then                               -- click a suggestion to take it; any other click closes the popup
@@ -1088,11 +1434,13 @@ function Code.mousepressed(x, y, button, presses)
     end
     closeAC()
   end
+  if explorer:mousepressed(x, y, button) then return end
   if panel.open and panelClick(x, y, button) then return end
   if y < rect[2] + tabH() then return end                    -- rest of the menu bar: nothing there
   if y < rect[2] + topH() then
     for _, r in ipairs(tabRects) do
       if x >= r.x and x < r.x + r.w then
+        if button == 1 and inRect(x, y, r.xr) then closeDoc(r.doc, "click x again to discard"); return end
         ws.active = r.doc
         if button == 3 then closeActive() end
         return
@@ -1105,19 +1453,22 @@ function Code.mousepressed(x, y, button, presses)
 end
 
 function Code.mousemoved(x, y)
+  hoverX, hoverY = x, y
   if menu.open then
     for i, r in ipairs(menuRects.labels or {}) do            -- sliding across the bar switches menus
       if inRect(x, y, r) and menu.which ~= i then openMenu(i); return end
     end
-    local i = menuRowAt(x, y)
-    if i and menuItems()[i].enabled then menu.sel = i end
+    local k, i = menuRowAt(x, y)
+    if i and levelItems(k)[i].enabled then setLevelSel(k, i, true) end
     return
   end
+  if explorer:mousemoved(x, y) then relayout(); return end      -- dragging the sidebar edge
   local d = doc()
   if d then d.view:mousemoved(x, y) end
 end
 
 function Code.mousereleased(x, y, button)
+  if explorer:mousereleased() then return end
   local d = doc()
   if d then d.view:mousereleased(x, y, button) end
 end
@@ -1125,6 +1476,7 @@ end
 function Code.wheelmoved(dx, dy)
   if menu.open then return end
   local mx, my = love.mouse.getPosition()
+  if explorer:contains(mx, my) then explorer:wheel(dy); return end
   if panel.open and panelRects.body and (my >= panelRects.body[2] - tabH()) then
     local c = panelConsole()
     local _, rows = panelH()

@@ -12,18 +12,21 @@
 --   update(dt)       draw(x,y,w,h)
 --   keypressed(key, scancode, isrepeat, mods)   keyreleased(key)   textinput(text)
 --   mousepressed(x,y,button,presses)   mousereleased(x,y,button)   mousemoved(x,y,dx,dy)
---   wheelmoved(dx,dy)   resize(w,h)   filedropped(file)
+--   gamepadpressed(joystick, button)   wheelmoved(dx,dy)   resize(w,h)   filedropped(file)
 --   status() -> string   shown in the status bar
 --   projectChanged(root, keep) another project was opened (Shell.openProject): drop anything cached from the
 --                        old one. Unsaved work that belongs to no project yet (and `keep`) must survive.
 --   blocksSwitch(keep) -> bool  unsaved work that belongs to the open project (default: dirty())
 --   dirty()  -> bool     unsaved work: tool-bar marker, and the window asks before closing
---   fullscreenChanged(on) the window went fullscreen / windowed (F11, Alt+Enter, or any tool): keep your own copy of that state in sync
+--   fullscreenChanged(on) the window went fullscreen / windowed (the Monolith settings menu, or any tool): keep your own copy of that state in sync
 -- Every call is wrapped: an error marks the tool as "faulted" (traceback shown in its panel,
 -- retried when you switch back to it) instead of crashing the app.
 --
 -- SHELL KEYS   Alt+1..9  switch tool      Ctrl+Shift+O  open a project
---              F11 or Alt+Enter  toggle fullscreen (Monolith starts fullscreen; `--windowed` opts out)
+--              Ctrl+,            Monolith settings (same as clicking MONOLITH, top right)
+--              Fullscreen has NO hotkey: F11 / F1..F12 / Alt+Enter all belong to the active tool (the UI
+--              editor uses F11 for edit mode and F1 for its help). Toggle it in the Monolith settings menu.
+--              Monolith starts fullscreen; `love . --windowed` opts out.
 -- STARTUP      blank: no project open. love . --project=<name> opens one of your projects.
 --              Projects live in <Monolith folder>/my_projects/ (see suite/glue.lua); nothing else can be opened.
 
@@ -39,6 +42,8 @@ local prompt
 local toast = { text = "", left = 0, kind = "info" }
 local quitArmed = 0
 local closeBtn        -- { x, y, w, h } of the top-right close button, nil while no tool bar is shown
+local monoBtn         -- { x, y, w, h } of the MONOLITH label (opens the settings menu), nil while no tool bar is shown
+local settings = { open = false, hover = nil, rows = {}, panel = nil }   -- the Monolith settings dropdown
 local call            -- defined below (fault isolation); used by Shell.setFullscreen
 
 Shell.theme = {
@@ -106,6 +111,29 @@ function Shell.setFullscreen(on)
 end
 
 function Shell.toggleFullscreen() return Shell.setFullscreen(not Shell.isFullscreen()) end
+
+------------------------------------------------------------ monolith settings --
+
+-- The dropdown under the MONOLITH label. These are settings of the Monolith editor itself, NOT of the
+-- Ultimate_UI template (that has its own settings pages). Rows are data: add one here and it shows up.
+--   { label, value() -> string, toggle() }
+Shell.settingsRows = {
+  { label = "Fullscreen",
+    value = function() return Shell.isFullscreen() and "ON" or "OFF" end,
+    toggle = function() Shell.toggleFullscreen() end },
+}
+
+function Shell.settingsOpen() return settings.open end
+function Shell.openSettings() settings.open, settings.hover = true, nil end
+function Shell.closeSettings() settings.open, settings.hover = false, nil end
+function Shell.toggleSettings() if settings.open then Shell.closeSettings() else Shell.openSettings() end end
+
+local function inRect(r, x, y) return r ~= nil and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
+
+-- which settings row is under (x, y)? nil when none
+local function settingsRowAt(x, y)
+  for i, r in ipairs(settings.rows) do if inRect(r, x, y) then return i end end
+end
 
 -- the rectangle a tool owns right now
 function Shell.contentRect()
@@ -252,6 +280,7 @@ end
 function Shell.switch(id)
   local tool = byId[id]
   if not tool or tool == active then return false end
+  Shell.closeSettings()
   if active then
     call(active, "leave")
     active.fault = nil          -- faulted tools get a fresh start next time
@@ -360,7 +389,18 @@ local function drawBars(d, w, h)
   local hover = overClose(love.mouse.getPosition())
   if hover then d.rect(w - cw, 0, cw, bh, T.error) end
   d.text("X", w - cw + math.floor((cw - glue.textWidth("X")) / 2), (bh - host.lineHeight) / 2, hover and T.caret or T.text)
-  d.text("MONOLITH", w - cw - glue.textWidth("MONOLITH") - 10, (bh - host.lineHeight) / 2, T.dim)
+  -- MONOLITH is a button: it opens the Monolith settings dropdown
+  -- (this label alone is drawn in the "brand" font slot: Bold Pixels, whatever the Suite Font is)
+  local label = "MONOLITH  v"
+  local prevFont = glue.useFont("brand")
+  local lw = glue.textWidth(label) + 16
+  local blh = glue.host.lineHeight
+  monoBtn = { w - cw - lw - 2, 0, lw, bh }
+  local mhover = inRect(monoBtn, love.mouse.getPosition())
+  if settings.open then d.rect(monoBtn[1], monoBtn[2], monoBtn[3], monoBtn[4], T.barActive)
+  elseif mhover then d.rect(monoBtn[1], monoBtn[2], monoBtn[3], monoBtn[4], T.panel) end
+  d.text(label, monoBtn[1] + 8, (bh - blh) / 2, (settings.open or mhover) and T.text or T.dim)
+  glue.useFont(prevFont)
 
   d.rect(0, h - bh, w, bh, T.bar)
   d.clip(0, h - bh, w, bh)
@@ -368,6 +408,36 @@ local function drawBars(d, w, h)
   if active and active.status then ok, s = call(active, "status") end
   d.text(ok and s or "", 10, h - bh + (bh - host.lineHeight) / 2, T.dim)
   d.unclip()
+end
+
+local function drawSettings(d, w, h)
+  if not settings.open then return end
+  local lh = glue.host.lineHeight
+  local pad, rowH = 12, lh + 10
+  local title, note = "MONOLITH SETTINGS", "Editor settings - not Ultimate_UI settings"
+  local pw = math.max(glue.textWidth(title), glue.textWidth(note)) + pad * 2
+  for _, row in ipairs(Shell.settingsRows) do
+    pw = math.max(pw, glue.textWidth(row.label) + glue.textWidth("OFF") + 70)
+  end
+  local ph = pad + lh + 4 + lh + 10 + #Shell.settingsRows * rowH + pad - 4
+  local px = w - pw - 6
+  local py = (active and active.fullscreen) and 6 or barH() + 2
+  settings.panel = { px, py, pw, ph }
+  d.rect(px - 1, py - 1, pw + 2, ph + 2, T.accent)
+  d.rect(px, py, pw, ph, T.panel)
+  d.text(title, px + pad, py + pad, T.accent)
+  d.text(note, px + pad, py + pad + lh + 4, T.dim)
+  settings.rows = {}
+  local ry = py + pad + lh + 4 + lh + 10
+  for i, row in ipairs(Shell.settingsRows) do
+    local r = { px + 4, ry, pw - 8, rowH }
+    settings.rows[i] = r
+    if settings.hover == i then d.rect(r[1], r[2], r[3], r[4], T.selected) end
+    local v = row.value()
+    d.text(row.label, px + pad, ry + 5, T.panelText)
+    d.text(v, px + pw - pad - glue.textWidth(v), ry + 5, v == "ON" and T.ok or T.dim)
+    ry = ry + rowH
+  end
 end
 
 function Shell.draw()
@@ -389,6 +459,8 @@ function Shell.draw()
     else call(active, "draw", x, y, cw, ch) end
     glue.setBaseClip(nil)
   end
+
+  drawSettings(d, w, h)
 
   if prompt and not prompt.closed then
     prompt:draw(d, glue.host, 0, active and active.fullscreen and 20 or barH() + 10, w, T)
@@ -416,8 +488,19 @@ function Shell.keypressed(key, sc, isrepeat)
     pruneprompt()
     return
   end
-  if (key == "f11" or (mods.alt and not mods.ctrl and (key == "return" or key == "kpenter"))) and not isrepeat then
-    Shell.toggleFullscreen()
+  -- NO fullscreen hotkey: F11, F1..F12 and Alt+Enter are never taken here, they belong to the tool
+  -- (the UI editor's F11 = edit mode, F1 = help). Fullscreen lives in the Monolith settings menu.
+  if settings.open then
+    -- the dropdown is modal-lite: Esc / Ctrl+, close it, Enter / Space flip the highlighted row (or the first)
+    if key == "escape" or (mods.ctrl and key == ",") then Shell.closeSettings(); return end
+    if (key == "return" or key == "kpenter" or key == "space") and not isrepeat then
+      local row = Shell.settingsRows[settings.hover or 1]
+      if row then row.toggle() end
+    end
+    return
+  end
+  if mods.ctrl and not mods.alt and key == "," and not isrepeat then
+    Shell.openSettings()
     return
   end
   if mods.ctrl and mods.shift and not mods.alt and key == "o" and not isrepeat then
@@ -437,6 +520,7 @@ end
 
 function Shell.textinput(t)
   if prompt then prompt:textinput(t); return end
+  if settings.open then return end
   if active then call(active, "textinput", t) end
 end
 
@@ -453,6 +537,16 @@ function Shell.mousepressed(x, y, button, presses)
     pruneprompt()
     return
   end
+  if button == 1 and inRect(monoBtn, x, y) and not (active and active.fullscreen) then Shell.toggleSettings(); return end
+  if settings.open then
+    local i = button == 1 and settingsRowAt(x, y)
+    if i then
+      Shell.settingsRows[i].toggle()
+    elseif not inRect(settings.panel, x, y) then
+      Shell.closeSettings()         -- a click anywhere else just closes the menu (and is not passed on)
+    end
+    return
+  end
   if active and not active.fullscreen and y < barH() then
     if button == 1 then
       for _, tool in ipairs(tools) do
@@ -466,19 +560,26 @@ end
 
 -- moves and releases always reach the active tool so drags that leave the content area still end
 function Shell.mousereleased(x, y, button)
-  if active and not prompt then call(active, "mousereleased", x, y, button) end
+  if active and not prompt and not settings.open then call(active, "mousereleased", x, y, button) end
 end
 
 function Shell.mousemoved(x, y, dx, dy)
   if prompt then prompt:mousemoved(x, y); return end
+  if settings.open then settings.hover = settingsRowAt(x, y); return end
   if active then call(active, "mousemoved", x, y, dx, dy) end
 end
 
 function Shell.wheelmoved(dx, dy)
   if prompt then prompt:wheelmoved(dy); return end
-  if not active then return end
+  if settings.open or not active then return end
   local x, y = love.mouse.getPosition()
   if active.fullscreen or inContent(x, y) then call(active, "wheelmoved", dx, dy) end
+end
+
+-- a real controller reaches the active tool (the UI editor's menus take it)
+function Shell.gamepadpressed(joystick, button)
+  if prompt or settings.open then return end
+  if active then call(active, "gamepadpressed", joystick, button) end
 end
 
 -- dropped files go to the active tool if it takes them, otherwise to the Code tool

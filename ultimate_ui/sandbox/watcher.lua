@@ -11,6 +11,7 @@ local watcher = {}
 local snapshot = {}
 local ignore = {}
 local elapsed = 0
+local rootDir = ""          -- folder scanned ("" = the whole project; Monolith's UI tool passes the template's folder)
 
 local function scan(dir, out)
     for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
@@ -28,10 +29,11 @@ local function scan(dir, out)
 end
 
 -- Take the baseline snapshot. `ignoreList` is a list of folder names to skip.
-function watcher.start(ignoreList)
+function watcher.start(ignoreList, root)
+    rootDir = root or rootDir
     ignore = {}
     for _, name in ipairs(ignoreList or {}) do ignore[name] = true end
-    snapshot = scan("", {})
+    snapshot = scan(rootDir, {})
     elapsed = 0
     return next(snapshot) ~= nil
 end
@@ -49,7 +51,7 @@ function watcher.update(dt, interval)
     if elapsed < interval then return nil end
     elapsed = 0
 
-    local now = scan("", {})
+    local now = scan(rootDir, {})
     for path, mtime in pairs(now) do
         if snapshot[path] ~= mtime then return path end
     end

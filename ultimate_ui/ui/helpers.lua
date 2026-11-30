@@ -22,6 +22,16 @@ function helpers.getRainbowColor(time)
     return r, g, b
 end
 
+-- The DEFAULT text color (config.textColor: a solid { r, g, b } 0..1, or "rainbow"), as 0-255 r, g, b.
+-- Every text that has no color of its own uses this, so all pages match; `time` is only read when
+-- config.textColor is "rainbow".
+function helpers.textColor(time)
+    local c = config.textColor
+    if type(c) == "table" and #c >= 3 then return c[1] * 255, c[2] * 255, c[3] * 255 end
+    if c == "rainbow" then return helpers.getRainbowColor(time or 0) end
+    return 245, 237, 209       -- unset / invalid: cream
+end
+
 -- Pop-in animation helper: returns (scale, alpha) for an element that should
 -- animate in starting at `delay` seconds after the menu opened, over
 -- `duration` seconds. Uses an "ease out back" curve so it overshoots
@@ -96,24 +106,99 @@ function helpers.rect(mode, x, y, w, h, radius)
     end
 end
 
+-- BUTTON SHAPES. Every button / row box in the menus is drawn by helpers.drawButtonBox, so a per-button
+-- style works the same on every page. A style is any table with these optional fields (a stack item, a
+-- page row entry ...; the F11 editor's SHAPE / FILL / ALPHA fields write them):
+--   shape       "round" (default: a rectangle with rounded corners -- `radius` / the ROUND slider sets the
+--               corners, 0 = square) | "triangle" (pointed ends, like an arrow tag) | "none" (no box at all,
+--               just the text; a thin underline shows which one is selected / hovered)
+--   fill        { r, g, b } 0..1: the box color. nil = the template grey. Hover / outline are derived from it.
+--   shapeAlpha  0..1: how see-through the box (fill + outline) is. nil = 1 (solid). The text is not affected.
+helpers.SHAPES = { "round", "triangle", "none" }
+
+local function lighten(c, k) return c + (255 - c) * k end
+
+-- ==========================================
+-- Is the controller selection highlight visible?
+-- The "selected" row (the cursor menu_input.lua moves with the D-pad) must NOT show just because
+-- the mouse is sitting between buttons or off to the side. It is shown ONLY while a gamepad is
+-- connected. Mouse + keyboard menus are click-only. Every menu's draw code asks this one function.
+-- ==========================================
+function helpers.controllerConnected()
+    if not (love.joystick and love.joystick.getJoysticks) then return false end
+    for _, joystick in ipairs(love.joystick.getJoysticks()) do
+        if joystick.isGamepad == nil or joystick:isGamepad() then return true end
+    end
+    return false
+end
+
+function helpers.selectionVisible()
+    return helpers.controllerConnected()
+end
+
+-- Draws just the box (no text) at x, y, w, h. `highlight` = hovered / selected. `alpha` is the pop-in alpha.
+-- `capturing` (the key / button rebind rows waiting for input) tints the box amber whatever its fill.
+function helpers.drawButtonBox(x, y, w, h, highlight, uiScale, alpha, radius, style, capturing)
+    style = style or {}
+    alpha = alpha or 1
+    local shape = style.shape or "round"
+    local sa = tonumber(style.shapeAlpha)
+    local a = alpha * (sa and math.max(0, math.min(1, sa)) or 1)
+
+    if shape == "none" then
+        if highlight then
+            local th = math.max(2, math.floor(2 * uiScale + 0.5))
+            love.graphics.setColor(1, 1, 1, alpha * 0.8)
+            love.graphics.rectangle("fill", x + w * 0.3, y + h - th - math.floor(4 * uiScale), w * 0.4, th)
+        end
+        return
+    end
+
+    -- colors (0-255)
+    local fr, fg, fb, lr, lg, lb
+    local fill = style.fill
+    if type(fill) == "table" and #fill >= 3 then
+        local br, bg, bb = fill[1] * 255, fill[2] * 255, fill[3] * 255
+        if highlight then
+            fr, fg, fb = lighten(br, 0.2), lighten(bg, 0.2), lighten(bb, 0.2)
+            lr, lg, lb = 255, 255, 255
+        else
+            fr, fg, fb = br, bg, bb
+            lr, lg, lb = lighten(br, 0.35), lighten(bg, 0.35), lighten(bb, 0.35)
+        end
+    elseif highlight then
+        fr, fg, fb, lr, lg, lb = 80, 80, 80, 255, 255, 255
+    else
+        fr, fg, fb, lr, lg, lb = 50, 50, 50, 100, 100, 100
+    end
+
+    if capturing then fr, fg, fb = 90, 60, 20 end
+
+    if shape == "triangle" then
+        local d = h / 2                                   -- depth of each point
+        local pts = { x, y + h / 2,  x + d, y,  x + w - d, y,  x + w, y + h / 2,  x + w - d, y + h,  x + d, y + h }
+        love.graphics.setColor(fr / 255, fg / 255, fb / 255, a)
+        love.graphics.polygon("fill", pts)
+        love.graphics.setColor(lr / 255, lg / 255, lb / 255, a)
+        love.graphics.polygon("line", pts)
+    else
+        local rad = helpers.cornerRadius(radius, uiScale, w, h)
+        love.graphics.setColor(fr / 255, fg / 255, fb / 255, a)
+        helpers.rect("fill", x, y, w, h, rad)
+        love.graphics.setColor(lr / 255, lg / 255, lb / 255, a)
+        helpers.rect("line", x, y, w, h, rad)
+    end
+end
+
 -- Helper for drawing scaled buttons
 -- `fontName` (optional) picks this one button's font; otherwise the "button" role / project font is used.
 -- `radius` (optional, 1080p reference pixels) rounds this one button's corners; otherwise
 -- config.buttonRadius (ships at 12; 0 = square).
-function helpers.drawScaledButton(text, centerX, y, buttonWidth, buttonHeight, isSelected, isHovered, anyHovered, uiScale, r, g, b, alpha, fontName, radius)
+-- `style` (optional) is the button's shape / fill / shapeAlpha (see helpers.drawButtonBox).
+function helpers.drawScaledButton(text, centerX, y, buttonWidth, buttonHeight, isSelected, isHovered, anyHovered, uiScale, r, g, b, alpha, fontName, radius, style)
     alpha = alpha or 1
-    local rad = helpers.cornerRadius(radius, uiScale, buttonWidth, buttonHeight)
-    if isHovered or (isSelected and not anyHovered) then
-        love.graphics.setColor(80/255, 80/255, 80/255, alpha)
-        helpers.rect("fill", centerX - buttonWidth / 2, y, buttonWidth, buttonHeight, rad)
-        love.graphics.setColor(1, 1, 1, alpha)
-        helpers.rect("line", centerX - buttonWidth / 2, y, buttonWidth, buttonHeight, rad)
-    else
-        love.graphics.setColor(50/255, 50/255, 50/255, alpha)
-        helpers.rect("fill", centerX - buttonWidth / 2, y, buttonWidth, buttonHeight, rad)
-        love.graphics.setColor(100/255, 100/255, 100/255, alpha)
-        helpers.rect("line", centerX - buttonWidth / 2, y, buttonWidth, buttonHeight, rad)
-    end
+    local highlight = isHovered or (isSelected and not anyHovered and helpers.selectionVisible())
+    helpers.drawButtonBox(centerX - buttonWidth / 2, y, buttonWidth, buttonHeight, highlight, uiScale, alpha, radius, style)
     love.graphics.setColor(r/255, g/255, b/255, alpha)
 
     love.graphics.setFont(getFont(36 * uiScale, "button", fontName))
@@ -152,10 +237,10 @@ end
 
 -- Draws a button scaled+faded in around its own center using popIn(), rather
 -- than the whole screen's origin, so it pops in place instead of sliding.
-function helpers.drawPoppedButton(text, centerX, y, buttonWidth, buttonHeight, isSelected, isHovered, anyHovered, uiScale, r, g, b, t, delay, fontName, radius)
+function helpers.drawPoppedButton(text, centerX, y, buttonWidth, buttonHeight, isSelected, isHovered, anyHovered, uiScale, r, g, b, t, delay, fontName, radius, style)
     local scale, alpha = helpers.popIn(t, delay, 0.4)
     helpers.withPop(centerX, y + buttonHeight / 2, scale, alpha, function()
-        helpers.drawScaledButton(text, centerX, y, buttonWidth, buttonHeight, isSelected, isHovered, anyHovered, uiScale, r, g, b, alpha, fontName, radius)
+        helpers.drawScaledButton(text, centerX, y, buttonWidth, buttonHeight, isSelected, isHovered, anyHovered, uiScale, r, g, b, alpha, fontName, radius, style)
     end)
 end
 

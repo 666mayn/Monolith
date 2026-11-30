@@ -24,6 +24,7 @@ function love.mousepressed(x, y, b, touch, presses) Shell.mousepressed(x, y, b, 
 function love.mousereleased(x, y, b) Shell.mousereleased(x, y, b) end
 function love.mousemoved(x, y, dx, dy) Shell.mousemoved(x, y, dx, dy) end
 function love.wheelmoved(dx, dy)  Shell.wheelmoved(dx, dy) end
+function love.gamepadpressed(j, b) Shell.gamepadpressed(j, b) end
 function love.filedropped(file)   Shell.filedropped(file) end
 function love.directorydropped(path) Shell.directorydropped(path) end   -- drop a game folder = open it as the project
 function love.quit()              return Shell.quit() end   -- true = abort quit (unsaved changes)

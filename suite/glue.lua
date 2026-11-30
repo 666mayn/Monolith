@@ -29,36 +29,159 @@ local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 -- first one that exists wins; if none does the default (proportional) font is used and the
 -- draw table falls back to placing every glyph on the character grid.
 glue.FONTS = {
+  "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-Bold.ttf",     -- default for the Code and Map tools
   "suite/fonts/boldpixels.ttf",
   "ultimate_ui/fonts/font_boldpixels/boldpixels.ttf",
   "suite/fonts/mono.ttf",
   "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Classic.ttf",
 }
-glue.DEFAULT_SIZE = 16
+glue.DEFAULT_SIZE = 14
+-- The ONLY thing in the suite that keeps the pixel font: the MONOLITH label (top right, opens the settings
+-- dropdown). It has its own font slot, "brand", so it never follows the Suite Font choice.
+glue.BRAND_FONT = "ultimate_ui/fonts/font_boldpixels/boldpixels.ttf"
+glue.BRAND_FONT_FALLBACK = "suite/fonts/boldpixels.ttf"
+
+-- The fonts Options > Suite Font / Map Editor Font can pick (all of ultimate_ui/fonts/).
+glue.FONT_CHOICES = {
+  { id = "boldpixels",   name = "Bold Pixels",          path = "ultimate_ui/fonts/font_boldpixels/boldpixels.ttf" },
+  { id = "pixeloid",     name = "Pixeloid Sans",        path = "ultimate_ui/fonts/font_pixeloid_sans/PixeloidSans.ttf" },
+  { id = "pixeloidbold", name = "Pixeloid Sans Bold",   path = "ultimate_ui/fonts/font_pixeloid_sans/PixeloidSans-Bold.ttf" },
+  { id = "fibberish",    name = "Fibberish",            path = "ultimate_ui/fonts/font_fibberish/fibberish.ttf" },
+  { id = "psm8classic",  name = "Player Mono 8x8",      path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x8-Classic.ttf" },
+  { id = "psm8bold",     name = "Player Mono 8x8 Bold", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x8-Bold.ttf" },
+  { id = "psm8italic",   name = "Player Mono 8x8 Italic", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x8-Italic.ttf" },
+  { id = "psm8light",    name = "Player Mono 8x8 Light", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x8-Light.ttf" },
+  { id = "psm13classic", name = "Player Mono 8x13",     path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Classic.ttf" },
+  { id = "psm13bold",    name = "Player Mono 8x13 Bold", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Bold.ttf" },
+  { id = "psm13italic",  name = "Player Mono 8x13 Italic", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Italic.ttf" },
+  { id = "psm13light",   name = "Player Mono 8x13 Light", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Light.ttf" },
+  -- JetBrains Mono: smooth vector fonts (vector = true: normal hinting, linear filter, grid-safe metrics)
+  { id = "jbmbold",      name = "JetBrains Mono Bold",          vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-Bold.ttf" },
+  { id = "jbmxbold",     name = "JetBrains Mono ExtraBold",     vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-ExtraBold.ttf" },
+  { id = "jbmxbolditalic", name = "JetBrains Mono ExtraBold Italic", vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-ExtraBoldItalic.ttf" },
+  { id = "jbmmedium",    name = "JetBrains Mono Medium",        vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-Medium.ttf" },
+  { id = "jbmlight",     name = "JetBrains Mono Light",         vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-Light.ttf" },
+  { id = "jbmnlregular", name = "JetBrains Mono NL Regular",    vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMonoNL-Regular.ttf" },
+  { id = "jbmnlmedium",  name = "JetBrains Mono NL Medium",     vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMonoNL-Medium.ttf" },
+  { id = "jbmnlsemibold", name = "JetBrains Mono NL SemiBold",  vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMonoNL-SemiBold.ttf" },
+  { id = "jbmnlbold",    name = "JetBrains Mono NL Bold",       vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMonoNL-Bold.ttf" },
+  { id = "jbmnlxbold",   name = "JetBrains Mono NL ExtraBold",  vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMonoNL-ExtraBold.ttf" },
+  { id = "jbmnllight",   name = "JetBrains Mono NL Light",      vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMonoNL-Light.ttf" },
+}
+glue.DEFAULT_FONT_ID = "jbmbold"         -- what an unset slot looks like (the first entry of glue.FONTS)
 
 local host = { lineHeight = 16, charWidth = 8 }
 glue.host = host
 glue.fontSize = glue.DEFAULT_SIZE
 local font, monospaced, textDy = nil, true, 0
 
-function glue.setFontSize(px)
-  px = max(8, min(48, floor(px or glue.DEFAULT_SIZE)))
-  local f
-  for _, path in ipairs(glue.FONTS) do
+-- Two font "slots": "suite" (everything: bars, Code, prompts) and "map" (only the Map tool while it
+-- runs -- map.lua switches to it with glue.useFont("map") and back). Same size, own typeface.
+-- glue.host's metrics always describe the ACTIVE slot (updated in place).
+local slots, currentSlot = {}, "suite"
+glue.fontChoice = { suite = nil, map = nil }      -- font id per slot; nil = the default chain in glue.FONTS
+
+local function choicePath(id)
+  for _, c in ipairs(glue.FONT_CHOICES) do if c.id == id then return c.path end end
+end
+
+local function isVector(path)
+  for _, c in ipairs(glue.FONT_CHOICES) do if c.path == path then return c.vector and true or false end end
+  return false
+end
+
+local function build(slot, px)
+  local f, vector
+  local own = choicePath(glue.fontChoice[slot])
+  local paths = { own }
+  if slot == "brand" then paths = { glue.BRAND_FONT, glue.BRAND_FONT_FALLBACK } end
+  for _, path in ipairs(glue.FONTS) do paths[#paths + 1] = path end
+  for _, path in ipairs(paths) do
     if love.filesystem.getInfo(path) then
-      local ok, res = pcall(love.graphics.newFont, path, px, "mono")
+      vector = isVector(path)
+      -- pixel fonts: "mono" hinting; vector fonts (JetBrains): normal hinting so glyphs stay crisp
+      local ok, res = pcall(love.graphics.newFont, path, px, vector and "normal" or "mono")
       if ok then f = res; break end
     end
   end
-  f = f or love.graphics.newFont(px)
-  f:setFilter("nearest", "nearest")
-  font = f
-  monospaced = f:getWidth("i") == f:getWidth("M")
-  host.charWidth = ceil(f:getWidth("M"))
-  host.lineHeight = floor(f:getHeight() * 1.2 + 0.5)
-  textDy = floor((host.lineHeight - f:getHeight()) / 2)
-  glue.fontSize, glue.font = px, f
-  return f
+  if not f then f = love.graphics.newFont(px); vector = false end
+  f:setFilter(vector and "linear" or "nearest", vector and "linear" or "nearest")
+  local mw = f:getWidth("M")
+  -- the string fast path needs a whole-pixel advance (the editor places the cursor on a charWidth grid);
+  -- a fractional advance falls back to placing every glyph on the grid.
+  local lhMul = vector and 1.0 or 1.2          -- JetBrains already has generous line spacing
+  local lh = floor(f:getHeight() * lhMul + 0.5)
+  slots[slot] = {
+    font = f, monospaced = f:getWidth("i") == mw and mw == floor(mw),
+    charWidth = ceil(mw), lineHeight = lh,
+    textDy = floor((lh - f:getHeight()) / 2),
+  }
+end
+
+local function activate(slot)
+  local s = slots[slot]
+  font, monospaced, textDy = s.font, s.monospaced, s.textDy
+  host.charWidth, host.lineHeight = s.charWidth, s.lineHeight
+  glue.font = s.font
+  currentSlot = slot
+end
+
+function glue.setFontSize(px)
+  px = max(8, min(48, floor(px or glue.DEFAULT_SIZE)))
+  glue.fontSize = px
+  build("suite", px); build("map", px)
+  build("brand", glue.DEFAULT_SIZE)           -- the MONOLITH label keeps its size whatever the Suite Font Size is
+  activate(currentSlot)
+  return slots.suite.font
+end
+
+-- sizes offered by Options > Suite Font Size (the Code tool and the Map editor share the one size)
+glue.FONT_SIZES = { 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24 }
+
+-- pick a typeface (an id from glue.FONT_CHOICES, or nil for the default) for "suite" or "map"
+function glue.setFontChoice(slot, id)
+  if id ~= nil and not choicePath(id) then id = nil end
+  glue.fontChoice[slot] = id
+  if not slots[slot] then glue.setFontSize(glue.fontSize) else build(slot, glue.fontSize) end
+  if slot == currentSlot then activate(slot) end
+end
+
+-- the id shown as "current" for a slot
+function glue.fontIdOf(slot) return glue.fontChoice[slot] or glue.DEFAULT_FONT_ID end
+
+-- Hints (Options > Hints): the first-run tips ("Start here" card in the Map tool, the 3-page tutorial in the
+-- UI tool). ONE switch for all of them; Off = they never show. On = they show until you press GOT IT, which
+-- hides that hint for the rest of the session. Picking On again (or switching Off > On) brings them all back.
+-- The On/Off choice is saved by Options (monolith_code_options.txt); the GOT IT state is never saved.
+glue.hints = { on = true }
+local hintStates = {}                              -- hint id ("map", "ui") -> { dismissed = bool, page = n }
+
+function glue.hintState(id)
+  hintStates[id] = hintStates[id] or { dismissed = false, page = 1 }
+  return hintStates[id]
+end
+
+function glue.hintsOn() return glue.hints.on end
+
+-- may hint `id` show right now?  (hints On, and not put away with GOT IT this session)
+function glue.hintAllowed(id) return glue.hints.on and not glue.hintState(id).dismissed end
+
+function glue.dismissHint(id) glue.hintState(id).dismissed = true end
+
+-- reset in place: callers (the UI tutorial) keep holding the same state tables
+function glue.setHints(on)
+  glue.hints.on = on and true or false
+  if glue.hints.on then
+    for _, st in pairs(hintStates) do st.dismissed, st.page = false, 1 end
+  end
+end
+
+-- switch the font everything draws / measures with; returns the slot that was active
+function glue.useFont(slot)
+  local prev = currentSlot
+  if not slots[slot] then glue.setFontSize(glue.fontSize) end
+  if slot ~= currentSlot then activate(slot) end
+  return prev
 end
 
 function glue.textWidth(s)
@@ -341,6 +464,7 @@ local function wantedFile(name)
   local ext = name:match("%.([%w_]+)$")
   return ext and glue.TEXT_EXT[ext:lower()]
 end
+glue.isTextFile = function(name) return wantedFile(name) and true or false end
 
 -- a typed Save As name -> clean project-relative path (".lua" added when there is no extension)
 function glue.fileName(text)
@@ -362,9 +486,8 @@ function glue.exists(rel, project)
   return rel ~= nil and info(vpath(project, rel)) ~= nil
 end
 
-local function writeAt(project, rel, text)
+local function writeUnder(root, rel, text)
   local dir = rel:match("^(.*)/[^/]*$")
-  local root = glue.projectsDir() .. "/" .. project
   if dir and not mkdirs(root .. "/" .. dir) then return nil, "cannot create folder " .. dir end
   local f, err = io.open(root .. "/" .. rel, "wb")
   if not f then return nil, tostring(err or "write failed") end
@@ -373,6 +496,8 @@ local function writeAt(project, rel, text)
   if not ok or not closed then return nil, tostring(werr or cerr or "write failed") end
   return true
 end
+
+local function writeAt(project, rel, text) return writeUnder(glue.projectsDir() .. "/" .. project, rel, text) end
 
 -- write into a named project, which need not be the open one (Save As into another project)
 function glue.writeFile(project, rel, text)
@@ -389,7 +514,37 @@ host.fs = fs
 
 local function refuse() return nil, projectName_ and "That file is outside the open project" or "No project open (make or open one from File in the Code tool)" end
 
+-- The UI editor's exports (<Monolith folder>/exports/) can be opened and edited from the Code tool's
+-- explorer. They are addressed as "exports:<path>" -- the colon can never appear in a project path
+-- (safeRel refuses it), so the two can not be confused.
+glue.EXPORTS = "exports"
+
+function glue.exportsDir()
+  local src = love.filesystem.getSource()
+  if not src then return nil end
+  return slashes(src):gsub("/+$", "") .. "/" .. glue.EXPORTS
+end
+
+local function exportsRel(path)
+  local r = type(path) == "string" and path:match("^exports:(.+)$")
+  return r and safeRel(r) or nil
+end
+glue.exportsRel = exportsRel
+function glue.exportPath(rel) return "exports:" .. rel end
+
+-- merged view on purpose: the editor falls back to the save folder when it cannot write next to main.lua
+local function exInfo(rel) return love.filesystem.getInfo(glue.EXPORTS .. (rel ~= "" and ("/" .. rel) or "")) end
+
 function fs.read(path)
+  local ex = exportsRel(path)
+  if ex then
+    local i = exInfo(ex)
+    if not i or i.type ~= "file" then return nil, "cannot read " .. path end
+    local text, err = love.filesystem.read(glue.EXPORTS .. "/" .. ex)
+    if type(text) ~= "string" then return nil, tostring(err or ("cannot read " .. path)) end
+    crlf[path] = text:find("\r\n", 1, true) ~= nil or nil
+    return text
+  end
   local rel = glue.relPath(path)
   if not rel then return refuse() end
   local p = vpath(projectName_, rel)
@@ -402,6 +557,13 @@ function fs.read(path)
 end
 
 function fs.write(path, text)
+  local ex = exportsRel(path)
+  if ex then
+    if crlf[path] then text = text:gsub("\r?\n", "\r\n") end
+    local dir = glue.exportsDir()
+    if not dir then return nil, "no exports folder" end
+    return writeUnder(dir, ex, text)
+  end
   local rel = glue.relPath(path)
   if not rel then return refuse() end
   if crlf[rel] then text = text:gsub("\r?\n", "\r\n") end
@@ -409,6 +571,11 @@ function fs.write(path, text)
 end
 
 function fs.mtime(path)
+  local ex = exportsRel(path)
+  if ex then
+    local i = exInfo(ex)
+    return i and i.modtime and (i.modtime .. ":" .. tostring(i.size or "")) or nil
+  end
   local rel = glue.relPath(path)
   local i = rel and info(vpath(projectName_, rel))
   if not i or not i.modtime then return nil end
@@ -429,6 +596,24 @@ function glue.listFolder(rel)
   for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
     local i = info(dir .. "/" .. name)
     if i and i.type == "directory" then dirs[#dirs + 1] = name elseif i then files[#files + 1] = name end
+  end
+  return dirs, files
+end
+
+-- one folder of exports/ ("" = the root): dirs, files (names only). Empty when there is no exports/ yet.
+function glue.listExports(rel)
+  local dirs, files = {}, {}
+  rel = slashes(rel or ""):gsub("/+$", "")
+  if rel ~= "" then
+    rel = safeRel(rel)
+    if not rel then return dirs, files end
+  end
+  local i = exInfo(rel)
+  if not i or i.type ~= "directory" then return dirs, files end
+  local dir = glue.EXPORTS .. (rel ~= "" and ("/" .. rel) or "")
+  for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
+    local ni = love.filesystem.getInfo(dir .. "/" .. name)
+    if ni and ni.type == "directory" then dirs[#dirs + 1] = name elseif ni then files[#files + 1] = name end
   end
   return dirs, files
 end

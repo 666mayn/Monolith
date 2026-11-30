@@ -11,7 +11,8 @@
 -- Because the top-most flag wins, closing a sub-menu naturally reveals
 -- whichever screen it was opened from -- no "return to" bookkeeping needed.
 --
--- Menu controls: Up/Down + Enter, mouse click, D-pad + A. Esc / B go back.
+-- Menu controls: mouse click (mouse + keyboard menus are click-only), D-pad + A on a controller.
+-- Esc / B go back. Keys are used only where needed (rebinding, typing).
 -- Esc / Start pause during gameplay.
 --
 -- Hook your game in with menu_input.configure{ onPlay=, onResume=,
@@ -266,14 +267,10 @@ function menu_input.keypressed(key)
         return false
     end
 
-    if key == "up" then
-        moveCursor(scr, -1)
-    elseif key == "down" then
-        moveCursor(scr, 1)
-    elseif key == "return" or key == "kpenter" then
-        sounds.playUI()
-        scr.activate(state[scr.sel])
-    elseif key == "escape" then
+    -- Mouse + keyboard menus are CLICK-ONLY: Up / Down / Enter do nothing, so typing never
+    -- triggers a button. Keys are used only where needed (rebind capture above, Esc to go back).
+    -- Cursor navigation (Up / Down / Enter) is for a connected controller via gamepadpressed.
+    if key == "escape" then
         if scr.name ~= "main" then sounds.playUI() end -- main menu has nothing to go back to
         scr.back()
     end

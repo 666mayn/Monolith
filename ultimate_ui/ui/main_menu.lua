@@ -23,7 +23,7 @@ local screen = {
     dim  = 180 / 255,
     widgets = {
         { id = "buttons", type = "stack", size = { 400, 60 }, spacing = 20,
-          color = "rainbow", pop = { delay = 0.18, stagger = 0.08, duration = 0.4 },
+          pop = { delay = 0.18, stagger = 0.08, duration = 0.4 },
           items = {
               { text = "P L A Y",         action = "play" },
               { text = "S E T T I N G S", action = "settings" },
@@ -33,12 +33,12 @@ local screen = {
         -- Title sits a fixed distance above the button block (so it follows the
         -- block no matter how many rows you add) and pops in first.
         { id = "title", type = "label", text = "{config.title}",
-          fontSize = 72, color = "rainbow", relativeTo = "buttons", offset = { 0, -150 },
+          fontSize = 72, relativeTo = "buttons", offset = { 0, -150 },
           pop = { delay = 0, duration = 0.5 } },
 
         -- Optional subtitle (config.subtitle = "" turns it off)
         { id = "subtitle", type = "label", text = "{config.subtitle}",
-          fontSize = 34, color = { 1, 0.76, 0.12 }, relativeTo = "title", offset = { 0, 84 },
+          fontSize = 34, relativeTo = "title", offset = { 0, 84 },
           pop = { delay = 0.1, duration = 0.5 }, showIf = "config.subtitle" },
     },
 }

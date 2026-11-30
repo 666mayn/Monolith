@@ -1,18 +1,17 @@
 -- suite/tools/ui.lua
--- The UI tool: a live previewer for the ultimate_ui template's menus. It runs the template's own
--- screens (main, pause, settings, keyboard, controller, other, texture filter) with the template's
--- own input code (menu_input), fullscreen, so what you see is what a game using the template gets.
+-- The UI tool: the FULL Ultimate_UI editor. It runs the template's complete demo (menus, loading screen,
+-- HUD, game canvas, texture filter + CRT) with the template's own input code, fullscreen, and has the
+-- template's whole sandbox attached, exactly like the old standalone `love . --sandbox`:
 --
---   Alt+1..3   switch tool (the tool bar is hidden while a menu is showing)
---   Esc        back / pause, exactly like the template
---   PLAY       enters the empty "game" screen; Esc there opens the pause menu
---   EXIT       returns to the previous tool (it does not quit Monolith)
+--   F1 (or `)  help / state panel, then 1..8 jump to a screen     F2  window size    F3  fake gamepad
+--   F4  event log     F5  restart the preview   F6  auto-reload    F7  loading screen preview
+--   F8  reset saved settings + edits (press twice)   F9  open save folder   F10  hide overlay   F12  screenshot
+--   F11 EDIT MODE: click any text / button, edit text, color, font, shape, roundness, position ...
+--       Ctrl+E export this page > exports/      Ctrl+Shift+E export all pages     (see ultimate_ui/sandbox/README.md)
 --
---   F5         reload the template from disk (picks up edits made in the Code tool)
---
--- ultimate_ui is part of Monolith itself, so the Code tool cannot open it. To change the template,
--- edit ultimate_ui/ui/*.lua (plain data, see ui/widgets.lua) in an outside editor, then press F5 here.
--- The template's own live-reload sandbox (`love . --sandbox`, F11 widget editor) also still works.
+-- Monolith keys still work: Alt+1..3 switch tool, Ctrl+, Monolith settings (fullscreen lives there).
+-- EXIT / Esc on the main menu returns to the previous tool (it does not quit Monolith).
+-- The sandbox only ever wraps this tool's own callbacks (see sandbox.attach{ host = ... }), never LÖVE's.
 
 local glue = require("suite.glue")
 local paths = require("suite.paths")
@@ -20,22 +19,173 @@ local paths = require("suite.paths")
 local UI_TOOL = { id = "ui", title = "UI", fullscreen = false }
 
 local shell
-local UI, menu_input, ui_state, ui
-local failure        -- traceback string when the template could not start
+local UI, ui, ui_state, menu_input, input, config, textures, crt, loading_screen, sounds, other_settings
+local failure            -- traceback string when the template could not start
 local ready = false
+local H                  -- the callbacks the sandbox wraps: load / update / draw / keypressed / ...
+local sandboxOn = false
 
-local function uiScale(h) return math.max(0.5, math.min(2, h / 1080)) end
+local uiScale = 1
+local function updateUIScale()
+  local _, h = love.graphics.getDimensions()
+  uiScale = math.max(0.5, math.min(2, h / 1080))
+end
 
--- (re)load the template from scratch, so edits made in the Code tool show up
+------------------------------------------------------------------- the demo game --
+-- Same placeholder game as the template's main.lua: a checkerboard on a 1920x1080 canvas that the bound
+-- keys scroll. It exists so the HUD, the Keyboard/Controller pages and the Textures page have something to act on.
+local game = {}
+local GAME_W, GAME_H = 1920, 1080
+local CELL = 120
+local BLACK, GREY = 0.04, 0.30
+
+local function gameLoad()
+  game.canvas = textures.newCanvas(GAME_W, GAME_H)
+  game.x, game.y, game.score, game.jumps = 0, 0, 0, 0
+end
+
+local function drawGameCanvas(w, h)
+  love.graphics.push("all")
+  love.graphics.setCanvas(game.canvas)
+  love.graphics.origin()
+  love.graphics.clear(BLACK, BLACK, BLACK, 1)
+  love.graphics.setColor(GREY, GREY, GREY, 1)
+  local cx, cy = math.floor(game.x / CELL), math.floor(game.y / CELL)
+  local offX, offY = -(game.x % CELL), -(game.y % CELL)
+  for row = 0, math.ceil(GAME_H / CELL) do
+    for col = 0, math.ceil(GAME_W / CELL) do
+      if (col + cx + row + cy) % 2 == 0 then
+        love.graphics.rectangle("fill", offX + col * CELL, offY + row * CELL, CELL, CELL)
+      end
+    end
+  end
+  love.graphics.pop()
+  local scale = math.min(w / GAME_W, h / GAME_H)
+  local x = math.floor((w - GAME_W * scale) / 2)
+  local y = math.floor((h - GAME_H * scale) / 2)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(game.canvas, x, y, 0, scale, scale)
+end
+
+local function gameUpdate(dt)
+  local speed = input.isDown("placeholder_sprint") and 800 or 400
+  if input.isDown("placeholder_forward")  then game.y = game.y - speed * dt end
+  if input.isDown("placeholder_backward") then game.y = game.y + speed * dt end
+  if input.isDown("placeholder_left")     then game.x = game.x - speed * dt end
+  if input.isDown("placeholder_right")    then game.x = game.x + speed * dt end
+  game.score = game.score + dt
+end
+
+local function gameDraw(w, h)
+  drawGameCanvas(w, h)
+  ui.drawHUD({
+    { "CANVAS", GAME_W .. "x" .. GAME_H },
+    { "TIME", string.format("%.1f", game.score) },
+    { "JUMPS", game.jumps },
+    { "FILTER", string.upper(textures.getActive().id) },
+    { "CRT", string.upper(crt.getActive().name) },
+  }, w, h, uiScale)
+  love.graphics.setFont(ui.getFont(18 * uiScale, "body"))
+  love.graphics.setColor(0.7, 0.7, 0.7, 1)
+  love.graphics.printf("Move with your bound keys -- [Esc] to pause", 0, h - 50 * uiScale, w, "center")
+end
+
+------------------------------------------------------------- the callbacks (as main.lua) --
+-- Built fresh by boot(). The sandbox wraps these (attach{ host = H }) before H.load runs.
+local function buildHost()
+  local h = {}
+
+  function h.load()
+    updateUIScale()
+    gameLoad()
+    loading_screen.configure({
+      onStart = function() sounds.playLoading() end,
+      onFinish = function(target)
+        sounds.stopLoading()
+        if target == "game" then ui_state.enterPlayScreen() end
+      end,
+    })
+    menu_input.configure({
+      onPlay = function() loading_screen.start("game", sounds.loadingDuration(1.0), "LOADING...") end,
+      onResume = function() ui_state.getState().gamePaused = false end,
+      onExitToMenu = function() ui_state.exitToMainMenu(); ui.resetPopupAnimation("mainMenu") end,
+      onExit = function() shell.back() end,       -- EXIT leaves the tool, not the app
+    })
+    ui_state.exitToMainMenu()
+    ui.resetPopupAnimation("mainMenu")
+  end
+
+  function h.update(dt)
+    updateUIScale()
+    ui_state.update(dt)
+    crt.update(dt)
+    if loading_screen.update(dt) then return end
+    local s = ui_state.getState()
+    local inGame = not s.showMainMenu and not s.gamePaused and not menu_input.getCurrentScreenName()
+    if inGame and not menu_input.isCapturing() then gameUpdate(dt) end
+  end
+
+  function h.draw()
+    local w, hh = love.graphics.getDimensions()
+    crt.beginFrame()
+    love.graphics.setColor(0.04, 0.045, 0.06, 1)
+    love.graphics.rectangle("fill", 0, 0, w, hh)
+    local ls = loading_screen.getState()
+    if ls.isLoading then
+      ui.drawLoadingScreen(w, hh, uiScale, ls.loadTimer, ls.loadTimerMax, ls.loadLabel)
+    else
+      local s = ui_state.getState()
+      local mx, my = love.mouse.getPosition()
+      if not s.showMainMenu then gameDraw(w, hh) end
+      ui.drawVersionText(w, hh, uiScale)
+      ui.drawFPS(uiScale)
+      if s.showTextureFilterMenu then ui.drawTextureFilterMenu(w, hh, s.textureFilterSelection, mx, my, uiScale)
+      elseif s.showOtherSettingsMenu then ui.drawOtherSettingsMenu(w, hh, s.otherSettingsSelection, mx, my, uiScale)
+      elseif s.showControllerMenu then ui.drawControllerMenu(w, hh, s.controllerSelection, mx, my, uiScale)
+      elseif s.showKeyboardMenu then ui.drawKeyboardMenu(w, hh, s.keyboardSelection, mx, my, uiScale)
+      elseif s.showSettings then ui.drawSettingsMenu(w, hh, s.settingsSelection, mx, my, uiScale)
+      elseif s.gamePaused then ui.drawPauseMenu(w, hh, s.pauseSelection, mx, my, uiScale)
+      elseif s.showMainMenu then ui.drawMainMenu(w, hh, s.menuSelection, mx, my, uiScale)
+      end
+    end
+    love.graphics.setColor(1, 1, 1, 1)
+    crt.endFrame()
+  end
+
+  function h.keypressed(key)
+    if loading_screen.getState().isLoading then return end
+    if not menu_input.keypressed(key) then
+      if input.pressedKey("placeholder_jump", key) then game.jumps = game.jumps + 1 end
+    end
+  end
+
+  function h.mousepressed(x, y, button)
+    if loading_screen.getState().isLoading then return end
+    local w, hh = love.graphics.getDimensions()
+    menu_input.mousepressed(x, y, button, w, hh, uiScale)
+  end
+
+  function h.gamepadpressed(_, button)
+    if loading_screen.getState().isLoading then return end
+    if not menu_input.gamepadpressed(button) then
+      if input.pressedButton("placeholder_jump", button) then game.jumps = game.jumps + 1 end
+    end
+  end
+
+  return h
+end
+
+-------------------------------------------------------------------------- boot / reload --
+
+-- (re)load the template from scratch, so edits made in an outside editor (or exported) show up
 local function boot()
-  ready, failure = false, nil
+  ready, failure, sandboxOn, H = false, nil, false, nil
   UI_TOOL.fullscreen = false
   if not love.filesystem.getInfo("ultimate_ui/init.lua") then
     failure = "ultimate_ui/ not found. Copy the template folder next to main.lua."
     return
   end
   paths.install()
-  -- forget the previous copy so a re-enter picks up edited files
   for name in pairs(package.loaded) do
     if name == "ultimate_ui" or name:match("^ultimate_ui%.") then package.loaded[name] = nil end
   end
@@ -49,54 +199,56 @@ local function boot()
       if love.window.getFullscreen() ~= wasFullscreen then love.window.setFullscreen(wasFullscreen, "desktop") end
       if UI.other_settings and UI.other_settings.syncFullscreen then UI.other_settings.syncFullscreen(wasFullscreen) end
     end
-    ui = UI.ui
-    ui_state = UI.state
-    menu_input = UI.menu_input
-    menu_input.configure{
-      onExit = function() shell.back() end,       -- EXIT leaves the tool, not the app
-    }
-    ui_state.exitToMainMenu()
+    ui, ui_state, menu_input, input, config = UI.ui, UI.state, UI.menu_input, UI.input, UI.config
+    textures, crt, loading_screen, sounds, other_settings = UI.textures, UI.crt, UI.loading, UI.sounds, UI.other_settings
+    H = buildHost()
+    -- the whole dev sandbox + widget editor, wrapping H only (never love.*)
+    if UI.hasSandbox() then
+      UI.sandbox.attach{
+        host = H,
+        watchRoot = "ultimate_ui",
+        -- Options > Hints: the 3-page tutorial. GOT IT lasts for the session (and survives preview restarts).
+        hintsOn = function() return glue.hintsOn() end,
+        hintState = glue.hintState("ui"),
+        onHintDismiss = function() glue.dismissHint("ui") end,
+        onRestart = function(reason)
+          if shell then shell.toast("UI preview restarted (" .. tostring(reason) .. ")", 2.5, "ok") end
+          UI_TOOL.reload()
+        end,
+      }
+      sandboxOn = true
+    end
+    H.load()
   end, debug.traceback)
   if ok then ready, UI_TOOL.fullscreen = true, true else failure = tostring(err) end
 end
 
+function UI_TOOL.reload() boot() end
+
+---------------------------------------------------------------------------------- tool contract --
+
 function UI_TOOL.load(sh) shell = sh end
 
--- F11 / Alt+Enter in the shell: keep the template's FULLSCREEN row truthful
+-- fullscreen toggled from the Monolith settings menu: keep the template's FULLSCREEN row truthful
 function UI_TOOL.fullscreenChanged(on)
-  if ready and UI.other_settings and UI.other_settings.syncFullscreen then UI.other_settings.syncFullscreen(on) end
+  if ready and other_settings and other_settings.syncFullscreen then other_settings.syncFullscreen(on) end
 end
 
 function UI_TOOL.enter()
   if not ready then boot() end
-  if ready then
-    ui_state.exitToMainMenu()
-    ui.resetPopupAnimation("mainMenu")
-  end
+  if ready then UI_TOOL.fullscreen = true end
 end
 
 function UI_TOOL.leave()
   UI_TOOL.fullscreen = false
-  if ready and menu_input then pcall(function() require("ultimate_ui.src.keybinds").cancelCapture() end) end
+  if ready then
+    pcall(function() require("ultimate_ui.src.keybinds").cancelCapture() end)
+    if H and H.quit then pcall(H.quit) end        -- the sandbox saves its session (screen, panels) here
+  end
 end
 
 function UI_TOOL.update(dt)
-  if not ready then return end
-  ui_state.update(dt)
-  if UI.crt and UI.crt.update then UI.crt.update(dt) end
-end
-
--- the screen on top, by name, with its draw function and cursor field
-local function screenTable()
-  return {
-    textureFilter = { ui.drawTextureFilterMenu, "textureFilterSelection" },
-    otherSettings = { ui.drawOtherSettingsMenu, "otherSettingsSelection" },
-    controller    = { ui.drawControllerMenu, "controllerSelection" },
-    keyboard      = { ui.drawKeyboardMenu, "keyboardSelection" },
-    settings      = { ui.drawSettingsMenu, "settingsSelection" },
-    pause         = { ui.drawPauseMenu, "pauseSelection" },
-    main          = { ui.drawMainMenu, "menuSelection" },
-  }
+  if ready then H.update(dt) end
 end
 
 function UI_TOOL.draw(x, y, w, h)
@@ -110,46 +262,37 @@ function UI_TOOL.draw(x, y, w, h)
     d.text("Fix the error, then press F5 here to retry.", x + 30, y + h - lh * 2, { 0.5, 0.54, 0.62, 1 })
     return
   end
-
-  local sw, sh = love.graphics.getDimensions()
-  local scale = uiScale(sh)
-  local mx, my = love.mouse.getPosition()
-  if UI.crt and UI.crt.beginFrame then UI.crt.beginFrame() end
-
-  love.graphics.setColor(0.04, 0.045, 0.06, 1)
-  love.graphics.rectangle("fill", 0, 0, sw, sh)
-  local name = menu_input.getCurrentScreenName()
-  local scr = name and screenTable()[name]
-  if scr then
-    scr[1](sw, sh, ui_state.getState()[scr[2]], mx, my, scale)
-  else
-    d.text("In game. Esc opens the pause menu.", 24, 24, { 0.6, 0.64, 0.72, 1 })
-  end
-  if UI.config and UI.config.showFPS and ui.drawFPS then ui.drawFPS(scale) end
+  H.draw()
   love.graphics.setColor(1, 1, 1, 1)
-  if UI.crt and UI.crt.endFrame then UI.crt.endFrame() end
-
-  d.text("UI preview  -  F5 reloads  -  Alt+1..3 switches tool", 10, sh - lh - 6, { 0.5, 0.54, 0.62, 0.8 })
 end
 
 function UI_TOOL.status()
   if not ready then return failure and "ultimate_ui failed to start" or "ultimate_ui not started" end
-  return "UI preview: " .. (menu_input.getCurrentScreenName() or "game")
+  return "UI editor: " .. (menu_input.getCurrentScreenName() or "game")
 end
 
 function UI_TOOL.keypressed(key, sc, isrepeat)
-  if key == "f5" and not isrepeat then
-    boot()
-    if ready then ui_state.exitToMainMenu(); shell.toast("ultimate_ui reloaded", 2, "ok") end
+  if not ready then
+    if key == "f5" and not isrepeat then boot() end
     return
   end
-  if ready then menu_input.keypressed(key) end
+  H.keypressed(key, sc, isrepeat)
+end
+
+function UI_TOOL.keyreleased(key, sc)
+  if ready and H.keyreleased then H.keyreleased(key, sc) end
+end
+
+function UI_TOOL.textinput(t)
+  if ready and H.textinput then H.textinput(t) end
 end
 
 function UI_TOOL.mousepressed(x, y, button)
-  if not ready then return end
-  local sw, sh = love.graphics.getDimensions()
-  menu_input.mousepressed(x, y, button, sw, sh, uiScale(sh))
+  if ready then H.mousepressed(x, y, button) end
+end
+
+function UI_TOOL.gamepadpressed(joystick, button)
+  if ready then H.gamepadpressed(joystick, button) end
 end
 
 return UI_TOOL

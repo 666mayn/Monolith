@@ -13,7 +13,7 @@ local loading_screen = {}
 local DEFAULT_LABEL = "LOADING..."
 local page = widgets.textPage{
     id = "loadingScreen", file = "ui/loading_screen.lua",
-    labels = { { id = "title", text = DEFAULT_LABEL, fontSize = 48, color = "rainbow" } },
+    labels = { { id = "title", text = DEFAULT_LABEL, fontSize = 48 } },
 }
 
 -- Draws the loading screen. timeLeft/maxTime drive the progress bar.
@@ -22,7 +22,7 @@ function loading_screen.drawLoadingScreen(screenWidth, screenHeight, uiScale, ti
     -- picture carries straight through PLAY -> loading -> game.
     helpers.drawMenuBackdrop(screenWidth, screenHeight, 1)
 
-    local r, g, b = helpers.getRainbowColor(ui_state.getState().pulseTime)
+    local r, g, b = helpers.textColor(ui_state.getState().pulseTime)
 
     -- Title Text. The page's own text wins once it has been changed (editor or
     -- ui/page_texts.lua); until then the `label` the caller passed in is shown.

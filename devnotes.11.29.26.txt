@@ -1,8 +1,5 @@
-LOVE2d-MONOLITH  -  DEV NOTES
-Last updated: 2026-11-26
-
-(Sections marked [PROPOSAL] are my suggested direction, not decisions. Edit freely.)
-
+MONOLITH  -  DEV NOTES
+Last updated: 2026-11-29
 
 1. THE GOAL
 -----------
@@ -47,6 +44,7 @@ Architecture (keep this - it is working well):
   - Tests run with no LOVE (mock love):
       luajit tests/test_code.lua && luajit tests/test_suite.lua && luajit tests/test_map2d.lua
     (texlua also works.)  Currently 173 / 72 / 116 passing.
+  UI (ultimate_ui) tests: texlua tests/test_ui_shape.lua / test_ui_editor.lua / test_ui_pages.lua (stubbed love).
 
 Honest status: everything above has only been run in LOVE by you, on Windows.
 New project code (open project, Map-in-project, File menu) was written and
@@ -56,38 +54,44 @@ checked against the mock tests / syntax only. Nothing is tested on macOS/Linux.
 3. KNOWN GAPS AND LOOSE ENDS
 ----------------------------
 Project / files
-  - Paths for Open Project must be absolute (relative paths are rejected on
-    purpose; there is no cwd lookup).
-  - Listing folders outside Monolith shells out to ls / dir (cached 3 s) because
-    love.filesystem cannot see other folders. Windows may flash a console window;
-    mkdir for new folders (os.execute) does the same.
-  - External-change detection for non-Monolith projects polls file CONTENT once a
-    second (love.filesystem cannot stat them). Fine for small projects.
-  - Save As sets the document's path even if the write then fails.
-  - No file tree / sidebar, no rename / delete / new folder, no "new project".
+
+Open Project needs absolute paths: still true, and still intentional.
+ls/dir/mkdir shell-outs: partly true. Folder creation still uses os.execute (glue.lua), and the Run launcher, kill and taskkill add more shell-outs. The Windows console-flash risk now covers Run/Stop too.
+Polling for external changes: still true. It checks once a second via ws:checkExternal.
+Save As sets the path even if the write fails: still true. Workspace:save assigns doc.path = newPath before writing. It's a small fix: assign the path only after the write succeeds.
+No file tree, rename, delete, new folder: half stale. The Explorer sidebar and File > New Project exist. Rename, delete and new folder are still missing.
 
 Code tool
-  - No Run Project (F5), no console panel.
-  - Autocomplete not wired; replace not wired (Buffer already has replaceAll).
-  - Single editor pane (no split), no multi-file search.
+
+No Run Project or console, autocomplete, replace, project search: all done. Stale, remove them.
+Single pane, no split view: still true.
+New: the README says the Windows launcher (PowerShell + .bat) has never been run, and Run output on Mac/Windows can arrive buffered.
 
 Map tool
-  - After a project switch the map reloads (undo history resets).
-  - No palette delete (would renumber blocks), no multi-select, no region
-    copy/paste.
-  - No 3D view (the 3D editor is a separate project sharing the file format).
-  - Need to fix multi-layer, makes no sense top-down
-  - idea to add tiled-like isometric option and block number for map size
+
+Map reloads on project switch, undo resets: still true.
+No palette or tile-type delete, no multi-select, no region copy/paste: still true.
+No 3D view: still true, and the README now treats it as a separate project.
+"Need to fix multi-layer, makes no sense top-down": still open. The editor is still built around z-layers.
+Isometric option and block-count for map size: not started.
 
 UI tool
-  - No gamepad forwarding; no widget editor (use the template's own
-    love . --sandbox, F11). Not project-aware: previews Monolith's own ultimate_ui.
+
+No gamepad forwarding, no widget editor: both done. Stale.
+Not project-aware: still true. It previews Monolith's own ultimate_ui, not the open project's menus. This is the biggest remaining gap for the "edit a project's UI" promise.
 
 Cross-cutting
-  - Tools do not talk to each other yet (e.g. open a map entity's script in Code).
-  - Cmd is treated as Ctrl on macOS; untested.
-  - "Loose odds and ends" you have noted - collect them in section 6 as they come
-    up so the polish pass has a list.
+
+Tools don't talk to each other: still true. There is no entity-to-script jump and no asset browser.
+Cmd treated as Ctrl on macOS, untested: still true. - Note: Not really worried about Mac in this phase. We can test overall product on Mac at a later date. Linux and Windows are completely tested and functioning well with no known crashing, caching, or ram saturation as of Nov 29th push...
+Section 6: Polish list
+Map: no tile-type delete, custom entity types have no props, no tile "surface" tag rename: all still true.
+demo.lua and test_room.lua keep the old 12-tile palettes: still true.
+Both DONE items: correct as written.
+Section 2 is stale
+The test counts (173/72/116) are old. They're now about 234 for code, 181 for map2d, and 63 for options, plus the UI tests.
+The UI tool and Code tool descriptions miss the Explorer, Run/Console, replace, search, autocomplete, themes and fonts.
+The header still says "Last updated 2026-11-26."
 
 
 4. DIRECTION TO 1.0
@@ -138,7 +142,7 @@ M6  Hardening and distribution
     [ ] A README that gets a new user from download to first run in minutes.
 
 
-5. DESIGN PRINCIPLES (so we keep making consistent choices)
+5. DESIGN PRINCIPLES
 -----------------------------------------------------------
   - Godot-INSPIRED workflow, not a Godot clone. Prefer fewer, simpler things.
   - Everything in one window; one broken tool never takes the app down.
@@ -149,9 +153,9 @@ M6  Hardening and distribution
   - Be honest in the README about what is untested.
 
 
-6. LOOSE ENDS / POLISH LIST   (add items here as you spot them)
+6. LOOSE ENDS / POLISH LIST
 ---------------------------------------------------------------
-  - DONE 11/27: window starts fullscreen (conf.lua), F11 / Alt+Enter toggle in the shell, --windowed opts out;
+  - DONE 11/27: window starts fullscreen (conf.lua), (F11 / Alt+Enter hotkeys REMOVED 11/29: they broke the UI editor's F11 edit mode + F1 help; fullscreen now lives in the MONOLITH settings dropdown, Ctrl+,) --windowed opts out;
     UI template FULLSCREEN row defaults ON and mirrors the real window.
   - DONE 11/27: Map: one grey Default tile; "+ New Tile Type" / "+ New Entity" with a name + colour dialog;
     custom entity types saved in the map file (entity_types); first-steps card on a fresh map.
@@ -173,5 +177,18 @@ M6  Hardening and distribution
 RANDOM NOTES
 
 - Multi-Panel Support?
-	- Code editor on one monitor inside Monolith, Map Editor on another monitor inside Monolith, UI Editor on the third monitor
-	- Possible to create?
+	- Imagined Goal: Code editor on one monitor inside Monolith, Map Editor on another monitor inside Monolith, UI Editor on the third monitor
+		- Possible? Need to see Love calls
+
+-- 11/29 --
+  - DONE: Added theme options for Suite and Map Editor, and a new default text color theme to Ultimate_UI (Cream)
+  - DONE: Monolith settings dropdown added for 'fullscreen' suite toggle; reasoning: for editor settings not to clash and for a more code suite focused centralized feel to Monolith
+  - DONE: UI tool attached to full sandbox command now that hotkeys are abolished, and turned into settings and options
+  - DONE: Added Coding Suite File Explorer: always views current project folder + exports/ (User UI editor exports files) for direct project access in the editing suite
+  - DONE: Fixed Menu Cursor highlights default to MnK when a controller isn't connected, when one is, the highlighting defaults to controller testing mode
+  - DONE: 3-page first-steps tutorial on top of the UI editor (ultimate_ui/sandbox/tutorial.lua): BACK / NEXT / GOT IT,
+          plays only while the defaults are unedited (editor.hasEdits(), decided at preview start). Wording is in tutorial.lua PAGES.
+          DEV-NOTE: the bug list said "Double-Tap F8 To Hot Reload" - F8 twice is RESET EVERYTHING (wipes saved settings + F11 edits), the hot
+          reload key is F5 (and auto-reload on save, F6), so page 1 says F5. Change PAGES[1] if you meant something else.
+  - DONE: Added Options > Hints (On / Off) in the Code tool, Added Hints for Map Editor and Ultimate UI Editor 
+  	- DEV-NOTE: updates will be cross-applied in some sort of way this upcoming week to my Ultimate_UI_Editor standalone repo, and the G3D-Map-Editor repo as well, and for the map editor, the applications of the updates will look a bit different, considering it is a native in-project 3D map editor as opposed to a 2D map editor in a superposition to the project, so it's the other way around compared... It will then need some care when merging the code... And as a result may take a bit longer.

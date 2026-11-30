@@ -348,6 +348,38 @@ ok("tip shows on a fresh map", ed:tipVisible())
 click(ed, 4, 4)
 eq("tip goes away after the first edit", ed:tipVisible(), false)
 ed = newEditor(); ed.tipOff = true; eq("Got it hides it", ed:tipVisible(), false)
+-- clicking the real "Got it" button (regression: the card's block hit used to swallow it)
+ed = newEditor({ palette = false }); frame(ed)
+local gotIt
+for _, h in ipairs(ed.hits) do if h.hint == "Hide this" then gotIt = h end end
+ok("Got it button exists", gotIt ~= nil)
+do local x, y = gotIt.x + 2, gotIt.y + 2
+  mouseX, mouseY = x, y
+  ed:mousemoved(x, y, 0, 0); ed:mousepressed(x, y, 1); ed:mousereleased(x, y, 1) end
+eq("clicking Got it hides the tip", ed:tipVisible(), false)
+
+-- Options > Hints: the suite hands in hintAllowed() / hintDismiss()
+do
+  local allowed, dismissed = true, 0
+  ed = newEditor({ palette = false,
+    hintAllowed = function() return allowed end,
+    hintDismiss = function() dismissed = dismissed + 1; allowed = false end })
+  frame(ed)
+  ok("hints On: the tip shows on a fresh map", ed:tipVisible())
+  allowed = false
+  eq("hints Off: the tip never shows", ed:tipVisible(), false)
+  allowed = true; frame(ed)
+  local g
+  for _, h in ipairs(ed.hits) do if h.hint == "Hide this" then g = h end end
+  ok("hints On: the Got it button is there", g ~= nil)
+  local x, y = g.x + 2, g.y + 2
+  mouseX, mouseY = x, y
+  ed:mousemoved(x, y, 0, 0); ed:mousepressed(x, y, 1); ed:mousereleased(x, y, 1)
+  eq("Got it tells the suite (session-wide)", dismissed, 1)
+  eq("... and hides the tip", ed:tipVisible(), false)
+  allowed = true                                      -- Options > Hints > On again
+  ok("Hints > On brings the tip back on an untouched map", ed:tipVisible())
+end
 
 ------------------------------------------------------------------ files --
 ed = newEditor(); click(ed, 4, 4)

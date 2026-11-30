@@ -17,6 +17,7 @@
 --         watcher.lua  auto-reload on file change
 --         editor.lua   widget editor (F11): edit text/color, export to exports/
 --         serialize.lua  table -> Lua source, used by the editor
+--         tutorial.lua 3-page first-steps pop-up (only while the defaults are unedited)
 --         session.lua  remembers screen / window across restarts
 
 local ROOT = (...):match("^(.*)%.[^.]+$")
@@ -37,9 +38,18 @@ function sandbox.requested(args)
     return false
 end
 
-function sandbox.attach()
+-- sandbox.attach()            wraps the global love.* callbacks (the standalone `love . --sandbox` way)
+-- sandbox.attach{ host = H, onRestart = fn }
+--     EMBEDDED (Monolith's UI tool): wraps the callbacks stored in the table H (H.load / H.update / H.draw /
+--     H.keypressed / H.keyreleased / H.mousepressed / H.textinput / H.gamepadpressed / H.quit) and leaves
+--     the real love.* alone. F5 / auto-reload / F8 call onRestart(reason) instead of restarting LOVE.
+--     Returns H.
+function sandbox.attach(opts)
     if attached then return end
     attached = true
+    opts = opts or {}
+    local host = opts.host or love
+    local embedded = opts.host ~= nil
 
     local ui_state = require(ROOT .. ".ui_state")
     local menu_input = require(ROOT .. ".menu_input")
@@ -57,6 +67,7 @@ function sandbox.attach()
     local session = require(ROOT .. ".sandbox.session")
     local watcher = require(ROOT .. ".sandbox.watcher")
     local editor = require(ROOT .. ".sandbox.editor")
+    local tutorial = require(ROOT .. ".sandbox.tutorial")
     local widgets = require(ROOT .. ".ui.widgets")
 
     -- ------------------------------------------------------------------
@@ -117,7 +128,13 @@ function sandbox.attach()
     -- Widget editor (F11): hand it our logger, and let it see every widget
     -- screen as it is drawn so saved edits get applied.
     editor.setLogger(log)
-    editor.setOnExported(function() if autoReload then watcher.start(config.watchIgnore) end end)
+    -- First-steps tutorial (3 pages, only while the defaults are unedited). Embedded hosts can hand in
+    --   hintsOn() -> bool (master switch), hintState = { dismissed, page } (kept across restarts), onHintDismiss().
+    tutorial.configure{
+        enabled = opts.hintsOn, state = opts.hintState, onDismiss = opts.onHintDismiss,
+        hasEdits = editor.hasEdits,
+    }
+    editor.setOnExported(function() if autoReload then watcher.start(config.watchIgnore, opts.watchRoot) end end)
     editor.setNotifier(function(text, kind) saveToast, saveToastAt = { text = text, kind = kind }, clock end)
     -- Edit mode holds the loading screen open (timer frozen) so its title can be clicked and edited.
     loading_screen.holdWhile(function() return editor.active() end)
@@ -204,6 +221,7 @@ function sandbox.attach()
             love.filesystem.write("ultimate_ui_export_log.txt", old .. os.date("%H:%M:%S ") .. "RESTART: " .. tostring(reason) .. "\n")
         end)
         saveSession()
+        if opts.onRestart then restarting = false; return opts.onRestart(reason) end
         love.event.quit("restart")
     end
 
@@ -268,7 +286,7 @@ function sandbox.attach()
         restart = function() restart("manual") end,
         reload = function()
             autoReload = not autoReload
-            if autoReload then watcher.start(config.watchIgnore) end
+            if autoReload then watcher.start(config.watchIgnore, opts.watchRoot) end
             log("auto-reload %s", autoReload and "ON" or "off")
         end,
         loading = function()
@@ -392,18 +410,19 @@ function sandbox.attach()
     -- ------------------------------------------------------------------
     -- love.* wrappers. Each runs sandbox logic, then the game's own callback.
     -- ------------------------------------------------------------------
-    orig.load = love.load
-    love.load = function(...)
+    orig.load = host.load
+    host.load = function(...)
         if orig.load then orig.load(...) end
         buildPresets()
-        love.window.setTitle(love.window.getTitle() .. "  [SANDBOX]")
+        if not embedded then love.window.setTitle(love.window.getTitle() .. "  [SANDBOX]") end
         local ok, err = pcall(restoreSession)
         if not ok then log("could not restore session: %s", tostring(err)) end
-        watcher.start(config.watchIgnore)
+        tutorial.start()
+        watcher.start(config.watchIgnore, opts.watchRoot)
     end
 
-    orig.update = love.update
-    love.update = function(dt)
+    orig.update = host.update
+    host.update = function(dt)
         clock = clock + dt
         if autoReload then
             local changed = (not editor.exporting()) and watcher.update(dt, config.watchInterval) or nil
@@ -413,8 +432,8 @@ function sandbox.attach()
         if orig.update then orig.update(dt) end
     end
 
-    orig.draw = love.draw
-    love.draw = function()
+    orig.draw = host.draw
+    host.draw = function()
         editor.seenAll()
         if orig.draw then orig.draw() end
         if pendingShot then
@@ -446,10 +465,12 @@ function sandbox.attach()
             end
         end
         pcall(editor.drawCut)
+        local okT, errT = pcall(tutorial.draw)
+        if not okT then push("[draw] tutorial: " .. tostring(errT)) print("[sandbox] tutorial failed: " .. tostring(errT)) end
     end
 
-    orig.keypressed = love.keypressed
-    love.keypressed = function(key, scancode, isrepeat)
+    orig.keypressed = host.keypressed
+    host.keypressed = function(key, scancode, isrepeat)
         -- While a keyboard rebind waits for a key, EVERY key (F-keys included)
         -- belongs to it, so the sandbox stays out of the way.
         if not keybinds.isCapturing() then
@@ -462,41 +483,42 @@ function sandbox.attach()
             local button = padMode and config.padMap[key]
             if button then
                 virtualDown[button] = true
-                if love.gamepadpressed then love.gamepadpressed(nil, button) end
+                if host.gamepadpressed then host.gamepadpressed(nil, button) end
                 return
             end
         end
         if orig.keypressed then orig.keypressed(key, scancode, isrepeat) end
     end
 
-    orig.keyreleased = love.keyreleased
-    love.keyreleased = function(key, scancode)
+    orig.keyreleased = host.keyreleased
+    host.keyreleased = function(key, scancode)
         local button = padMode and config.padMap[key]
         if button then virtualDown[button] = nil end
         if orig.keyreleased then orig.keyreleased(key, scancode) end
     end
 
-    orig.mousepressed = love.mousepressed
-    love.mousepressed = function(x, y, button, ...)
+    orig.mousepressed = host.mousepressed
+    host.mousepressed = function(x, y, button, ...)
         event("mouse %d  at %d,%d  (%s)", button, x, y, screens.currentId())
+        if tutorial.mousepressed(x, y, button) then return end   -- the tutorial card is on top of everything
         if editor.mousepressed(x, y, button) then return end   -- edit mode: clicks select widgets
         if orig.mousepressed then orig.mousepressed(x, y, button, ...) end
     end
 
-    orig.textinput = love.textinput
-    love.textinput = function(text)
+    orig.textinput = host.textinput
+    host.textinput = function(text)
         if editor.textinput(text) then return end
         if orig.textinput then orig.textinput(text) end
     end
 
-    orig.gamepadpressed = love.gamepadpressed
-    love.gamepadpressed = function(joystick, button)
+    orig.gamepadpressed = host.gamepadpressed
+    host.gamepadpressed = function(joystick, button)
         event("pad  %s%s", button, joystick and "" or "  (virtual)")
         if orig.gamepadpressed then orig.gamepadpressed(joystick, button) end
     end
 
-    orig.quit = love.quit
-    love.quit = function(...)
+    orig.quit = host.quit
+    host.quit = function(...)
         saveSession()
         if orig.quit then return orig.quit(...) end
     end

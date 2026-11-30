@@ -11,6 +11,7 @@ local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont
 local rowFont            -- per-row font override for the row being drawn (entry.font), see fonts.lua
+local rowStyle           -- per-row shape / fill / shapeAlpha for the row being drawn (the entry itself), see helpers.drawButtonBox
 local rowRadius          -- per-row corner radius for the row being drawn (entry.radius), see helpers.cornerRadius
 
 -- The page's texts as data, so the sandbox editor (F11) can edit them. Row labels are
@@ -18,8 +19,8 @@ local rowRadius          -- per-row corner radius for the row being drawn (entry
 local page = widgets.textPage{
     id = "otherSettingsMenu", file = "ui/other_settings_menu.lua",
     labels = {
-        { id = "title", text = "O T H E R  S E T T I N G S", fontSize = 52, color = "rainbow" },
-        { id = "hint",  text = "Click a setting to cycle its value -- [Esc] or [B] to go back", fontSize = 18, color = { 0.6, 0.6, 0.6 } },
+        { id = "title", text = "O T H E R  S E T T I N G S", fontSize = 52 },
+        { id = "hint",  text = "Click a setting to cycle its value -- [Esc] or [B] to go back", fontSize = 18 },
     },
 }
 local other_settings = require(ROOT .. ".other_settings")
@@ -54,15 +55,8 @@ end
 -- value, same box chrome as helpers.drawScaledButton so it matches every
 -- other menu without duplicating that code.
 local function drawRow(label, valueText, centerX, y, rowWidth, rowHeight, isSelected, isHovered, uiScale, r, g, b, alpha)
-    local highlight = isHovered or isSelected
-    if highlight then
-        love.graphics.setColor(80/255, 80/255, 80/255, alpha)
-    else
-        love.graphics.setColor(50/255, 50/255, 50/255, alpha)
-    end
-    helpers.rect("fill", centerX - rowWidth / 2, y, rowWidth, rowHeight, helpers.cornerRadius(rowRadius, uiScale, rowWidth, rowHeight))
-    love.graphics.setColor(highlight and 1 or 100/255, highlight and 1 or 100/255, highlight and 1 or 100/255, alpha)
-    helpers.rect("line", centerX - rowWidth / 2, y, rowWidth, rowHeight, helpers.cornerRadius(rowRadius, uiScale, rowWidth, rowHeight))
+    local highlight = isHovered or (isSelected and helpers.selectionVisible())
+    helpers.drawButtonBox(centerX - rowWidth / 2, y, rowWidth, rowHeight, highlight, uiScale, alpha, rowRadius, rowStyle)
 
     local pad = 24 * uiScale
     love.graphics.setColor(r/255, g/255, b/255, alpha)
@@ -77,7 +71,7 @@ function other_settings_menu.drawOtherSettingsMenu(screenWidth, screenHeight, se
     local t = helpers.getPopupTime("otherSettingsMenu")
 
     helpers.drawMenuBackdrop(screenWidth, screenHeight, 180/255)
-    local r, g, b = helpers.getRainbowColor(ui_state.getState().pulseTime)
+    local r, g, b = helpers.textColor(ui_state.getState().pulseTime)
     local centerX = math.floor(screenWidth / 2)
 
     local rows, rowHeight, rowWidth, rowSpacing, startY = layout(screenHeight, uiScale)
@@ -113,6 +107,7 @@ function other_settings_menu.drawOtherSettingsMenu(screenWidth, screenHeight, se
         local entry = page.item(row.id, row.label)
         rowFont = entry.font
         rowRadius = entry.radius
+        rowStyle = entry
         local rowText = widgets.resolveText(entry.text)
         local rr, rg, rb = page.rgb(entry, r, g, b)
         reported[#reported + 1] = { kind = "button", id = "rows", key = row.id, index = i, text = rowText,
@@ -128,7 +123,7 @@ function other_settings_menu.drawOtherSettingsMenu(screenWidth, screenHeight, se
 
             elseif row.type == "action" then
                 helpers.drawScaledButton(rowText, centerX, y, rowWidth, rowHeight,
-                    isSelected, hovered, false, uiScale, rr, rg, rb, alpha, entry.font, entry.radius)
+                    isSelected, hovered, false, uiScale, rr, rg, rb, alpha, entry.font, entry.radius, entry)
             end
         end)
     end
@@ -137,7 +132,7 @@ function other_settings_menu.drawOtherSettingsMenu(screenWidth, screenHeight, se
     local hint = page.label("hint")
     local hintY = rowY(startY, rowHeight, rowSpacing, #rows + 1) + page.dy(hint, uiScale)
     local hintText = widgets.resolveText(hint.text)
-    local hr, hg, hb = page.rgb(hint, 153, 153, 153)
+    local hr, hg, hb = page.rgb(hint, r, g, b)
     helpers.withPop(centerX, hintY, hintScale, hintAlpha, function()
         love.graphics.setColor(hr/255, hg/255, hb/255, hintAlpha)
         love.graphics.setFont(getFont(18 * uiScale, "hint", hint.font))

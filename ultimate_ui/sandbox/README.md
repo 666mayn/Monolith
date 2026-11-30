@@ -78,7 +78,10 @@ Open it with **F7** (loading preview), or Ctrl+click PLAY.
 | Change its text | Just type. Backspace deletes, Ctrl+V pastes |
 | Change its color | **Tab** to the COLOR field and type `#RRGGBB` or `rainbow`, or click a swatch |
 | Change its font | **Tab** twice to the FONT field (or click it), then click `<` / `>` or press **Left / Right**. `default` = its role / the project font |
-| Round its corners | Buttons only: **Tab** three times to the ROUND slider (or click it), then drag, click the bar, or press **Left / Right** (**Shift** = 5 at a time). **Backspace** (or clicking the number) = back to the project default |
+| Round its corners | Buttons only: **Tab** to the ROUND slider (it is the 4th field) (or click it), then drag, click the bar, or press **Left / Right** (**Shift** = 5 at a time). **Backspace** (or clicking the number) = back to the project default |
+| Change a button's shape | Buttons only: **Tab** to the SHAPE field (or click it), then **< >** / **Left / Right** step **round** (the default) / **triangle** (pointed ends) / **none** (just the text, with an underline when selected). **Backspace** = back to round. The ROUND slider still sets the corners of a round button |
+| Change a button's own color | Buttons only: type `#RRGGBB` in the **FILL** field (the chip next to it shows the color). Empty / `default` = the template grey. This is the button's box; its TEXT color is still the COLOR field |
+| See-through button | Buttons only: the **ALPHA** slider (**Left / Right**, **Shift** = 25 at a time, **Backspace** = solid). Fades the box and its outline, never the text |
 | Change EVERY font at once | With nothing selected, **Shift+F** steps the whole project through each font in `fonts/` and back to `off`; **Ctrl+Shift+F** steps backwards. It overrides per-element and role fonts without deleting them, so `off` brings them all back |
 | Reset it | **Del** |
 | Deselect | **Esc** (while something is selected) |
@@ -161,3 +164,12 @@ are needed.
   sandbox deliberately doesn't reach into them.
 - Save data and screenshots go to LÖVE's save folder for your `t.identity`
   (F9 opens it). `ultimate_ui_sandbox_session.txt` there is what remembers your screen.
+
+
+## Inside Monolith
+**First-steps tutorial (`tutorial.lua`).** A 3-page tip card (top-left, over every screen): F1 / F11 / F5, then Ctrl+E / Ctrl+Shift+E, then the support files and README.md.
+BACK / NEXT turn pages, GOT IT hides it for the session. It plays only while the defaults are unedited (decided when the preview starts: `editor.hasEdits()`), and only mouse
+clicks on the card are swallowed, so every hotkey keeps working while it is open. Standalone it is always on; embedded hosts pass
+`hintsOn = fn` (master switch), `hintState = { dismissed, page }` (kept across restarts) and `onHintDismiss = fn` to `sandbox.attach{}`. Edit the wording in `tutorial.lua` (`PAGES`).
+
+Monolith's **UI tool (Alt+3)** runs this whole sandbox embedded: `sandbox.attach{ host = ..., onRestart = ..., watchRoot = "ultimate_ui" }` wraps the UI tool's own callbacks instead of LÖVE's, so every key above (F1, F11, Ctrl+E, ...) works there. F5 / auto-reload / F8 restart the preview, not Monolith. Exports still land in `exports/` next to Monolith's `main.lua`.

@@ -12,6 +12,26 @@ local MapCore = require("map2d.map")
 
 local Map = { id = "map", title = "Map" }
 
+-- Options > Map Editor Font: while any Map function runs, text is measured / drawn with the map font slot
+-- (glue.lua); the rest of the suite keeps the Suite Font. Always switches back, even on an error.
+local function inMapFont(fn)
+  return function(...)
+    local prev = glue.useFont("map")
+    local r = table.pack(pcall(fn, ...))
+    glue.useFont(prev)
+    if not r[1] then error(r[2], 0) end
+    return table.unpack(r, 2, r.n)
+  end
+end
+
+-- Options > Map Editor Themes: recolors the panels around the map (never the map itself) by writing
+-- into Editor.theme in place. See suite/themes.lua.
+local themes = require("suite.themes")
+function Map.applyTheme(id)
+  local def = themes.byId(id).map
+  for k, c in pairs(def) do Editor.theme[k] = { c[1], c[2], c[3], c[4] or 1 } end
+end
+
 local shell, ed
 local savedRepeat
 
@@ -43,7 +63,8 @@ MapCore.io = {
   end,
 }
 
-local function create()
+local create
+create = inMapFont(function()
   local names = listMaps("maps")
   local first = names[1] and ("maps/" .. names[1] .. ".lua") or nil   -- nil: start on a blank map
   ed = Editor.new{
@@ -55,11 +76,13 @@ local function create()
     toast = function(text, secs, kind) shell.toast(text, secs, kind) end,
     listMaps = listMaps,
     mapDir = "maps", gameDir = "levels",
+    hintAllowed = function() return glue.hintAllowed("map") end,   -- Options > Hints, GOT IT = this session
+    hintDismiss = function() glue.dismissHint("map") end,
     map = first,
   }
   local x, y, w, h = shell.contentRect()
   ed:layout(x, y, w, h)
-end
+end)
 
 function Map.load(sh) shell = sh end
 
@@ -73,31 +96,36 @@ end
 
 function Map.blocksSwitch() return ed ~= nil and ed.path ~= nil and ed:isModified() end
 
-function Map.enter()
+Map.enter = inMapFont(function()
   savedRepeat = love.keyboard.hasKeyRepeat()
   love.keyboard.setKeyRepeat(true)
   if not ed then create() end
-end
+end)
 
-function Map.leave()
+Map.leave = inMapFont(function()
   love.keyboard.setKeyRepeat(savedRepeat)
   if ed then ed:endDrag(true) end   -- the map itself stays loaded: switching tools never loses work
-end
+end)
 
-function Map.layout(x, y, w, h) if ed then ed:layout(x, y, w, h) end end
-function Map.update(dt) if ed then ed:update(dt) end end
-function Map.draw(x, y, w, h) if ed then ed:draw(x, y, w, h) end end
+Map.layout = inMapFont(function(x, y, w, h) if ed then ed:layout(x, y, w, h) end end)
+Map.update = inMapFont(function(dt) if ed then ed:update(dt) end end)
+Map.draw = inMapFont(function(x, y, w, h) if ed then ed:draw(x, y, w, h) end end)
+
+-- the Map Editor Font changed: re-measure the editor's panels
+function Map.refreshFont()
+  if ed and shell then Map.layout(shell.contentRect()) end
+end
 function Map.status() return ed and ed:statusText() or "" end
 function Map.dirty() return ed ~= nil and ed:isModified() end
 
-function Map.keypressed(key, sc, isrepeat, mods) if ed then ed:keypressed(key, sc, isrepeat, mods) end end
-function Map.mousepressed(x, y, b) if ed then ed:mousepressed(x, y, b) end end
-function Map.mousereleased(x, y, b) if ed then ed:mousereleased(x, y, b) end end
-function Map.mousemoved(x, y, dx, dy) if ed then ed:mousemoved(x, y, dx, dy) end end
-function Map.wheelmoved(dx, dy) if ed then ed:wheelmoved(dx, dy) end end
+Map.keypressed = inMapFont(function(key, sc, isrepeat, mods) if ed then ed:keypressed(key, sc, isrepeat, mods) end end)
+Map.mousepressed = inMapFont(function(x, y, b) if ed then ed:mousepressed(x, y, b) end end)
+Map.mousereleased = inMapFont(function(x, y, b) if ed then ed:mousereleased(x, y, b) end end)
+Map.mousemoved = inMapFont(function(x, y, dx, dy) if ed then ed:mousemoved(x, y, dx, dy) end end)
+Map.wheelmoved = inMapFont(function(dx, dy) if ed then ed:wheelmoved(dx, dy) end end)
 
 -- dropping a map file on the window opens it (when it is a .lua inside maps/ or anywhere readable)
-function Map.filedropped(file)
+Map.filedropped = inMapFont(function(file)
   if not ed then return end
   local name = file:getFilename():gsub("\\", "/")
   if not glue.locate(name) then return shell.toast("Only maps inside your Monolith projects can be opened", 5, "error") end
@@ -112,6 +140,6 @@ function Map.filedropped(file)
     ed:setMap(m, nil)
     shell.toast("Opened " .. name .. " (Save As to keep a copy in maps/)", 4)
   end)
-end
+end)
 
 return Map

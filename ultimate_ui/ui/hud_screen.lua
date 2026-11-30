@@ -21,11 +21,10 @@ local screen = {
     widgets = {
         -- Floating game title, top-center ({config.title} follows config.lua).
         { id = "title", type = "label", text = "{config.title}",
-          fontSize = 60, color = "rainbow", offset = { 0, 50 } },
+          fontSize = 60, offset = { 0, 50 } },
 
         -- Stats side panel, top-left.
         { id = "stats", type = "stats", x = 40, y = 140, lineHeight = 40, fontSize = 30,
-          color = "rainbow",
           items = { {}, {}, {}, {}, {}, {}, {}, {} } },
     },
 }

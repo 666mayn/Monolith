@@ -16,7 +16,7 @@ local screen = {
     dim  = 180 / 255,
     widgets = {
         { id = "buttons", type = "stack", size = { 400, 60 }, spacing = 20,
-          color = "rainbow", pop = { delay = 0.18, stagger = 0.08, duration = 0.4 },
+          pop = { delay = 0.18, stagger = 0.08, duration = 0.4 },
           items = {
               { text = "RESUME",       action = "resume" },
               { text = "SETTINGS",     action = "settings" },
@@ -25,7 +25,7 @@ local screen = {
 
         -- Title sits a fixed distance above the button block and pops in first.
         { id = "title", type = "label", text = "PAUSED",
-          fontSize = 60, color = "rainbow", relativeTo = "buttons", offset = { 0, -100 },
+          fontSize = 60, relativeTo = "buttons", offset = { 0, -100 },
           pop = { delay = 0, duration = 0.5 } },
     },
 }

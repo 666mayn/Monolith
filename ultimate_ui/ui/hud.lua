@@ -35,10 +35,10 @@ function hud.drawFPS(uiScale)
 end
 
 -- 3. Side panel. `stats` is a list of { label, value } pairs, drawn top to
--- bottom at (x, y) in the rainbow pulse color. Example:
+-- bottom at (x, y) in the default text color (config.textColor). Example:
 --   hud.drawSidePanel({ {"SCORE", 120}, {"LEVEL", 3} }, 40, 120, uiScale)
 function hud.drawSidePanel(stats, x, y, uiScale)
-    local r, g, b = helpers.getRainbowColor(ui_state.getState().pulseTime)
+    local r, g, b = helpers.textColor(ui_state.getState().pulseTime)
     love.graphics.setColor(r/255, g/255, b/255)
     love.graphics.setFont(getFont(30 * uiScale, "hud"))
     for i, stat in ipairs(stats) do
@@ -58,7 +58,7 @@ end
 
 -- 4. Game title (top-center), from config.title.
 function hud.drawGameTitle(screenWidth, uiScale)
-    local r, g, b = helpers.getRainbowColor(ui_state.getState().pulseTime)
+    local r, g, b = helpers.textColor(ui_state.getState().pulseTime)
     love.graphics.setColor(r/255, g/255, b/255)
     love.graphics.setFont(getFont(60 * uiScale, "title"))
     local textWidth = love.graphics.getFont():getWidth(config.title)

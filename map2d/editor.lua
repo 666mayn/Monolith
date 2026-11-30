@@ -56,6 +56,7 @@ local MIN_ZOOM, MAX_ZOOM = 3, 96
 
 Editor.theme = {
   bg      = { 0.085, 0.09, 0.115, 1 },
+  backdrop = { 0.085, 0.09, 0.115, 1 },   -- the fill behind the panels (themable); `bg` is the map viewport itself
   panel   = { 0.115, 0.125, 0.16, 1 },
   header  = { 0.085, 0.092, 0.12, 1 },
   button  = { 0.17, 0.19, 0.245, 1 },
@@ -128,6 +129,10 @@ function Editor.new(opts)
   self.gameDir = opts.gameDir or "levels"
   self.newPalette = opts.palette
   self.onExport = opts.onExport
+  -- Hints (Options > Hints). hintAllowed() -> false while hints are Off or the card was put away this session;
+  -- hintDismiss() records GOT IT for the session. Both optional: without them the card follows self.tipOff.
+  self.hintAllowed = opts.hintAllowed
+  self.hintDismiss = opts.hintDismiss
 
   local list = {}
   for _, def in ipairs(opts.entityTypes or Entities.defaults) do
@@ -1531,7 +1536,8 @@ function Editor:drawRightPanel()
   d.unclip()
 end
 
--- First-steps card on a fresh, untouched map. Goes away on the first edit or with "Got it".
+-- First-steps card on a fresh, untouched map. Goes away on the first edit or with "Got it" (for the session),
+-- and never shows while Options > Hints is Off.
 local TIP = {
   "Start here",
   "1  Pick a tile type on the right, or make your own",
@@ -1541,7 +1547,12 @@ local TIP = {
 }
 
 function Editor:tipVisible()
-  return self.mode == "edit" and not self.tipOff and not self.path and #self.hist.undoStack == 0
+  if self.hintAllowed then
+    if not self.hintAllowed() then return false end
+  elseif self.tipOff then
+    return false
+  end
+  return self.mode == "edit" and not self.path and #self.hist.undoStack == 0
     and not self.dlg and not self.modal and not self.help
 end
 
@@ -1556,9 +1567,14 @@ function Editor:drawTip()
   d.rect(bx - 1, by - 1, bw + 2, bh + 2, T.accent)
   d.rect(bx, by, bw, bh, { T.panel[1], T.panel[2], T.panel[3], 0.96 })
   for i, l in ipairs(TIP) do d.text(l, bx + 16, by + 10 + (i - 1) * (lh + 3), i == 1 and T.accent or T.text) end
-  local gw = self.tw("Got it") + 20
-  self:button(bx + bw - gw - 10, by + bh - lh - 16, gw, lh + 8, "Got it", function() self.tipOff = true end, { hint = "Hide this" })
+  -- Register the card's blocking hit FIRST: hits are tested last-to-first, so
+  -- anything added after the button would swallow its click.
   self:addHit(bx, by, bw, bh, nil, { block = true })
+  local gw = self.tw("Got it") + 20
+  self:button(bx + bw - gw - 10, by + bh - lh - 16, gw, lh + 8, "Got it", function()
+    self.tipOff = true
+    if self.hintDismiss then self.hintDismiss() end
+  end, { hint = "Hide this" })
 end
 
 --------------------------------------------------------------- dialog ----
@@ -1738,7 +1754,7 @@ function Editor:draw(x, y, w, h)
   self.hits, self.hint = {}, nil
   self.mx, self.my = self.getMouse()
   local d = self.d
-  d.rect(self.x, self.y, self.w, self.h, T.bg)
+  d.rect(self.x, self.y, self.w, self.h, T.backdrop)
   if self.mode == "edit" then
     self:drawToolbar()
     self:drawToolColumn()

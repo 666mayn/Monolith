@@ -23,7 +23,7 @@
 --   }
 --
 -- Widget types:
---   label  { id, type="label", text=<string|function>, fontSize=72, color=<"rainbow"|{r,g,b}>,
+--   label  { id, type="label", text=<string|function>, fontSize=72, color=<"rainbow"|{r,g,b}|nil = config.textColor>,
 --            relativeTo=<widget id>, offset={dx,dy}, pop={delay,duration},
 --            showIf="config.subtitle" | visible=<function> }
 --          Centered across the full screen width. y = (top of relativeTo) + offset[2].
@@ -70,11 +70,18 @@
 -- reference pixels like every other size here (0 / nil = square). An item's radius beats its stack's,
 -- which beats config.buttonRadius. The F11 editor's ROUND slider sets it. See ui/helpers.lua.
 --
+-- SHAPE / COLOR OF A BUTTON: a stack (all its buttons) or one stack item may also carry
+--   shape = "round" | "triangle" | "none"   -- round (default, corners from `radius`), pointed ends, or just the text
+--   fill = { r, g, b }                       -- the button's own color (0..1); nil = the template grey
+--   shapeAlpha = 0.6                         -- how see-through the box is, 0..1 (text stays solid)
+-- An item's value beats its stack's. The F11 editor's SHAPE / FILL / ALPHA fields set them.
+-- (The text color of a button is its `color`, as before.) See helpers.drawButtonBox.
+--
 -- POSITION: a stack item (button) or a label (title) may carry  dy = -40  -- slides it up (-) or down (+)
 -- in 1080p reference pixels. Centered on X always. The F11 editor's MOVE slider sets it. The hand-coded
 -- pages (textPage) take the same dy per title / hint / row from ui/page_texts.lua.
 --
--- Colors are "rainbow" (the animated default) or { r, g, b } with each 0..1.
+-- Colors: none = the default text color (config.textColor), "rainbow" (animated), or { r, g, b } with each 0..1.
 
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local helpers = require(ROOT .. ".ui.helpers")
@@ -87,10 +94,11 @@ local widgets = {}
 local function floor(n) return math.floor(n) end
 
 -- Resolve a color spec to 0-255 r,g,b (the unit helpers.drawScaledButton takes).
+-- nil = the project's default text color (config.textColor); "rainbow" = the animated rainbow.
 local function resolveColor(spec)
-    if spec == "rainbow" or spec == nil then
-        return helpers.getRainbowColor(ui_state.getState().pulseTime)
-    end
+    local time = ui_state.getState().pulseTime
+    if spec == "rainbow" then return helpers.getRainbowColor(time) end
+    if type(spec) ~= "table" then return helpers.textColor(time) end
     return spec[1] * 255, spec[2] * 255, spec[3] * 255
 end
 
@@ -181,6 +189,8 @@ function widgets.layout(def, screenWidth, screenHeight, uiScale)
                         color = it.color or w.color, index = i,
                         font = it.font or w.font,
                         radius = it.radius or w.radius,
+                        shape = it.shape or w.shape, fill = it.fill or w.fill,
+                        shapeAlpha = it.shapeAlpha or w.shapeAlpha,
                         popDelay = (pop.delay or 0) + (i - 1) * (pop.stagger or 0),
                         popDuration = pop.duration or 0.4,
                     }
@@ -292,7 +302,7 @@ function widgets.draw(def, screenWidth, screenHeight, selection, mouseX, mouseY,
         else
             helpers.withPop(item.cx, item.y + item.h / 2, scale, alpha, function()
                 helpers.drawScaledButton(item.text, item.cx, item.y, item.w, item.h,
-                    selection == item.index, item.hovered, anyHovered, uiScale, r, g, b, alpha, item.font, item.radius)
+                    selection == item.index, item.hovered, anyHovered, uiScale, r, g, b, alpha, item.font, item.radius, item)
             end)
         end
     end
@@ -385,7 +395,7 @@ end
 -- Ctrl+E (or Ctrl+Shift+E) writes them ALL to exports/<lib>/ui/page_texts.lua. Drop that file
 -- over ui/page_texts.lua and every text page picks the texts up at startup, with no editor.
 
--- ui/page_texts.lua, loaded once: { [screenId] = { [key] = { text =, color =, font =, radius = } } }.
+-- ui/page_texts.lua, loaded once: { [screenId] = { [key] = { text =, color =, font =, radius =, shape =, fill =, shapeAlpha = } } }.
 -- It is optional; a missing file (or one with an error, which is printed) means "no overrides".
 local pageTexts
 local function loadPageTexts()
@@ -408,7 +418,8 @@ function widgets.pageTexts() return loadPageTexts() end
 widgets.defaults = setmetatable({}, { __mode = "k" })
 
 local function giveOverrides(def, key, target)
-    widgets.defaults[target] = { text = target.text, color = target.color, font = target.font, radius = target.radius, dy = target.dy }
+    widgets.defaults[target] = { text = target.text, color = target.color, font = target.font, radius = target.radius, dy = target.dy,
+                                 shape = target.shape, fill = target.fill, shapeAlpha = target.shapeAlpha }
     local mine = loadPageTexts()[def.id]
     local o = mine and mine[key]
     if type(o) == "table" then
@@ -417,6 +428,9 @@ local function giveOverrides(def, key, target)
         if type(o.font) == "string" then target.font = o.font end
         if type(o.radius) == "number" then target.radius = o.radius end
         if type(o.dy) == "number" then target.dy = o.dy end
+        if type(o.shape) == "string" then target.shape = o.shape end
+        if type(o.fill) == "table" then target.fill = o.fill end
+        if type(o.shapeAlpha) == "number" then target.shapeAlpha = o.shapeAlpha end
     end
 end
 
@@ -427,7 +441,7 @@ function widgets.textPage(spec)
 
     for _, l in ipairs(spec.labels or {}) do
         local w = { id = l.id, type = "label", text = l.text, fontSize = l.fontSize or 30,
-                    color = l.color or "rainbow", font = l.font, role = l.role }
+                    color = l.color, font = l.font, role = l.role }
         giveOverrides(def, w.id, w)
         def.widgets[#def.widgets + 1] = w
         byId[w.id] = w
@@ -469,10 +483,12 @@ function widgets.textPage(spec)
         return it
     end
 
-    -- Color of an item / label in 0-255. "rainbow" (or no color) gives the caller's r, g, b.
+    -- Color of an item / label in 0-255. A { r, g, b } is used as is, "rainbow" is the animated
+    -- rainbow, and no color gives the caller's r, g, b (the pages pass helpers.textColor()).
     function page.rgb(entry, r, g, b)
         local c = entry and entry.color
         if type(c) == "table" then return c[1] * 255, c[2] * 255, c[3] * 255 end
+        if c == "rainbow" then return helpers.getRainbowColor(ui_state.getState().pulseTime) end
         return r, g, b
     end
 

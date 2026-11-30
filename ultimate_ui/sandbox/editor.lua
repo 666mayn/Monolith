@@ -11,6 +11,9 @@
 --   FONT field     < > (click, or Left/Right when FONT is focused) steps through every font in
 --                  fonts/; "default" = the element's role font / the project font
 --   MOVE field     (every button, row, title and hint) a slider that slides it up / down along its center axis (its text moves with it)
+--   SHAPE field    (buttons only) < > = round / triangle / none (default round); Backspace = default
+--   FILL field     (buttons only) #RRGGBB = the button's own color, empty / "default" = the template grey
+--   ALPHA field    (buttons only) slider: how see-through the button shape is (text stays solid)
 --   ROUND field    (buttons only) a slider for the corner radius, under FONT. Drag it, click the bar, or press
 --                  Left/Right (Shift = 5 at a time) while ROUND is focused; Backspace = back to the project default
 --   Ctrl+V         paste (text field)
@@ -49,6 +52,7 @@ local fonts = require(ROOT .. ".fonts")
 local helpers = require(ROOT .. ".ui.helpers")
 local bgui = require(ROOT .. ".ui.background")
 local config = require(ROOT .. ".sandbox.config")
+local uiConfig = require(ROOT .. ".config")        -- the project's config.lua (textColor = the default text color)
 local theme = require(ROOT .. ".sandbox.theme")
 
 local editor = {}
@@ -63,18 +67,19 @@ local LIB_DIR = (ROOT:gsub("%.", "/"))
 local STALE_AFTER = 0.3          -- seconds without a widgets.draw => screen isn't data-driven
 
 local SWATCHES = {
-    "rainbow", "#FFFFFF", "#B0B0B0", "#FF4D4D", "#FF9F1C", "#FFC21F",
+    "rainbow", "#F5EDD1", "#FFFFFF", "#B0B0B0", "#FF4D4D", "#FF9F1C", "#FFC21F",
     "#6BFF7B", "#2EC4FF", "#4D6BFF", "#B04DFF", "#FF5FB4",
 }
 
 local active = false
 local logger = function() end
 local sel = nil                  -- { def, key, target, label, item }
-local field = "text"             -- "text" | "color" | "font" | "radius" | "move"
+local field = "text"             -- "text" | "color" | "font" | "radius" | "shape" | "fill" | "alpha" | "move"
 local dragRadius = false         -- the ROUND slider is being dragged with the mouse
 local dragMove = false           -- the MOVE slider is being dragged with the mouse
-local radiusFromMouse, moveFromMouse   -- set below (need the panel geometry)
-local buf = { text = "", color = "" }   -- (the FONT and ROUND fields have no buffer: they are picked, not typed)
+local dragAlpha = false          -- the ALPHA slider is being dragged with the mouse
+local radiusFromMouse, moveFromMouse, alphaFromMouse   -- set below (need the panel geometry)
+local buf = { text = "", color = "", fill = "" }   -- (the FONT and ROUND fields have no buffer: they are picked, not typed)
 local edits = nil                -- edits[screenId][key] = { text =, color =, from = {...} }
 local originals = setmetatable({}, { __mode = "k" })   -- target -> { text =, color =, font =, radius = } as the FILE has them
 local pristine = setmetatable({}, { __mode = "k" })    -- def -> { dim =, bg =, bgSpec = } as the FILE has them
@@ -91,6 +96,7 @@ function editor.active() return active end
 -- Colors
 -- ---------------------------------------------------------------------------
 local function toHex(c)
+    if c == nil then c = uiConfig.textColor end      -- no color of its own = the project's default text color
     if type(c) ~= "table" then return "rainbow" end
     local function b(v) return math.max(0, math.min(255, math.floor(v * 255 + 0.5))) end
     return string.format("#%02X%02X%02X", b(c[1]), b(c[2]), b(c[3]))
@@ -126,11 +132,14 @@ end
 -- Remember what the FILE says for a target, before any edit touches it.
 local function remember(target)
     if not originals[target] then
-        originals[target] = { text = target.text, color = target.color, font = target.font, radius = target.radius, dy = target.dy }
+        originals[target] = { text = target.text, color = target.color, font = target.font, radius = target.radius, dy = target.dy,
+                              shape = target.shape, fill = target.fill, shapeAlpha = target.shapeAlpha }
     end
 end
 
 local function colorKey(c) return c ~= nil and toHex(c) or "none" end
+-- A button's FILL is always a { r, g, b } or nothing (no "rainbow", no default-text-color fallback).
+local function fillKey(c) return type(c) == "table" and toHex(c) or "none" end
 
 -- ---------------------------------------------------------------------------
 -- Persistence of edits (save folder)
@@ -158,6 +167,24 @@ local function saveEdits()
         love.filesystem.write(EDITS_FILE, "return " .. serialize.serialize(edits) .. "\n")
     end)
     if not ok then logger("could not save edits: %s", tostring(err)) end
+end
+
+-- Has the user changed anything with the editor? (a saved edit exists). Empty records left behind by merely
+-- selecting a widget do not count, and neither does the sandbox's own default test background.
+local function anyLeaf(t, depth)
+    for _, v in pairs(t) do
+        if type(v) == "table" then
+            if depth < 6 and anyLeaf(v, depth + 1) then return true end
+        elseif v ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+function editor.hasEdits()
+    loadEdits()
+    return anyLeaf(edits, 0)
 end
 
 local function bgSig(bg)
@@ -284,6 +311,9 @@ function editor.seen(def)
                 if e.radius == false then t.radius = nil                  -- explicitly "default"
                 elseif type(e.radius) == "number" then t.radius = e.radius end
                 if type(e.dy) == "number" then t.dy = e.dy elseif e.dy == false then t.dy = nil end
+                if e.shape == false then t.shape = nil elseif type(e.shape) == "string" then t.shape = e.shape end
+                if e.fill == false then t.fill = nil elseif type(e.fill) == "table" then t.fill = e.fill end
+                if e.shapeAlpha == false then t.shapeAlpha = nil elseif type(e.shapeAlpha) == "number" then t.shapeAlpha = e.shapeAlpha end
             end
         end
     end
@@ -305,9 +335,13 @@ local function record(s)
     if s.target.font ~= o.font then e.font = s.target.font or false end   -- false = back to "default"
     if s.target.radius ~= o.radius then e.radius = s.target.radius or false end
     if s.target.dy ~= o.dy then e.dy = s.target.dy or false end
+    if s.target.shape ~= o.shape then e.shape = s.target.shape or false end
+    if fillKey(s.target.fill) ~= fillKey(o.fill) then e.fill = s.target.fill or false end
+    if not sameNum(s.target.shapeAlpha, o.shapeAlpha) then e.shapeAlpha = s.target.shapeAlpha or false end
 
     local unchanged = (e.text == nil or e.text == o.text) and colorKey(e.color) == colorKey(o.color)
         and s.target.font == o.font and s.target.radius == o.radius and s.target.dy == o.dy
+        and s.target.shape == o.shape and fillKey(s.target.fill) == fillKey(o.fill) and sameNum(s.target.shapeAlpha, o.shapeAlpha)
     if unchanged then
         edits[s.def.id][s.key] = nil
     else
@@ -361,6 +395,7 @@ local function selectItem(item, last)
     -- so a binding survives until you deliberately type over it.
     buf.text = type(target.text) == "string" and target.text or (item.text or "")
     buf.color = toHex(item.color)
+    buf.fill = type(target.fill) == "table" and toHex(target.fill) or "default"
     field = "text"
 end
 
@@ -369,6 +404,19 @@ local function applyBuffer(which)
     if not sel then return end
     if which == "text" then
         sel.target.text = buf.text
+    elseif which == "fill" then
+        local str = (buf.fill or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if str == "" or str:lower() == "default" then
+            sel.target.fill = nil
+        else
+            local hex = str:match("^#?(%x%x%x%x%x%x)$")
+            if hex then
+                sel.target.fill = { tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255,
+                                    tonumber(hex:sub(5, 6), 16) / 255 }
+            else
+                return                                           -- half-typed: keep what it was until it is valid
+            end
+        end
     else
         local c = parseColor(buf.color)
         if c then sel.target.color = c end
@@ -426,6 +474,41 @@ local function stepRadius(delta)
     setRadius((sel.target.radius or defaultRadius()) + delta)
 end
 
+-- SHAPE field: round (the default, nil) | triangle | none. < > steps through them, wrapping.
+local function shapeIndex(v)
+    for i, name in ipairs(helpers.SHAPES) do if name == (v or "round") then return i end end
+    return 1
+end
+
+local function setShape(v)
+    if not hasRadius() then return end
+    if v == "round" then v = nil end                             -- round IS the default
+    if sel.target.shape == v then return end
+    sel.target.shape = v
+    record(sel)
+end
+
+local function stepShape(dir)
+    if not hasRadius() then return end
+    local i = shapeIndex(sel.target.shape) + dir
+    if i < 1 then i = #helpers.SHAPES elseif i > #helpers.SHAPES then i = 1 end
+    setShape(helpers.SHAPES[i])
+end
+
+-- ALPHA field: how see-through the button's shape is, whole percent 0..100 (nil = 100, solid). The text stays solid.
+local function setAlpha(v)
+    if not hasRadius() then return end
+    if v ~= nil then
+        v = math.max(0, math.min(1, math.floor(v * 100 + 0.5) / 100))
+        if v >= 1 then v = nil end
+    end
+    if sameNum(sel.target.shapeAlpha, v) then return end
+    sel.target.shapeAlpha = v
+    record(sel)
+end
+
+local function stepAlpha(delta) if hasRadius() then setAlpha((sel.target.shapeAlpha or 1) + delta / 100) end end
+
 -- MOVE field: slides the selected button / row / title / hint along its vertical axis (X stays centered),
 -- in 1080p reference pixels, -MOVE_MAX..MOVE_MAX, 0 = where the layout puts it (stored as nil). Works on
 -- every page: the menu pages (data) and the hand-coded ones (their pages add the dy themselves).
@@ -480,6 +563,7 @@ local function resetSelected()
         sel.target.text, sel.target.color, sel.target.font = o.text, o.color, o.font
         sel.target.radius = o.radius
         sel.target.dy = o.dy
+        sel.target.shape, sel.target.fill, sel.target.shapeAlpha = o.shape, o.fill, o.shapeAlpha
     end
     loadEdits()
     if edits[sel.def.id] then edits[sel.def.id][sel.key] = nil end
@@ -488,6 +572,7 @@ local function resetSelected()
     local t = sel.target
     buf.text = type(t.text) == "function" and t.text() or (t.text or "")
     buf.color = toHex(t.color)
+    buf.fill = type(t.fill) == "table" and toHex(t.fill) or "default"
     logger("reset %s", sel.label)
 end
 
@@ -766,6 +851,9 @@ local function pageTextsSource()
                     if t.font ~= d.font then e.font = t.font end
                     if t.radius ~= d.radius then e.radius = t.radius end
                     if t.dy ~= d.dy then e.dy = t.dy end
+                    if t.shape ~= d.shape then e.shape = t.shape end
+                    if fillKey(t.fill) ~= fillKey(d.fill) then e.fill = t.fill end
+                    if not sameNum(t.shapeAlpha, d.shapeAlpha) then e.shapeAlpha = t.shapeAlpha end
                     if next(e) then
                         data[def.id] = data[def.id] or {}
                         data[def.id][key] = e
@@ -792,6 +880,9 @@ local function pageTextsSource()
                     if type(e.font) == "string" then o.font = e.font end
                     if type(e.radius) == "number" then o.radius = e.radius end
                     if type(e.dy) == "number" then o.dy = e.dy end
+                    if type(e.shape) == "string" then o.shape = e.shape end
+                    if type(e.fill) == "table" then o.fill = e.fill end
+                    if type(e.shapeAlpha) == "number" then o.shapeAlpha = e.shapeAlpha end
                     if next(o) then
                         data[def.id] = data[def.id] or {}
                         data[def.id][key] = o
@@ -812,7 +903,7 @@ local function pageTextsSource()
         "-- Keyboard, Controller, Other, Textures and Loading pages read it at startup and show these",
         "-- texts / colors instead of the ones in their code. Only what you changed is listed.",
         "--",
-        "-- Layout: [page id][\"title\" | \"hint\" | \"rows#<row key>\"] = { text = \"...\", color = ..., font = \"...\", radius = 12, dy = -20 }",
+        "-- Layout: [page id][\"title\" | \"hint\" | \"rows#<row key>\"] = { text = \"...\", color = ..., font = \"...\", radius = 12, shape = \"triangle\", fill = { 0.2, 0.3, 0.8 }, shapeAlpha = 0.6, dy = -20 }",
         "-- Edit it by hand, or tweak it again in the editor (love . --sandbox, F11, Ctrl+E).",
         "",
         "return " .. serialize.serialize(data),
@@ -1002,6 +1093,10 @@ function editor.update()
         if sel and hasMove() and love.mouse.isDown(1) then moveFromMouse((love.mouse.getPosition()))
         else dragMove = false end
     end
+    if dragAlpha then
+        if sel and hasRadius() and love.mouse.isDown(1) then alphaFromMouse((love.mouse.getPosition()))
+        else dragAlpha = false end
+    end
     if not job then return end
     if not job.ran and job.frames >= 2 then          -- the black frame has been presented
         job.ran = true
@@ -1080,9 +1175,15 @@ function editor.keypressed(key)
     end
 
     if key == "tab" then
-        local nextField = { text = "color", color = "font", font = hasRadius() and "radius" or "text",
-                            radius = hasMove() and "move" or "text", move = "text" }
-        field = nextField[field] or "text"
+        -- text -> color -> font -> (buttons: radius -> shape -> fill -> alpha -> move) -> text
+        local order = { "text", "color", "font" }
+        if hasRadius() then
+            for _, f in ipairs({ "radius", "shape", "fill", "alpha" }) do order[#order + 1] = f end
+            if hasMove() then order[#order + 1] = "move" end
+        end
+        local idx = 0
+        for i, f in ipairs(order) do if f == field then idx = i end end
+        field = order[(idx % #order) + 1]
     elseif field == "move" and (key == "left" or key == "right" or key == "up" or key == "down") then
         -- Up / Down move the button the way they look on screen; Shift = 10 at a time
         local dir = (key == "left" or key == "up") and -1 or 1
@@ -1094,11 +1195,21 @@ function editor.keypressed(key)
         stepRadius(dir * (shift() and 5 or 1))
     elseif field == "radius" and (key == "backspace" or key == "v") then
         if key == "backspace" then setRadius(nil) end            -- back to the project default
+    elseif field == "shape" and (key == "left" or key == "right" or key == "up" or key == "down") then
+        stepShape((key == "left" or key == "up") and -1 or 1)
+    elseif field == "shape" and key == "backspace" then
+        setShape(nil)                                            -- back to round
+    elseif field == "alpha" and (key == "left" or key == "right" or key == "up" or key == "down") then
+        local dir = (key == "left" or key == "down") and -1 or 1
+        stepAlpha(dir * (shift() and 25 or 5))
+    elseif field == "alpha" and key == "backspace" then
+        setAlpha(nil)                                            -- back to solid
     elseif field == "font" and (key == "left" or key == "right" or key == "up" or key == "down") then
         stepFont((key == "left" or key == "up") and -1 or 1)
     elseif field == "font" and (key == "backspace" or key == "v") then
         -- nothing to type into the FONT field
     elseif key == "backspace" then
+        if field == "fill" and buf.fill == "default" then buf.fill = "" applyBuffer("fill") return true end
         local s = buf[field]
         local off = require("utf8").offset(s, -1)
         if off then buf[field] = s:sub(1, off - 1) end
@@ -1106,6 +1217,7 @@ function editor.keypressed(key)
     elseif key == "delete" then resetSelected()
     elseif key == "v" and ctrl() and love.system and love.system.getClipboardText then
         local clip = (love.system.getClipboardText() or ""):gsub("[\r\n]+", " ")
+        if field == "fill" and buf.fill == "default" then buf.fill = "" end
         buf[field] = buf[field] .. clip
         applyBuffer(field)
     end
@@ -1120,8 +1232,9 @@ function editor.passesKey(key) return active and sel == nil and PASS[key] == tru
 
 function editor.textinput(text)
     if not (active and sel) then return false end
-    if field == "font" or field == "radius" or field == "move" then return true end   -- picked, not typed
-    if field == "color" and #buf.color >= 9 then return true end
+    if field == "font" or field == "radius" or field == "move" or field == "shape" or field == "alpha" then return true end   -- picked, not typed
+    if (field == "color" and #buf.color >= 9) or (field == "fill" and #buf.fill >= 9) then return true end
+    if field == "fill" and buf.fill == "default" then buf.fill = "" end                     -- typing replaces "default"
     buf[field] = buf[field] .. text
     applyBuffer(field)
     return true
@@ -1132,7 +1245,7 @@ local function panel()
     local font = theme.font()
     local lh, pad = font:getHeight(), theme.PAD
     local fh = lh + 10                                   -- field height
-    local labelW = font:getWidth("COLOR") + 12
+    local labelW = math.max(font:getWidth("COLOR"), font:getWidth("ALPHA"), font:getWidth("SHAPE")) + 12
     local x, y, w = 8, 8, 600          -- wide enough for the longest font name next to its counter
     local p = { x = x, y = y, w = w }
     local top = y + pad + lh + 10                        -- below the title row
@@ -1158,6 +1271,23 @@ local function panel()
         p.radiusTrack = { x = p.radius.x, y = ry, w = p.radius.w - vw - 6, h = fh }
         p.radiusValue = { x = p.radiusTrack.x + p.radiusTrack.w + 6, y = ry, w = vw, h = fh }
         bottom = ry
+        -- SHAPE row: [<] [ round / triangle / none ] [>]
+        local sy = bottom + fh + 8
+        p.shapePrev = { x = x + pad + labelW, y = sy, w = fh, h = fh }
+        p.shape     = { x = p.shapePrev.x + fh + 4, y = sy, w = p.text.w - (fh + 4) * 2, h = fh }
+        p.shapeNext = { x = p.shape.x + p.shape.w + 4, y = sy, w = fh, h = fh }
+        bottom = sy
+        -- FILL row: a hex box (#RRGGBB / default) with a live preview chip
+        local fy2 = bottom + fh + 8
+        p.fill = { x = x + pad + labelW, y = fy2, w = 112, h = fh }
+        p.fillChip = { x = p.fill.x + p.fill.w + 12, y = fy2, w = fh * 2, h = fh }
+        bottom = fy2
+        -- ALPHA row: [ slider ] [ value ]
+        local ay = bottom + fh + 8
+        p.alpha = { x = x + pad + labelW, y = ay, w = p.text.w, h = fh }
+        p.alphaTrack = { x = p.alpha.x, y = ay, w = p.alpha.w - vw - 6, h = fh }
+        p.alphaValue = { x = p.alphaTrack.x + p.alphaTrack.w + 6, y = ay, w = vw, h = fh }
+        bottom = ay
     end
     -- MOVE row (menu-page buttons): [ slider ] [ value ]
     if hasMove() then
@@ -1185,6 +1315,14 @@ moveFromMouse = function(x)
     setMove(v)
 end
 
+-- Mouse x -> alpha, along the slider track (left = clear, right = solid).
+alphaFromMouse = function(x)
+    local t = panel().alphaTrack
+    if not t then return end
+    local frac = (x - (t.x + 8)) / math.max(1, t.w - 16)
+    setAlpha(math.max(0, math.min(1, frac)))
+end
+
 -- Mouse x -> radius, along the slider track (8px of margin at each end for the knob).
 radiusFromMouse = function(x)
     local t = panel().radiusTrack
@@ -1207,6 +1345,12 @@ function editor.mousepressed(x, y, button)
         elseif p.radiusTrack and inside(p.radiusTrack, x, y) then
             field = "radius" dragRadius = true radiusFromMouse(x)
         elseif p.radiusValue and inside(p.radiusValue, x, y) then field = "radius" setRadius(nil)   -- click the number: default
+        elseif p.shapePrev and inside(p.shapePrev, x, y) then field = "shape" stepShape(-1)
+        elseif p.shapeNext and (inside(p.shapeNext, x, y) or inside(p.shape, x, y)) then field = "shape" stepShape(1)
+        elseif p.fill and inside(p.fill, x, y) then field = "fill"
+        elseif p.alphaTrack and inside(p.alphaTrack, x, y) then
+            field = "alpha" dragAlpha = true alphaFromMouse(x)
+        elseif p.alphaValue and inside(p.alphaValue, x, y) then field = "alpha" setAlpha(nil)      -- click the number: solid
         elseif p.moveTrack and inside(p.moveTrack, x, y) then
             field = "move" dragMove = true moveFromMouse(x)
         elseif p.moveValue and inside(p.moveValue, x, y) then field = "move" setMove(nil)          -- click the number: back to 0
@@ -1397,6 +1541,67 @@ function editor.draw()
             theme.print(label, v.x + (v.w - font:getWidth(label)) / 2, v.y + (v.h - lh) / 2, r and C.value or C.muted)
         end
 
+        -- SHAPE / FILL / ALPHA (buttons only). The button itself changes live as you edit.
+        if p.shape then
+            love.graphics.setLineWidth(1)
+            love.graphics.setLineStyle("rough")
+            local function box(r, focused)
+                love.graphics.setColor(focused and 0.16 or 0.09, focused and 0.16 or 0.09, focused and 0.24 or 0.11, 1)
+                love.graphics.rectangle("fill", r.x, r.y, r.w, r.h)
+                local ec = focused and C.select or { 0.4, 0.4, 0.45, 1 }
+                love.graphics.setColor(ec[1], ec[2], ec[3], 1)
+                love.graphics.rectangle("line", r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1)
+            end
+
+            -- SHAPE: [<] name [>]
+            local focused = field == "shape"
+            theme.print("SHAPE", p.x + theme.PAD, p.shape.y + (p.shape.h - lh) / 2, C.muted)
+            box(p.shapePrev, focused) box(p.shape, focused) box(p.shapeNext, focused)
+            theme.print("<", p.shapePrev.x + (p.shapePrev.w - font:getWidth("<")) / 2, p.shapePrev.y + (p.shapePrev.h - lh) / 2, C.value)
+            theme.print(">", p.shapeNext.x + (p.shapeNext.w - font:getWidth(">")) / 2, p.shapeNext.y + (p.shapeNext.h - lh) / 2, C.value)
+            local sname = helpers.SHAPES[shapeIndex(sel.target.shape)]
+            local slabel = sname .. (sel.target.shape and "" or "  (default)")
+            theme.print(slabel, p.shape.x + 6, p.shape.y + (p.shape.h - lh) / 2, sel.target.shape and C.value or C.muted)
+
+            -- FILL: hex box + chip showing the color (the template grey when it is "default")
+            theme.print("FILL", p.x + theme.PAD, p.fill.y + (p.fill.h - lh) / 2, C.muted)
+            do
+                local ffocused = field == "fill"
+                box(p.fill, ffocused)
+                local shown = buf.fill .. (ffocused and (math.floor(love.timer.getTime() * 2) % 2 == 0 and "_" or "") or "")
+                love.graphics.setScissor(p.fill.x + 1, p.fill.y + 1, p.fill.w - 2, p.fill.h - 2)
+                theme.print(shown, p.fill.x + 6, p.fill.y + (p.fill.h - lh) / 2, buf.fill == "default" and C.muted or C.value)
+                love.graphics.setScissor()
+                local fc = sel.target.fill
+                if type(fc) == "table" then love.graphics.setColor(fc[1], fc[2], fc[3], 1)
+                else love.graphics.setColor(50 / 255, 50 / 255, 50 / 255, 1) end
+                love.graphics.rectangle("fill", p.fillChip.x, p.fillChip.y, p.fillChip.w, p.fillChip.h)
+                love.graphics.setColor(1, 1, 1, 0.5)
+                love.graphics.rectangle("line", p.fillChip.x + 0.5, p.fillChip.y + 0.5, p.fillChip.w - 1, p.fillChip.h - 1)
+            end
+
+            -- ALPHA: [ slider ] [ value ]
+            do
+                local afocused = field == "alpha"
+                local a = sel.target.shapeAlpha
+                local eff = a or 1
+                local t, v = p.alphaTrack, p.alphaValue
+                theme.print("ALPHA", p.x + theme.PAD, t.y + (t.h - lh) / 2, C.muted)
+                box(t, afocused) box(v, afocused)
+                local gx0, gx1 = t.x + 8, t.x + t.w - 8
+                local gy = math.floor(t.y + t.h / 2) - 1
+                local kx = math.floor(gx0 + eff * (gx1 - gx0) + 0.5)
+                local accent = a and C.select or C.muted
+                love.graphics.setColor(0.28, 0.28, 0.34, 1)
+                love.graphics.rectangle("fill", gx0, gy, gx1 - gx0, 3)
+                love.graphics.setColor(accent[1], accent[2], accent[3], 1)
+                love.graphics.rectangle("fill", gx0, gy, kx - gx0, 3)
+                love.graphics.rectangle("fill", kx - 4, t.y + 4, 8, t.h - 8)
+                local label = a and (math.floor(a * 100 + 0.5) .. "%") or "default"
+                theme.print(label, v.x + (v.w - font:getWidth(label)) / 2, v.y + (v.h - lh) / 2, a and C.value or C.muted)
+            end
+        end
+
         -- MOVE: [ slider, 0 in the middle ] [ value ]   (menu-page buttons). The button + its text slide live.
         if p.moveTrack then
             local focused = field == "move"
@@ -1447,6 +1652,9 @@ function editor.draw()
         end
         if not parseColor(buf.color) then
             theme.print("use #RRGGBB or rainbow", p.x + theme.PAD, p.errorY, C.error)
+        elseif p.fill and field == "fill" and buf.fill ~= "" and buf.fill:lower() ~= "default"
+            and not buf.fill:match("^#?%x%x%x%x%x%x$") then
+            theme.print("FILL: use #RRGGBB or default", p.x + theme.PAD, p.errorY, C.error)
         elseif buf.text:find("{", 1, true) and buf.text:find("}", 1, true) then
             theme.print("{module.field} stays live in the game", p.x + theme.PAD, p.errorY, C.muted)
         elseif fonts.uniform() then
