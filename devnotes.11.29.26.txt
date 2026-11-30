@@ -192,3 +192,12 @@ RANDOM NOTES
           reload key is F5 (and auto-reload on save, F6), so page 1 says F5. Change PAGES[1] if you meant something else.
   - DONE: Added Options > Hints (On / Off) in the Code tool, Added Hints for Map Editor and Ultimate UI Editor 
   	- DEV-NOTE: updates will be cross-applied in some sort of way this upcoming week to my Ultimate_UI_Editor standalone repo, and the G3D-Map-Editor repo as well, and for the map editor, the applications of the updates will look a bit different, considering it is a native in-project 3D map editor as opposed to a 2D map editor in a superposition to the project, so it's the other way around compared... It will then need some care when merging the code... And as a result may take a bit longer.
+  	
+  	
+  	
+  	
+Focus for Nov 30 2026...Shared project & asset state: Having the coding hub, map editor, and UI editor all read/write against the exact same active project folder, palette, and font registry so changes in one tab reflect immediately when you switch views or hit play.
+
+Unified input & focus routing: Making sure global shortcuts, scroll wheels, and text-input focus in the coding suite don't collide with canvas panning/zooming in map2d or live widget dragging in ultimate_ui.
+
+Clean export / runtime separation: Ensuring a game built inside Monolith only packages the lightweight runtime loaders it actually needs—without dragging the editor UI, themes, or coding suite into final builds.
