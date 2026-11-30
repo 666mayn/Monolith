@@ -18,6 +18,10 @@
 --   glue.fileName(text) tidy a typed file name for saving, or nil + reason
 --   glue.exists(rel, project) / glue.writeFile(project, rel, text)
 --   glue.listFiles(project)    glue.listFolder(rel)
+--   glue.editorRoot()   real path of Monolith's own folder (the no-project fallback, see suite/project.lua)
+--   glue.sandboxRead/sandboxWrite/sandboxMtime/sandboxList   maps/ + levels/ of Monolith's own folder (no project open)
+--   glue.readProjectBytes(rel) / glue.projectFileSize(rel)  binary-safe read / size of a file of the open project (the .love packer)
+--   glue.writeReal(path, bytes) write ANYWHERE (build output), creating folders; glue.buildDir(name) default output folder
 --   glue.startGame(root) -> job | nil, err   run `love <root>` detached, output to a log in the save folder
 --   glue.stopGame(job)   glue.readLog(job) -> new text since the last call   (job = { log, pid, offset })
 
@@ -508,16 +512,116 @@ function glue.writeFile(project, rel, text)
   return writeAt(name, clean, text)
 end
 
+-- Monolith's own folder (where main.lua lives). The "no project" fallback of suite/project.lua.
+function glue.editorRoot()
+  local src = love.filesystem.getSource()
+  return src and (slashes(src):gsub("/+$", "")) or nil
+end
+
+-- Real-path helpers for the build tool: the output folder can be anywhere the user names.
+glue.mkdirs = mkdirs
+
+function glue.writeReal(path, bytes)
+  path = slashes(path)
+  if not isAbsolute(path) then return nil, "Output path must be absolute" end
+  local dir = path:match("^(.*)/[^/]*$")
+  if dir and dir ~= "" and not mkdirs(dir) then return nil, "cannot create folder " .. dir end
+  local f, err = io.open(path, "wb")
+  if not f then return nil, tostring(err or "cannot open " .. path) end
+  local ok, werr = f:write(bytes)
+  local closed, cerr = f:close()
+  if not ok or not closed then return nil, tostring(werr or cerr or "write failed") end
+  return true
+end
+
+-- default folder for a project's build output: <Monolith folder>/build/<project>/ (already in .gitignore)
+function glue.buildDir(name)
+  local root = glue.editorRoot()
+  if not root then return nil end
+  return root .. "/build/" .. tostring(name or "game"):gsub("[^%w_%-]+", "_")
+end
+
+-- binary-safe read of one file of the open project (project-relative), nil + reason when it is not there
+function glue.readProjectBytes(rel)
+  if not projectName_ then return nil, "No project open" end
+  rel = safeRel(rel or "")
+  if not rel then return nil, "bad path" end
+  local p = vpath(projectName_, rel)
+  local i = info(p)
+  if not i or i.type ~= "file" then return nil, "cannot read " .. rel end
+  local data, err = love.filesystem.read(p)
+  if type(data) ~= "string" then return nil, tostring(err or ("cannot read " .. rel)) end
+  return data, i.size
+end
+
+-- size in bytes of one file of the open project, nil when it is not there
+function glue.projectFileSize(rel)
+  if not projectName_ then return nil end
+  rel = safeRel(rel or "")
+  local i = rel and info(vpath(projectName_, rel))
+  return i and i.type == "file" and (i.size or 0) or nil
+end
+
+-- NO PROJECT OPEN: Monolith's own maps/ and levels/ stay usable so the Map tool can be tried standalone. This is
+-- deliberately limited to those two data folders (Monolith's source is never editable from inside Monolith).
+local SANDBOX_AREAS = { maps = true, levels = true }
+
+local function sandboxRel(path)
+  local rel = type(path) == "string" and not isAbsolute(path) and safeRel(path)
+  if not rel then return nil end
+  local top = rel:match("^([^/]+)")
+  if not SANDBOX_AREAS[top] or rel == top then return nil end
+  return rel
+end
+
+function glue.sandboxRead(path)
+  local rel = sandboxRel(path)
+  if not rel then return nil, "Open a project first (File > New Project)" end
+  local i = info(rel)
+  if not i or i.type ~= "file" then return nil, "cannot read " .. path end
+  local text, err = love.filesystem.read(rel)
+  if type(text) ~= "string" then return nil, tostring(err or ("cannot read " .. path)) end
+  return text
+end
+
+function glue.sandboxWrite(path, text)
+  local rel = sandboxRel(path)
+  local root = glue.editorRoot()
+  if not rel or not root then return nil, "Open a project first (File > New Project)" end
+  return writeUnder(root, rel, text)
+end
+
+function glue.sandboxMtime(path)
+  local rel = sandboxRel(path)
+  local i = rel and info(rel)
+  return i and i.modtime and (i.modtime .. ":" .. tostring(i.size or "")) or nil
+end
+
+-- one folder (project-relative style, "maps" or "maps/sub") of Monolith's own folder: dirs, files
+function glue.sandboxList(dirRel)
+  local dirs, files = {}, {}
+  dirRel = slashes(dirRel or ""):gsub("/+$", "")
+  local top = dirRel:match("^([^/]+)")
+  if not SANDBOX_AREAS[top] or not safeRel(dirRel) then return dirs, files end
+  if not info(dirRel) then return dirs, files end
+  for _, name in ipairs(love.filesystem.getDirectoryItems(dirRel)) do
+    local i = info(dirRel .. "/" .. name)
+    if i and i.type == "directory" then dirs[#dirs + 1] = name elseif i then files[#files + 1] = name end
+  end
+  return dirs, files
+end
+
 local fs = {}
 glue.fs = fs
 host.fs = fs
 
 local function refuse() return nil, projectName_ and "That file is outside the open project" or "No project open (make or open one from File in the Code tool)" end
 
--- The UI editor's exports (<Monolith folder>/exports/) can be opened and edited from the Code tool's
--- explorer. They are addressed as "exports:<path>" -- the colon can never appear in a project path
--- (safeRel refuses it), so the two can not be confused.
-glue.EXPORTS = "exports"
+-- The UI editor's BACKUP copies (<Monolith folder>/ultimate_ui/exports/) can be opened and edited from the Code
+-- tool's explorer. (With a project open the UI editor ALSO writes each export straight into the project, see
+-- suite/project.lua and suite/tools/ui.lua; this folder is the safety copy.) They are addressed as
+-- "exports:<path>" -- the colon can never appear in a project path (safeRel refuses it), so the two can not be confused.
+glue.EXPORTS = "ultimate_ui/exports"
 
 function glue.exportsDir()
   local src = love.filesystem.getSource()

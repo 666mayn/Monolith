@@ -39,7 +39,7 @@ function sandbox.requested(args)
 end
 
 -- sandbox.attach()            wraps the global love.* callbacks (the standalone `love . --sandbox` way)
--- sandbox.attach{ host = H, onRestart = fn }
+-- sandbox.attach{ host = H, onRestart = fn, exportDir = "...", exportMirror = fn, onExported = fn }
 --     EMBEDDED (Monolith's UI tool): wraps the callbacks stored in the table H (H.load / H.update / H.draw /
 --     H.keypressed / H.keyreleased / H.mousepressed / H.textinput / H.gamepadpressed / H.quit) and leaves
 --     the real love.* alone. F5 / auto-reload / F8 call onRestart(reason) instead of restarting LOVE.
@@ -134,7 +134,14 @@ function sandbox.attach(opts)
         enabled = opts.hintsOn, state = opts.hintState, onDismiss = opts.onHintDismiss,
         hasEdits = editor.hasEdits,
     }
-    editor.setOnExported(function() if autoReload then watcher.start(config.watchIgnore, opts.watchRoot) end end)
+    -- Embedded hosts can hand in  exportDir  (the backup folder, default "exports") and  exportMirror(relFile, src)
+    -- (also write each export into the host's open project), plus  onExported()  (called once an export finished,
+    -- e.g. to refresh a file tree). See editor.setExportTarget.
+    editor.setExportTarget{ dir = opts.exportDir, mirror = opts.exportMirror }
+    editor.setOnExported(function()
+        if autoReload then watcher.start(config.watchIgnore, opts.watchRoot) end
+        if opts.onExported then pcall(opts.onExported) end
+    end)
     editor.setNotifier(function(text, kind) saveToast, saveToastAt = { text = text, kind = kind }, clock end)
     -- Edit mode holds the loading screen open (timer frozen) so its title can be clicked and edited.
     loading_screen.holdWhile(function() return editor.active() end)

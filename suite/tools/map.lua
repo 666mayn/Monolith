@@ -7,8 +7,10 @@
 -- Everything else (tools, layers, palette, entities) is documented in map2d/editor.lua and F1.
 
 local glue = require("suite.glue")
+local Project = require("suite.project")      -- the one active project (or the no-project fallback)
 local Editor = require("map2d.editor")
 local MapCore = require("map2d.map")
+local sfx = require("suite.sfx")              -- satisfaction sounds: save, delete, error toast, hint dismiss
 
 local Map = { id = "map", title = "Map" }
 
@@ -39,7 +41,7 @@ local savedRepeat
 local function listMaps(dir)
   local out, seen = {}, {}
   local function scan(d, prefix, depth)
-    local dirs, files = glue.listFolder(d)
+    local dirs, files = Project.list(d)
     for _, f in ipairs(files) do
       local n = f:match("^(.*)%.lua$")
       if n and not seen[prefix .. n] then seen[prefix .. n] = true; out[#out + 1] = prefix .. n end
@@ -54,37 +56,41 @@ local function listMaps(dir)
 end
 
 -- the map core reads/writes through the project (glue.fs), not love.filesystem / Monolith's own folder
+-- (no project open: Monolith's own maps/ + levels/, see suite/project.lua)
 MapCore.io = {
-  read = function(path) return glue.fs.read(path) end,
+  read = function(path) return Project.read(path) end,
   write = function(path, text)
-    local ok, err = glue.fs.write(path, text)
-    if ok then return true, glue.projectName() .. "/" .. path end
+    local ok, err = Project.write(path, text)
+    if ok then return true, Project.name() .. "/" .. path end
     return false, err
   end,
 }
 
 local create
 create = inMapFont(function()
-  local names = listMaps("maps")
-  local first = names[1] and ("maps/" .. names[1] .. ".lua") or nil   -- nil: start on a blank map
+  local P = Project.get()
+  local names = listMaps(P.rel.maps)
+  -- nil: start on a blank map (also with no project open: Monolith's demo maps are opened on request, not on start)
+  local first = (P.loaded and names[1]) and (P.rel.maps .. "/" .. names[1] .. ".lua") or nil
   ed = Editor.new{
     d = glue.draw, host = glue.host, textWidth = glue.textWidth,
     isDown = love.keyboard.isDown,
     getMouse = love.mouse.getPosition,
     blocked = function() return shell.promptOpen() end,
     ask = function(opts) return shell.prompt(opts) end,
-    toast = function(text, secs, kind) shell.toast(text, secs, kind) end,
+    toast = function(text, secs, kind) shell.toast(text, secs, kind) end,     -- shell is sfx-wrapped: errors sound off
+    sound = function(name) sfx.play(name) end,
     listMaps = listMaps,
-    mapDir = "maps", gameDir = "levels",
+    mapDir = P.rel.maps, gameDir = P.rel.levels,
     hintAllowed = function() return glue.hintAllowed("map") end,   -- Options > Hints, GOT IT = this session
-    hintDismiss = function() glue.dismissHint("map") end,
+    hintDismiss = function() sfx.play("hint"); glue.dismissHint("map") end,
     map = first,
   }
   local x, y, w, h = shell.contentRect()
   ed:layout(x, y, w, h)
 end)
 
-function Map.load(sh) shell = sh end
+function Map.load(sh) shell = sfx.wrap(sh) end
 
 -- an edited map that was never saved belongs to no project yet: it travels to the next one
 local function unsavedNew() return ed ~= nil and ed.path == nil and ed:isModified() end

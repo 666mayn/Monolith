@@ -1,7 +1,7 @@
 -- main.lua : Monolith entry point. Everything real lives in suite/.
 --
 --   love .                  start (Code tool)
---   love . --tool=map       start in another tool   (ids: code, map, ui)
+--   love . --tool=map       start in another tool   (ids: code, map, ui, build)
 --   love . --project=mygame            start with that project open
 --
 -- To add a tool: write suite/tools/<name>.lua (see the contract at the top of suite/shell.lua)
@@ -12,6 +12,7 @@ local Shell = require("suite.shell")
 Shell.register(require("suite.tools.code"))
 Shell.register(require("suite.tools.map"))
 Shell.register(require("suite.tools.ui"))
+Shell.register(require("suite.tools.build"))   -- Alt+4: pack the open project into a clean .love
 
 function love.load(args)          Shell.load(args) end
 function love.update(dt)          Shell.update(dt) end

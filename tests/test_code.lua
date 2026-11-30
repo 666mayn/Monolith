@@ -435,6 +435,94 @@ do
   ok("draws keyword text", joined:find("first", 1, true))
 end
 
+--------------------------------------------------------------- scrollbar --
+do
+  local host = makeHost()
+  local big = {}
+  for i = 1, 200 do big[i] = "line " .. i end
+  local b = Buffer.new(table.concat(big, "\n"))
+  local v = CodeView.new(b, host)
+  v:setRect(10, 20, 400, 160)                       -- 10 lines tall, 200 lines of text
+
+  local track, thumb = v:scrollbarRects()
+  eq("scrollbar: track hugs the right edge", track[1] + track[3], 410)
+  eq("scrollbar: track spans the full height", track[4], 160)
+  ok("scrollbar: thumb exists when text overflows", thumb ~= nil)
+  eq("scrollbar: thumb starts at the top", thumb[2], 20)
+  ok("scrollbar: thumb is shorter than the track but not a sliver", thumb[4] < 160 and thumb[4] >= 24)
+
+  v.scrollY = v:maxScrollY(); v:clampScroll()
+  _, thumb = v:scrollbarRects()
+  eq("scrollbar: thumb reaches the bottom at max scroll", thumb[2] + thumb[4], 180)
+
+  -- drag the thumb
+  v.scrollY = 0
+  _, thumb = v:scrollbarRects()
+  local gx, gy = thumb[1] + 2, thumb[2] + 4
+  ok("scrollbar: press on the thumb is consumed", v:mousepressed(gx, gy, 1, 1, {}))
+  ok("scrollbar: pressing the bar leaves the caret alone", b.cl == 1 and v.dragging == false)
+  v:mousemoved(gx, gy + 40)
+  ok("scrollbar: dragging down scrolls down", v.scrollY > 0)
+  local mid = v.scrollY
+  v:mousemoved(gx - 300, gy + 40)                    -- drifting sideways keeps the drag
+  eq("scrollbar: drag ignores x once grabbed", v.scrollY, mid)
+  v:mousemoved(gx, gy + 5000)
+  eq("scrollbar: drag clamps at the bottom", v.scrollY, v:maxScrollY())
+  v:mousereleased()
+  v:mousemoved(gx, gy)
+  ok("scrollbar: no drag after release", v.scrollY == v:maxScrollY())
+
+  -- click the empty track: the thumb jumps there
+  v.scrollY = 0
+  local before = v.scrollY
+  v:mousepressed(gx, 20 + 120, 1, 1, {}); v:mousereleased()
+  ok("scrollbar: click on the track jumps toward the click", v.scrollY > before)
+
+  -- hover
+  v:mousemoved(gx, 100)
+  ok("scrollbar: hover flag on", v.sbHover == true)
+  v:mousemoved(100, 100)
+  ok("scrollbar: hover flag off", v.sbHover == false)
+
+  -- the text area never runs under the bar
+  local d, calls = CodeView.recorder()
+  v.scrollY = 0
+  v:draw(d)
+  local textClip
+  for _, cl in ipairs(calls) do if cl[1] == "clip" then textClip = textClip or cl end end
+  eq("scrollbar: text clip stops before the bar", textClip[2] + textClip[4], v.x + v.w - v:scrollbarWidth())
+
+  -- short file: track is drawn, there is no thumb, and clicks on it do not move the caret
+  local b2 = Buffer.new("one\ntwo")
+  local v2 = CodeView.new(b2, host)
+  v2:setRect(0, 0, 400, 400)
+  local t2, th2 = v2:scrollbarRects()
+  ok("scrollbar: no thumb when everything fits", th2 == nil and t2 ~= nil)
+  ok("scrollbar: empty track click is consumed", v2:mousepressed(t2[1] + 2, 100, 1, 1, {}))
+  eq("scrollbar: ... and the caret stays", b2.cl, 1)
+
+  -- colors blend with every shipped theme
+  local themes = require("suite.themes")
+  local function lum(c) return 0.2126 * c[1] + 0.7152 * c[2] + 0.0722 * c[3] end
+  for _, t in ipairs(themes.list) do
+    local th = {}
+    for k, c in pairs(CodeView.theme) do th[k] = c end
+    for k, c in pairs(t.code.view) do th[k] = c end
+    local cTrack, cThumb, cHover, cActive = CodeView.scrollColors(th)
+    local bgL = lum(th.bg)
+    ok(t.id .. ": thumb stands out from the track", lum(cThumb) - lum(cTrack) > 0.08)
+    ok(t.id .. ": hover brighter than rest, active brighter than hover", lum(cHover) > lum(cThumb) and lum(cActive) > lum(cHover))
+    ok(t.id .. ": track stays close to the page color", math.abs(lum(cTrack) - bgL) < 0.06)
+    ok(t.id .. ": thumb is tinted by the theme (not a fixed grey)", math.abs(cThumb[3] - cThumb[1]) > 0)
+    ok(t.id .. ": thumb is opaque", cThumb[4] == 1 and cTrack[4] == 1)
+  end
+
+  -- a theme can override
+  local custom = { bg = { 0, 0, 0, 1 }, text = { 1, 1, 1, 1 }, scrollThumb = { 1, 0, 0, 1 } }
+  local _, ct = CodeView.scrollColors(custom)
+  eq("scrollbar: theme override wins", ct[1], 1)
+end
+
 ------------------------------------------------------------------- workspace --
 do
   local files, mtimes, writes = {}, {}, 0

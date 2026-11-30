@@ -133,6 +133,8 @@ function Editor.new(opts)
   -- hintDismiss() records GOT IT for the session. Both optional: without them the card follows self.tipOff.
   self.hintAllowed = opts.hintAllowed
   self.hintDismiss = opts.hintDismiss
+  -- optional sound hook: sound("save" | "delete"); the host decides what (if anything) plays
+  self.sound = opts.sound or function() end
 
   local list = {}
   for _, def in ipairs(opts.entityTypes or Entities.defaults) do
@@ -297,6 +299,7 @@ function Editor:save()
   if ok then
     self.savedVersion = self.hist.version
     self.paletteModified = false
+    self.sound("save")
     self:flash("Saved " .. tostring(where), 4, false)
   else
     self:flash("Save failed: " .. tostring(where), 6, true)
@@ -348,6 +351,7 @@ function Editor:exportToGame()
   local dest = self.gameDir .. "/" .. sanitize(self:name()) .. ".lua"
   local ok, where = Map.writeFile(dest, self.map:serialize())
   if not ok then return self:flash("Export failed: " .. tostring(where), 6, true) end
+  self.sound("save")
   self:flash("Exported -> " .. tostring(where), 5, false)
   if self.onExport then self.onExport(dest) end
   return true
@@ -640,6 +644,7 @@ function Editor:deleteEntityType()
   for i, t in ipairs(self.map.entityTypes) do if t == rec then table.remove(self.map.entityTypes, i); break end end
   self:rebuildEntityTypes()
   self:touchPalette()
+  self.sound("delete")
   self:flash("Deleted entity type '" .. rec.name .. "'")
 end
 
@@ -698,6 +703,7 @@ function Editor:deleteSelected()
   if not e then return end
   self.hist:run(function() self.map:removeEntity(e) end)
   self.sel = nil
+  self.sound("delete")
 end
 
 function Editor:duplicateSelected()

@@ -30,6 +30,10 @@
 -- exports/ in the same folder layout as the project, so "drag exports/ui onto
 -- the project root" installs every exported page at once.
 --
+-- EMBEDDED in an editor host (Monolith): editor.setExportTarget{ dir, mirror } makes every export a DUAL WRITE:
+-- mirror(relFile, src) puts the file straight into the open project (zero copy, the drop-in is already done), and
+-- the copy in `dir` (Monolith: ultimate_ui/exports/) stays as a backup. Standalone, only exports/ is written.
+--
 -- The sandbox's own test background / dim are NOT written into an export unless you
 -- picked them yourself (B, [ ], - =); otherwise the page keeps what its file says.
 --
@@ -58,7 +62,10 @@ local theme = require(ROOT .. ".sandbox.theme")
 local editor = {}
 
 local EDITS_FILE = "ultimate_ui_sandbox_edits.txt"
-local EXPORT_DIR = "exports"
+local EXPORT_DIR = "exports"      -- the backup / standalone export folder (editor.setExportTarget can move it)
+local exportMirror = nil         -- fn(relFile, src) -> project path written | nil, err   (nil = no project mirror)
+local mirroredCount = 0          -- files the mirror wrote during the export in progress
+local mirroredTo = nil           -- label of where the last mirrored file went (for the save toast)
 
 -- Where this library lives in the project ("ultimate_ui", "libs/ultimate_ui", ...).
 -- A screen's `file` is relative to it; exports mirror the PROJECT layout, so the
@@ -91,6 +98,15 @@ local notifier = function() end
 -- fn(text, kind)  kind = "ok" | "warn" | "error": the big save toast (see sandbox/overlay.lua)
 function editor.setNotifier(fn) notifier = fn or function() end end
 function editor.active() return active end
+
+-- Where exports go. opts.dir = backup / standalone folder (default "exports", relative to the game root);
+-- opts.mirror = fn(relFile, src) that also writes the export into the open project (see the header).
+function editor.setExportTarget(opts)
+    opts = opts or {}
+    EXPORT_DIR = (type(opts.dir) == "string" and opts.dir ~= "") and opts.dir:gsub("[/\\]+$", "") or "exports"
+    exportMirror = type(opts.mirror) == "function" and opts.mirror or nil
+end
+function editor.exportDir() return EXPORT_DIR end
 
 -- ---------------------------------------------------------------------------
 -- Colors
@@ -771,7 +787,7 @@ local function trace(fmt, ...)
     pcall(love.filesystem.write, "ultimate_ui_export_log.txt", old .. os.date("%H:%M:%S ") .. msg .. "\n")
 end
 
-local function writeExport(relFile, src)
+local function writeBackup(relFile, src)
     local rel = EXPORT_DIR .. "/" .. relFile
     local base = love.filesystem.getSource and love.filesystem.getSource() or nil
     trace("export %s  (source=%s)", rel, tostring(base))
@@ -817,6 +833,31 @@ local function writeExport(relFile, src)
     trace("save-folder write failed too: %s", tostring(err))
     return nil, err
 end
+
+-- One export file: the project mirror first (when the host gave one and a project is open), then the backup /
+-- standalone copy. Returns the path to show + the full path of the backup copy, or nil, error when NOTHING was written.
+local function writeExport(relFile, src)
+    local mirrored, mirrorErr
+    if exportMirror then
+        local okm, res, err = pcall(exportMirror, relFile, src)
+        if not okm then mirrorErr = tostring(res)
+        elseif res then mirrored = res; mirroredCount = mirroredCount + 1
+        elseif err and err ~= "no project" then mirrorErr = tostring(err) end
+        if mirrored then
+            trace("mirrored %s into the project (%s)", relFile, tostring(mirrored))
+            mirroredTo = tostring(mirrored)
+        elseif mirrorErr then
+            trace("project mirror failed for %s: %s", relFile, mirrorErr)
+            exportProblems[#exportProblems + 1] = "could not write into the project (" .. mirrorErr .. ")"
+        end
+    end
+    local shown, full = writeBackup(relFile, src)
+    if shown then return shown, full end
+    if mirrored then return mirrored .. "  (project only, backup failed)", mirrored end
+    return nil, full
+end
+
+editor.writeExport = writeExport      -- (exposed for tests/test_build.lua: the dual write)
 
 local function editableList()
     local ids = {}
@@ -996,6 +1037,8 @@ end
 -- Ctrl+E: the page you're looking at.
 local function summarize(what, savedCount)
     local where = EXPORT_DIR .. "/" .. LIB_DIR .. "/"
+    if mirroredCount > 0 then where = "project (" .. mirroredCount .. " written)  +  backup " .. EXPORT_DIR .. "/" end
+    mirroredCount = 0
     if #exportProblems > 0 then
         local inSave = savedCount and savedCount > 0
         notifier((inSave and "SAVED, BUT NOT TO THE PROJECT FOLDER: " or "SAVE FAILED: ") .. exportProblems[1],
@@ -1056,7 +1099,9 @@ function editor.exportAll()
     if done == 0 and failed == 0 then return logger("nothing to export: no widget-based pages found") end
     logger("exported %d page(s) (%d edited) to %s/%s", done, edited, EXPORT_DIR,
         failed > 0 and ("  -- " .. failed .. " FAILED, see above") or "")
-    if done > 0 then
+    if done > 0 and mirroredCount > 0 then
+        logger("installed in the open project (%d file(s)); backup copy in %s/", mirroredCount, EXPORT_DIR)
+    elseif done > 0 then
         logger("install: drag %s/%s onto the project root, choose Replace, then restart",
             EXPORT_DIR, LIB_DIR:match("^[^/]+"))
     end

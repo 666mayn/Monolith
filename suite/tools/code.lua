@@ -22,6 +22,8 @@
 --   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints (see "options" below)
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
 --
+-- Sounds (assets/*.ogg via suite/sfx.lua): typing, backspace, save, and tab close / error toasts.
+--
 -- Run starts `love <project>` as its own process (see glue.startGame); the Console tab tails its output.
 -- A line like "main.lua:12: attempt to ..." is clickable. Case rule for find / replace / search:
 -- smart-case (all lower-case = ignore case; any capital = match case).
@@ -32,6 +34,7 @@ local Console = code.Console
 local Search = code.Search
 local Complete = code.Complete
 local Explorer = require("suite.explorer")
+local sfx = require("suite.sfx")              -- satisfaction sounds (typing, backspace, save, close/delete/error)
 
 local Code = { id = "code", title = "Code" }
 
@@ -248,6 +251,7 @@ local function saveInto(d, project, rel)
   if not wrote then shell.toast("Save failed: " .. tostring(err), 5, "error"); return end
   indexPendingAgain()
   relayout()
+  sfx.play(d.error and "syntax" or "save")
   shell.toast("Saved " .. project .. "/" .. rel, 2.5, "ok")
 end
 
@@ -391,7 +395,7 @@ end
 local function closeDoc(d, again)
   if not d then return end
   local ok = ws:close(d, armedClose == d)
-  if ok then armedClose = nil; return end
+  if ok then armedClose = nil; sfx.play("delete"); return end
   armedClose, armedT = d, 3
   shell.toast("Unsaved changes in " .. ws:name(d) .. " - " .. (again or "Ctrl+W again to discard"), 3, "error")
 end
@@ -428,8 +432,8 @@ local function saveActive()
   if not d.path then saveAs(); return end
   local ok, err = ws:save(d)
   if not ok then shell.toast("Save failed: " .. tostring(err), 5, "error")
-  elseif d.error then reindex(d); shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
-  else reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
+  elseif d.error then sfx.play("syntax"); reindex(d); shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error", true)
+  else sfx.play("save"); reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
 end
 
 --------------------------------------------------------- jump / search results --
@@ -852,6 +856,7 @@ local MENUS = {
     { label = "Stop",              key = "Shift+F5",  enabled = run.running,  run = function() stopRun() end },
     { label = "Show / Hide Panel", key = "Ctrl+`",    enabled = true,         run = togglePanel },
     { label = "Next Error / Result", key = "F8",      enabled = true,         run = function() stepJump(1) end },
+    { label = "Build .love...",    key = "Alt+4",     enabled = true,         run = function() if shell.tool("build") then shell.switch("build") end end },
   } end },
   { name = "Options", key = "o", items = function() return {
     { label = "Code Color",         key = "", enabled = true, sub = codeItems },
@@ -1001,8 +1006,8 @@ function Code.onCommand(cmd, d)
   if cmd == "save" then
     if not d.path then saveAs(); return end
     if d.buffer:isModified() then shell.toast("Save failed (is the location writable?)", 4, "error")
-    elseif d.error then reindex(d); shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error")
-    else reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
+    elseif d.error then sfx.play("syntax"); reindex(d); shell.toast(("Saved - syntax error line %d: %s"):format(d.error.line, d.error.message), 5, "error", true)
+    else sfx.play("save"); reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
   elseif cmd == "find" then openFind()
   elseif cmd == "findNext" then if lastFind == "" then openFind() else doFind(false) end
   elseif cmd == "findPrev" then if lastFind == "" then openFind() else doFind(true) end
@@ -1030,7 +1035,7 @@ end
 
 -- startup: one untitled file, no project
 function Code.load(sh)
-  shell = sh
+  shell = sfx.wrap(sh)          -- toast(..., "error") also plays the error sound
   ws = code.Workspace.new(glue.host, { root = glue.projectRoot(), onCommand = Code.onCommand })
   explorer = Explorer.new{
     theme = C,
@@ -1060,6 +1065,12 @@ function Code.projectChanged(_, keep)
   if keep then ws.active = keep end
   resetProjectState()
   relayout()
+end
+
+-- Another tool wrote files into the project / backup folder (the UI editor's export): show them on the next frame.
+function Code.refreshExplorer()
+  exploreT = 99
+  if explorer then explorer:refresh() end
 end
 
 function Code.blocksSwitch(keep)
@@ -1199,7 +1210,7 @@ local function drawAC(d)
   local pw, ph = widest * cw + 20, rows * lh + 4
   local px, py = v:xOf(ac.line, ac.startCol), v:yOf(ac.line) + lh
   if py + ph > v.y + v.h then py = v:yOf(ac.line) - ph end     -- no room below: open upwards
-  px = math.max(v.x, math.min(px, v.x + v.w - pw))
+  px = math.max(v.x, math.min(px, v.x + v.w - v:scrollbarWidth() - pw))   -- never over the scrollbar
   d.rect(px - 1, py - 1, pw + 2, ph + 2, C.line)
   d.rect(px, py, pw, ph, C.menu)
   for r = 1, rows do
@@ -1361,7 +1372,9 @@ function Code.keypressed(key, sc, isrepeat, mods)
   end
   local d = doc()
   if d then
+    local v0 = d.buffer.version
     local handled = d.view:keypressed(key, mods)
+    if handled and key == "backspace" and d.buffer.version ~= v0 then sfx.play("backspace") end
     if ac and not MODIFIER_KEY[key] then
       if handled and key == "backspace" then updateAC(false) else closeAC() end
     end
@@ -1373,6 +1386,7 @@ function Code.textinput(t)
   local d = doc()
   if not d then return end
   if d.view:textinput(t) then
+    sfx.play("typing")
     if t:match("^[%w_%.:]$") then updateAC(false, t) else closeAC() end
   end
 end

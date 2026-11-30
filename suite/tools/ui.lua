@@ -7,7 +7,10 @@
 --   F4  event log     F5  restart the preview   F6  auto-reload    F7  loading screen preview
 --   F8  reset saved settings + edits (press twice)   F9  open save folder   F10  hide overlay   F12  screenshot
 --   F11 EDIT MODE: click any text / button, edit text, color, font, shape, roundness, position ...
---       Ctrl+E export this page > exports/      Ctrl+Shift+E export all pages     (see ultimate_ui/sandbox/README.md)
+--       Ctrl+E export this page      Ctrl+Shift+E export all pages     (see ultimate_ui/sandbox/README.md)
+--       EXPORT = DUAL WRITE: with a project open every export goes straight into <project>/ultimate_ui/... (zero copy:
+--       the Code explorer shows it at once) AND a backup copy goes to <Monolith>/ultimate_ui/exports/.
+--       With no project open only the backup copy is written (suite/project.lua has the rules).
 --
 -- Monolith keys still work: Alt+1..3 switch tool, Ctrl+, Monolith settings (fullscreen lives there).
 -- EXIT / Esc on the main menu returns to the previous tool (it does not quit Monolith).
@@ -15,6 +18,7 @@
 
 local glue = require("suite.glue")
 local paths = require("suite.paths")
+local Project = require("suite.project")
 
 local UI_TOOL = { id = "ui", title = "UI", fullscreen = false }
 
@@ -211,6 +215,13 @@ local function boot()
         hintsOn = function() return glue.hintsOn() end,
         hintState = glue.hintState("ui"),
         onHintDismiss = function() glue.dismissHint("ui") end,
+        -- Ctrl+E / Ctrl+Shift+E: dual write (see the header). The sandbox only knows these two hooks.
+        exportDir = glue.EXPORTS,
+        exportMirror = function(rel, text) return Project.writeUiExport(rel, text) end,
+        onExported = function()
+          local code = shell and shell.tool("code")
+          if code and code.refreshExplorer then code.refreshExplorer() end
+        end,
         onRestart = function(reason)
           if shell then shell.toast("UI preview restarted (" .. tostring(reason) .. ")", 2.5, "ok") end
           UI_TOOL.reload()
@@ -268,7 +279,8 @@ end
 
 function UI_TOOL.status()
   if not ready then return failure and "ultimate_ui failed to start" or "ultimate_ui not started" end
-  return "UI editor: " .. (menu_input.getCurrentScreenName() or "game")
+  local where = glue.hasProject() and ("exports > " .. glue.projectName() .. " + backup") or "exports > backup only (no project)"
+  return "UI editor: " .. (menu_input.getCurrentScreenName() or "game") .. "   |   " .. where
 end
 
 function UI_TOOL.keypressed(key, sc, isrepeat)

@@ -53,6 +53,9 @@ CodeView.theme = {
   comment = { 0.43, 0.49, 0.58, 1 },
   operator = { 0.74, 0.78, 0.86, 1 },
   bracket = { 0.95, 0.85, 0.50, 1 },
+  -- scrollbar: optional. When a theme leaves these out they are mixed from its own bg / text
+  -- (see scrollColors), so the bar picks up every theme's tint on its own.
+  -- scrollTrack, scrollThumb, scrollThumbHover, scrollThumbActive
 }
 
 ---------------------------------------------------------- text geometry --
@@ -100,6 +103,8 @@ function CodeView.new(buffer, host, opts)
     cache = Lexer.newCache(),
     markers = {},            -- { { line = n, kind = "error", message = "..." }, ... }
     blink = 0, dragging = false,
+    sbDrag = nil,            -- scrollbar drag: distance from the thumb's top to where it was grabbed
+    sbHover = false,         -- mouse is over the scrollbar (thumb brightens)
     theme = opts.theme or CodeView.theme,
     onCommand = opts.onCommand,
     focused = true,
@@ -119,6 +124,59 @@ function CodeView:gutterWidth()
 end
 
 function CodeView:textOrigin() return self.x + self:gutterWidth() + self.pad end
+
+---------------------------------------------------------------- scrollbar --
+-- A plain vertical bar on the far right edge of the view. The track is always reserved (the text
+-- never runs underneath it); the thumb only appears when there is something to scroll.
+
+local SB_MIN_THUMB = 24
+
+function CodeView:scrollbarWidth() return max(8, floor(self.host.charWidth * 0.9 + 0.5)) end
+
+-- largest legal scrollY (clampScroll uses the same number)
+function CodeView:maxScrollY()
+  local lh = self.host.lineHeight
+  return max(0, self.buffer:lineCount() * lh - self.h + lh * 3)
+end
+
+-- the bar's geometry: track rect, and the thumb rect (nil when nothing scrolls)
+function CodeView:scrollbarRects()
+  local sw = self:scrollbarWidth()
+  local tx = self.x + self.w - sw
+  local track = { tx, self.y, sw, self.h }
+  local maxS = self:maxScrollY()
+  if maxS <= 0 or self.h <= 0 then return track, nil end
+  local thumbH = max(SB_MIN_THUMB, min(self.h, floor(self.h * self.h / (maxS + self.h))))
+  local travel = self.h - thumbH
+  local ty = self.y + floor(travel * min(1, self.scrollY / maxS) + 0.5)
+  return track, { tx, ty, sw, thumbH }
+end
+
+local function inBox(r, px, py) return r and px >= r[1] and px < r[1] + r[3] and py >= r[2] and py < r[2] + r[4] end
+
+-- scroll so the thumb's top edge sits at screen y `top` (clamped)
+function CodeView:scrollToThumbTop(top)
+  local _, thumb = self:scrollbarRects()
+  if not thumb then return end
+  local travel = self.h - thumb[4]
+  if travel <= 0 then return end
+  self.scrollY = (top - self.y) / travel * self:maxScrollY()
+  self:clampScroll()
+end
+
+local function mix(a, b, t, alpha)
+  return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, alpha or 1 }
+end
+
+-- track / thumb / hover / drag colors. Mixed from the theme's bg and text so they blend with any
+-- palette (a warm theme gets a warm bar, a blue one a blue bar); a theme can still set its own.
+function CodeView.scrollColors(theme)
+  local bg, fg = theme.bg, theme.text or theme.gutterText
+  return theme.scrollTrack       or mix(bg, fg, 0.04),
+         theme.scrollThumb       or mix(bg, fg, 0.20),
+         theme.scrollThumbHover  or mix(bg, fg, 0.34),
+         theme.scrollThumbActive or mix(bg, fg, 0.48)
+end
 
 function CodeView:visibleLines()
   local lh = self.host.lineHeight
@@ -146,14 +204,13 @@ end
 
 function CodeView:clampScroll()
   local lh, cw = self.host.lineHeight, self.host.charWidth
-  local contentH = self.buffer:lineCount() * lh
-  self.scrollY = max(0, min(self.scrollY, max(0, contentH - self.h + lh * 3)))
+  self.scrollY = max(0, min(self.scrollY, self:maxScrollY()))
   local widest = 0
   for l = 1, self.buffer:lineCount() do
     local w = visualCol(self.buffer.lines[l], #self.buffer.lines[l], self.tabWidth)
     if w > widest then widest = w end
   end
-  local viewW = self.w - self:gutterWidth() - self.pad * 2
+  local viewW = self.w - self:gutterWidth() - self.pad * 2 - self:scrollbarWidth()
   self.scrollX = max(0, min(self.scrollX, max(0, widest * cw - viewW + cw * 4)))
 end
 
@@ -163,7 +220,7 @@ function CodeView:ensureCursorVisible()
   if top < self.scrollY then self.scrollY = top
   elseif top + lh > self.scrollY + self.h then self.scrollY = top + lh - self.h end
   local cx = visualCol(b.lines[b.cl], b.cc, self.tabWidth) * cw
-  local viewW = self.w - self:gutterWidth() - self.pad * 2
+  local viewW = self.w - self:gutterWidth() - self.pad * 2 - self:scrollbarWidth()
   if cx < self.scrollX then self.scrollX = max(0, cx - cw * 2)
   elseif cx > self.scrollX + viewW - cw then self.scrollX = cx - viewW + cw * 3 end
   self:clampScroll()
@@ -358,6 +415,15 @@ function CodeView:mousepressed(px, py, button, clicks, mods)
   local l, c = self:posFromPoint(px, py)
   local b = self.buffer
   clicks = clicks or 1
+  local track, thumb = self:scrollbarRects()
+  if inBox(track, px, py) then                       -- the scrollbar: grab the thumb, or jump the thumb to the click
+    if thumb then
+      if not inBox(thumb, px, py) then self:scrollToThumbTop(py - thumb[4] / 2) end
+      local _, t2 = self:scrollbarRects()
+      self.sbDrag = py - t2[2]
+    end
+    return true
+  end
   if px < self.x + self:gutterWidth() then
     b:selectLine(l)                                  -- click the gutter: select the line
   elseif clicks >= 3 then
@@ -373,13 +439,15 @@ function CodeView:mousepressed(px, py, button, clicks, mods)
 end
 
 function CodeView:mousemoved(px, py)
+  if self.sbDrag then self:scrollToThumbTop(py - self.sbDrag); return end
+  self.sbHover = inBox((self:scrollbarRects()), px, py)
   if not self.dragging then return end
   local l, c = self:posFromPoint(px, py)
   self.buffer:setCursor(l, c, true)
   self:ensureCursorVisible()
 end
 
-function CodeView:mousereleased() self.dragging = false end
+function CodeView:mousereleased() self.dragging = false; self.sbDrag = nil end
 
 function CodeView:wheelmoved(dx, dy, mods)
   local lh = self.host.lineHeight
@@ -398,18 +466,19 @@ function CodeView:draw(d, theme)
   local b = self.buffer
   local lh, cw = self.host.lineHeight, self.host.charWidth
   local gw = self:gutterWidth()
+  local sbw = self:scrollbarWidth()
   local first, last = self:visibleLines()
   local sl, sc, el, ec = b:selection()
 
   d.rect(self.x, self.y, self.w, self.h, theme.bg)
-  d.clip(self.x + gw, self.y, self.w - gw, self.h)
+  d.clip(self.x + gw, self.y, self.w - gw - sbw, self.h)
 
   local m1l, m1c, m2l, m2c = self:matchBracket()
 
   for l = first, last do
     local line = b.lines[l]
     local y = self:yOf(l)
-    if l == b.cl and not sl then d.rect(self.x + gw, y, self.w - gw, lh, theme.currentLine) end
+    if l == b.cl and not sl then d.rect(self.x + gw, y, self.w - gw - sbw, lh, theme.currentLine) end
     if sl and l >= sl and l <= el then
       local from = (l == sl) and sc or 0
       local to = (l == el) and ec or #line
@@ -453,6 +522,15 @@ function CodeView:draw(d, theme)
     end
   end
   d.unclip()
+
+  -- scrollbar, last: track always, thumb only when there is something to scroll
+  local cTrack, cThumb, cHover, cActive = CodeView.scrollColors(theme)
+  local track, thumb = self:scrollbarRects()
+  d.rect(track[1], track[2], track[3], track[4], cTrack)
+  if thumb then
+    local c = self.sbDrag and cActive or (self.sbHover and cHover or cThumb)
+    d.rect(thumb[1] + 1, thumb[2] + 1, thumb[3] - 2, thumb[4] - 2, c)
+  end
 end
 
 -- a draw table that records calls instead of drawing: for tests and for debugging layout

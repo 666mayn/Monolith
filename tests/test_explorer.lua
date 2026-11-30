@@ -8,16 +8,16 @@ end
 local function ok(n, c) eq(n, not not c, true) end
 
 local ROOT = "/tmp/monolith_explorer_test"
-os.execute(("rm -rf %s && mkdir -p %s/my_projects/other %s/my_projects/demo/scripts %s/my_projects/demo/assets %s/exports/ui %s/save"):format(ROOT, ROOT, ROOT, ROOT, ROOT, ROOT))
+os.execute(("rm -rf %s && mkdir -p %s/my_projects/other %s/my_projects/demo/scripts %s/my_projects/demo/assets %s/ultimate_ui/exports/ui %s/save"):format(ROOT, ROOT, ROOT, ROOT, ROOT, ROOT))
 local function put(rel, text) local f = assert(io.open(ROOT .. "/" .. rel, "wb")); f:write(text); f:close() end
 put("my_projects/demo/main.lua", "print(1)\n")
 put("my_projects/demo/scripts/player.lua", "return {}\n")
 put("my_projects/demo/assets/icon.png", "\137PNG")
 put("my_projects/demo/.hidden", "x")
 put("my_projects/other/main.lua", "x")
-put("exports/ui/main_menu.lua", "return 1\n")
-put("exports/ui/page_texts.lua", "return 2\n")
-put("exports/README.md", "# hi\n")
+put("ultimate_ui/exports/ui/main_menu.lua", "return 1\n")
+put("ultimate_ui/exports/ui/page_texts.lua", "return 2\n")
+put("ultimate_ui/exports/README.md", "# hi\n")
 
 local function isDir(p) local r = os.execute(("[ -d '%s' ]"):format(p)); return r == true or r == 0 end
 local font = { getWidth = function(_, s) return #s * 8 end, getHeight = function() return 13 end, setFilter = function() end }
@@ -54,7 +54,7 @@ eq("read exports file (no project open needed)", glue.fs.read("exports:ui/main_m
 eq("exports path with .. is refused", (glue.fs.read("exports:../my_projects/demo/main.lua")), nil)
 eq("missing export file", (glue.fs.read("exports:ui/nope.lua")), nil)
 ok("write an exports file", glue.fs.write("exports:ui/main_menu.lua", "return 99\n"))
-local f = io.open(ROOT .. "/exports/ui/main_menu.lua"); eq("... it landed next to main.lua", f:read("a"), "return 99\n"); f:close()
+local f = io.open(ROOT .. "/ultimate_ui/exports/ui/main_menu.lua"); eq("... it landed next to main.lua", f:read("a"), "return 99\n"); f:close()
 ok("write a NEW exports file in a new folder", glue.fs.write("exports:ui/sub/x.lua", "return 0\n"))
 ok("mtime of an exports file", glue.fs.mtime("exports:ui/main_menu.lua") ~= nil)
 eq("a project path is still refused with no project open", (glue.fs.read("main.lua")), nil)

@@ -9,16 +9,16 @@ end
 local function ok(n, c) eq(n, not not c, true) end
 
 local ROOT = "/tmp/monolith_options_test"
-os.execute(("rm -rf %s && mkdir -p %s/my_projects/other %s/my_projects/demo/scripts %s/my_projects/demo/assets %s/exports/ui %s/save"):format(ROOT, ROOT, ROOT, ROOT, ROOT, ROOT))
+os.execute(("rm -rf %s && mkdir -p %s/my_projects/other %s/my_projects/demo/scripts %s/my_projects/demo/assets %s/ultimate_ui/exports/ui %s/save"):format(ROOT, ROOT, ROOT, ROOT, ROOT, ROOT))
 local function put(rel, text) local f = assert(io.open(ROOT .. "/" .. rel, "wb")); f:write(text); f:close() end
 put("my_projects/demo/main.lua", "print(1)\n")
 put("my_projects/demo/scripts/player.lua", "return {}\n")
 put("my_projects/demo/assets/icon.png", "\137PNG")
 put("my_projects/demo/.hidden", "x")
 put("my_projects/other/main.lua", "x")
-put("exports/ui/main_menu.lua", "return 1\n")
-put("exports/ui/page_texts.lua", "return 2\n")
-put("exports/README.md", "# hi\n")
+put("ultimate_ui/exports/ui/main_menu.lua", "return 1\n")
+put("ultimate_ui/exports/ui/page_texts.lua", "return 2\n")
+put("ultimate_ui/exports/README.md", "# hi\n")
 
 local function isDir(p) local r = os.execute(("[ -d '%s' ]"):format(p)); return r == true or r == 0 end
 local fontCache = {}

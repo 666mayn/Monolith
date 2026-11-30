@@ -1,31 +1,57 @@
-# MONOLITH-V0.0.5-ALPHA
+# MONOLITH-V0.0.6-ALPHA
 
-One LÖVE window, several editors. Run with `love .` (LÖVE 11.5).
+One LÖVE window, four tools. Run with `love .` (LÖVE 11.5).
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
-| **Code** | 1 | `code/` editor core + `suite/glue.lua` | Edit, save, tabs, lint, find & replace, project search, autocomplete, run + console, file explorer sidebar |
+| **Code** | 1 | `code/` editor core + `suite/glue.lua` | Edit, save, tabs, lint, find & replace, project search, autocomplete, run + console, file explorer sidebar, New Project |
 | **Map**  | 2 | Top-down **2D** voxel map editor (`map2d/`) | Self-contained 2D layer editor compatible with the `g3d-mapedit` v1 `maps/*.lua` format, entity placement & custom types, play-test walker (`F5`), export to `levels/` |
-| **UI**   | 3 | Full `ultimate_ui/` template & sandbox editor | Complete template demo, sandbox, `F1` help/state jump, **F11 edit mode** (text, colour/rainbow, font, shape, roundness, position, background), `Ctrl+E` / `Ctrl+Shift+E` export to `exports/` |
+| **UI**   | 3 | Full `ultimate_ui/` template & sandbox editor | Complete template demo, sandbox, `F1` help/state jump, **F11 edit mode**, `Ctrl+E` / `Ctrl+Shift+E` export (written straight into the open project, with a backup copy) |
+| **Build** | 4 | `.love` packer (`suite/build.lua`) | Packs the open project into a clean `<name>.love` using an allowlist; Monolith itself is never included |
 
-Start in a specific tool with `love . --tool=map`. Everything needed is included in the repository folder.
+Start in a specific tool with `love . --tool=code|map|ui|build`. Everything needed is included in the repository folder.
 
 Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicated fullscreen hotkey (`F11`, `F1`, and `Alt+Enter` are reserved for the active tool). Open Monolith settings via **MONOLITH** (top-right) or `Ctrl+,` to toggle Fullscreen, or launch with `love . --windowed`. The UI tool's `FULLSCREEN` setting mirrors the actual window state.
 
 ## Projects
-Monolith edits a **project**—a folder containing a `main.lua`—and defaults to editing itself until another project is opened.
+A **project** is a folder inside Monolith's own `my_projects/` folder (`my_projects/<name>/`). Everything the editor does to a game happens inside the open project. Monolith **starts with no project open** and does not reopen the last one.
 
 | How | What |
 |---|---|
-| `Ctrl+Shift+O` | Pick from recent projects or paste an absolute folder path (a valid project path takes precedence over a fuzzy match) |
-| Drop a folder onto the window | Opens the dropped folder as the active project |
-| `love . --project=C:/games/mygame` | Launches directly on that project (`--project=none` edits Monolith itself) |
-| Default launch | Reopens the last project from `recent_projects.txt` in the save folder |
+| **File > New Project...** (`Ctrl+Shift+N` in Code) | Asks for a name and creates an **empty** folder, then opens it. Names: letters, numbers, spaces, `-` and `_`, up to 48 characters, starting with a letter or number. There is no starter template: use `Ctrl+N` then **Save As** (it suggests `main.lua`) to make the first file |
+| `Ctrl+Shift+O` (any tool) | Pick an **existing** project from the fuzzy list. Only listed projects can be opened; typing a path does nothing |
+| **File > Open...** / `Ctrl+O` (Code) | Pick a project, then one of its files |
+| `Ctrl+P` (Code) | Fuzzy-open a file of the open project |
+| **File > Save As...** | Pick any project (not just the open one), then a file name; missing folders are created and the project switches to it |
+| Drop a folder onto the window | Opens it, but only if it is one of the folders in `my_projects/` |
+| `love . --project=<name>` | Launches with that project open (the folder name, not a path). An unknown name shows an error toast and starts with no project |
+| **File > Show Projects Folder** | Opens `my_projects/` in your file manager |
 
-Opening a project requires absolute paths and is blocked while any tool has unsaved changes. The active project name appears in the window title, and both Code (`Ctrl+P`, save, error-jump, external-change reload) and Map (`<project>/maps`, `<project>/levels`, created on first save) track the open project.
+Opening or switching projects is blocked while a tool has unsaved work that belongs to the open project. The window title shows `Monolith - <tool> - <project>`. Projects are plain folders; Monolith keeps no hidden project database.
+
+### Demo project: Gem Run
+`my_projects/demo_project/` is a small, complete game (collect the gems, dodge the guards and slimes) so you can try every tool without creating a project of your own: open it with `Ctrl+Shift+O`, then open `main.lua`, whose header comment is a five minute tour. `main.lua` is the app shell and `game.lua` the world. The level is `maps/demo_level.lua`, made in the Map tool and read by the game at run time, so saving a change in the Map tool and pressing `Ctrl+F5` in Code changes the game. In the map, `enemy_spawn` with `enemy = guard` patrols the `waypoint`s whose `route` is `patrol` (in `order`), any other enemy type wanders, and `pickup` entities are the gems. Setting `BREAK_ON_PURPOSE` in `main.lua` makes the game crash on purpose so you can try the Console's error jump. The game draws no UI of its own: the main menu, pause menu, Settings, HUD (gems / score / lives / time) and the end-of-run page are all the project's own copy of the `ultimate_ui` template in `ultimate_ui/`, and PLAY starts the run immediately. The pages in `ultimate_ui/ui/` are plain exports, so editing them in the UI tool (`F11`, `Ctrl+Shift+E`) and restarting the game (`Ctrl+F5`) changes the demo; the end-of-run page, `ultimate_ui/ui/result_screen.lua`, is edited by hand. Everything in it is a normal, editable project; to get the original back, copy the folder again from your download. **Untested in a real LÖVE window so far:** its logic, map reading, and `main.lua` driven through the real `ultimate_ui` template (menus, HUD, pause, end-of-run, input) are covered by `tests/test_demo_project.lua` against the mock `love`, but nobody has played it yet.
+
+### One shared project state
+`suite/project.lua` is the single source of truth that Code, Map, UI and Build all read. `Project.get()` returns:
+
+| Field | Value |
+|---|---|
+| `loaded` / `sandbox` | project open / no project (fallback) |
+| `name` | project name, or `[no project]` |
+| `root_path` | the project's folder (fallback: Monolith's own folder) |
+| `maps_dir`, `levels_dir` | `<root>/maps`, `<root>/levels` |
+| `ui_dir` | `<root>/ultimate_ui/ui` (where UI exports land) |
+| `assets_dir` | `<root>/assets` |
+| `backup_dir` | `<Monolith>/ultimate_ui/exports` (always Monolith's own folder) |
+| `config` | parsed `conf.lua`: title, width, height, version, identity (shown in the Build tool) |
+
+**No project open:** nothing breaks. The Map tool works on Monolith's own `maps/` and `levels/` (only those two data folders are writable this way), and the UI editor still writes its backup copies. Code cannot edit anything without a project, and Monolith's source is never editable from inside Monolith.
 
 ## Map tool (2D)
-View and edit a voxel map one layer (`z`) at a time looking straight down, with lower layers visible underneath and darkened. Maps are stored in `maps/*.lua` using the `g3d-mapedit` v1 format for interoperability with the 3D editor, and **Export** copies saved maps into `levels/`.
+View and edit a voxel map one layer (`z`) at a time looking straight down, with lower layers visible underneath and darkened. Maps are stored in `maps/*.lua` using the `g3d-mapedit` v1 format for interoperability with the 3D editor, and **Export** (`Ctrl+G`) copies saved maps into `levels/`.
+
+**Where files go:** with a project open, maps are read from and saved to `<project>/maps` and exported to `<project>/levels` (created on first save). The editor opens the project's first map, or a blank map if it has none. With no project open it starts blank and uses Monolith's own `maps/` and `levels/`. Switching projects reloads the Map tool for the new project, but a never-saved new map travels with you. Dropping a map `.lua` file only works for files inside `my_projects/`.
 
 New maps start with a grey **Default** tile type, a grey floor, and a dismissible **Start here** card (**Options > Hints** disables all first-run tips; **Got it** hides it for the current session).
 
@@ -36,7 +62,7 @@ New maps start with a grey **Default** tile type, a grey floor, and a dismissibl
 | **+ New Entity** (Entity / Select tools) | Creates a new entity type via dialog, selects it, and lets you click the grid to place instances |
 | **Edit type** / **Delete type** | Edits or removes user-created entity types (renaming updates placed entities; types currently in use on the map cannot be deleted) |
 
-Custom entity types persist inside the map file (`entity_types`) alongside built-in examples (`player_start`, `light`, `enemy_spawn`, etc.), while older maps preserve their own tile palettes.
+Custom entity types persist inside the map file (`entity_types`) alongside built-in examples (`player_start`, `light`, `enemy_spawn`, etc.), while older maps (`maps/demo.lua`, `maps/test_room.lua`) keep their own tile palettes. Tile types cannot be deleted yet.
 
 | Keys | Action |
 |------|--------|
@@ -56,61 +82,166 @@ Custom entity types persist inside the map file (`entity_types`) alongside built
 With `Entity` or `Select` active, the right panel lists entity types and provides a click-to-edit field inspector using the shell's one-line prompt. Switching tools preserves the open map.
 
 ## UI tool (full `ultimate_ui` editor)
-Runs the `ultimate_ui` template's complete demo—menus, loading screen, HUD, game canvas, and Textures/CRT options—using the template's own input handling with its sandbox attached (matching standalone `love . --sandbox`).
+Runs the `ultimate_ui` template's complete demo (menus, loading screen, HUD, game canvas, and Textures/CRT options) using the template's own input handling with its sandbox attached (matching standalone `love . --sandbox`). **It always previews Monolith's own `ultimate_ui/`, not the open project's menus.**
 
 | Key | What |
 |---|---|
 | `F1` / `` ` `` | Toggle help + state panel (`1`–`8` jump to screens) |
-| `F11` | Toggle **edit mode**: click text/buttons to edit text, colour (or rainbow), font, shape, roundness, position, and background; `Ctrl+E` exports the current page and `Ctrl+Shift+E` exports all pages to `exports/` |
+| `F11` | Toggle **edit mode**: click text/buttons to edit text, colour (or rainbow), font, shape, roundness, position, and background |
+| `Ctrl+E` / `Ctrl+Shift+E` | Export the current page / every page (see below) |
 | `F2` `F3` `F4` | Window size / fake gamepad / event log |
 | `F5` `F6` `F7` | Restart preview / auto-reload / loading-screen preview |
 | `F8` `F9` `F10` `F12` | Reset saves + edits (press twice) / open save folder / hide overlay / take screenshot |
 
-When no saved `F11` edits exist at preview startup and **Options > Hints** is On, a 3-page tip card appears in the top-left (page 1: `F1` widget menu, `F11` text edit, `F5` hot reload; page 2: `Ctrl+E` / `Ctrl+Shift+E` export; page 3: support assets such as backgrounds/sounds and `README.md`) with **BACK**, **NEXT**, and session-scoped **GOT IT** controls (`ultimate_ui/sandbox/tutorial.lua`). Keyboard shortcuts still pass through while the card is visible, and full sandbox details live in `ultimate_ui/sandbox/README.md`. Pressing `Esc` on the main menu or selecting `EXIT` returns to the previous tool, physical controllers are forwarded, `Alt+1..3` and `Ctrl+,` remain active, sandbox hooks wrap only the UI tool's callbacks, and `suite/paths.lua` maps legacy `ultimate_ui.ui_state` requires to `ultimate_ui/src/`.
+### Exports are a dual write
+Every export file is written **twice**:
+
+1. **Into the open project**, at the same relative path the template expects, e.g. `my_projects/<name>/ultimate_ui/ui/main_menu.lua`. This is the drop-in install: nothing to copy by hand. Edited text pages export as one file, `ultimate_ui/ui/page_texts.lua`.
+2. **A backup copy** in `<Monolith>/ultimate_ui/exports/`, using the same layout (e.g. `ultimate_ui/exports/ultimate_ui/ui/main_menu.lua`).
+
+With **no project open** only the backup is written. If a write next to `main.lua` fails, the backup falls back to the save folder (`F9` opens it). After every export the Code explorer refreshes, so the file is visible immediately. The status bar shows whether exports go to `<project> + backup` or `backup only (no project)`.
+
+When no saved `F11` edits exist at preview startup and **Options > Hints** is On, a 3-page tip card appears in the top-left with **BACK**, **NEXT**, and session-scoped **GOT IT** controls (`ultimate_ui/sandbox/tutorial.lua`; wording in `PAGES`). Page 1: `F1` widget menu, `F11` text edit, `F5` hot reload. Page 2: `Ctrl+E` / `Ctrl+Shift+E` export. Page 3: support assets (backgrounds, sounds) and `README.md`. Keyboard shortcuts still pass through while the card is visible, and full sandbox details live in `ultimate_ui/sandbox/README.md`.
+
+Pressing `Esc` on the main menu or selecting `EXIT` returns to the previous tool, physical controllers are forwarded, `Alt+1..4` and `Ctrl+,` remain active, sandbox hooks wrap only the UI tool's callbacks, and `suite/paths.lua` maps legacy `ultimate_ui.ui_state` requires to `ultimate_ui/src/`.
+
+## Build tool (`.love` packer)
+Switch with `Alt+4` (or **Run > Build .love...** in Code). It packs the open project into `<name>.love`, which is a plain ZIP with `main.lua` at its root. Run the result with `love MyGame.love`, or fuse it with the LÖVE executable for a standalone build.
+
+| Key / button | Action |
+|---|---|
+| `B` / `Enter` | Build the `.love` |
+| `R` / `F5` | Rescan the project |
+| `O` | Choose the output folder (absolute path; empty = back to the default) |
+| `C` | Copy the output path to the clipboard |
+| Mouse wheel | Scroll the lists |
+
+The screen shows the project name, the `conf.lua` summary (title, window size, LÖVE version), the output path, **what will be packed** (counts by kind and per top-level folder), and **what is left out and why**. After a build it reports the file count and archive size plus any warnings.
+
+**Output folder:** by default `<Monolith>/build/<project>/` (already in `.gitignore`). A folder chosen with `O` is remembered per project in `monolith_build.txt` in the save folder. The file name is the project name with unsafe characters replaced by `_`.
+
+**Unsaved work blocks the build.** The packer reads files from disk, so save in Code and Map first.
+
+### What goes in (allowlist)
+A file is packed only if it is something a running LÖVE game can use. Everything else is never looked at, so nothing needs to be listed to keep it out.
+
+| Packed | Rule |
+|---|---|
+| `main.lua` (required) and `conf.lua` | At the project root |
+| Code | any `.lua` file, anywhere (game code, `maps/`, `levels/`, `ultimate_ui/ui/`) |
+| Assets | images (`png jpg jpeg bmp tga dds`), sound/music (`ogg wav mp3 flac xm mod it s3m`), video (`ogv`), fonts (`ttf otf fnt ttc`), shaders (`glsl frag vert`), **inside a folder** |
+| Data | `json csv tsv txt dat xml`, **inside a folder** |
+| Licences | `LICENSE`, `COPYING` and similar, any extension |
+
+Left out: root-level non-code files (put an image in `assets/` to ship it), `README.md`, anything hidden (a name starting with `.`, such as `.git`), logs, archives, and unknown file types. These folders are refused outright even though their `.lua` files would pass: `ultimate_ui/sandbox/`, `ultimate_ui/exports/`, `exports/`, `tests/`, `test/`, `build/`, `builds/`, `dist/`, `my_projects/`, `node_modules/`. A folder that is Monolith itself (has `suite/shell.lua`) is refused entirely.
+
+### Checks
+* The build fails if there is no `main.lua`, or if `main.lua` or `conf.lua` has a Lua syntax error. A syntax error in any other `.lua` file is a warning.
+* A missing `conf.lua` is a warning (LÖVE will use its defaults).
+* `main.lua` / `conf.lua` that `require` Monolith's `suite/` or mention `ultimate_ui/sandbox` get a warning, since those are not packed (guard sandbox use with `UI.hasSandbox()`).
+* The archive is read back and its CRC checked before anything is written, so a broken `.love` is never left behind.
+* Limits: 20,000 files, 16 folder levels. Entries are stored without compression (`suite/zip.lua`, pure Lua).
 
 ## Explorer (Code tool sidebar)
 The Code tool includes a collapsible left-hand file explorer dock.
 
 | Section | Shows |
 |---|---|
-| `MY-PROJECT` (open project) | Foldable tree for `my_projects/<name>/`: click files to open, `*` indicates unsaved changes, active file highlighted. When no project is open, lists projects so clicking one opens it. |
-| `EXPORTS (UI EDITOR)` | Lists files in `exports/` generated by `Ctrl+E` / `Ctrl+Shift+E`; clicking opens a file directly in Code where `Ctrl+S` saves changes back. |
+| `<PROJECT NAME>` (open project) | Foldable tree of `my_projects/<name>/`: click files to open, `*` indicates unsaved changes, active file highlighted. An empty project shows a hint (`Ctrl+N`, then Save As). |
+| `MY_PROJECTS` (no project open) | Lists every project; clicking one opens it |
+| `EXPORTS (UI EDITOR)` | Lists the **backup copies** in `ultimate_ui/exports/`. Clicking opens a file in Code, and `Ctrl+S` saves it back to the backup folder only. The project's own copy is in the project tree above |
 
-Click folders or section headers to fold/unfold, scroll with the mouse wheel, drag the right border to resize, and toggle visibility with `Ctrl+B` or **View > Explorer**. Image, font, and sound assets appear greyed out and do not open in the editor. The tree auto-refreshes (including files created via Save As or UI export within ~1.5s) and restricts access to the open project and `exports/`.
+Click folders or section headers to fold/unfold, scroll with the mouse wheel, drag the right border to resize, and toggle visibility with `Ctrl+B` or **View > Explorer**. Image, font, and sound assets appear greyed out and do not open in the editor. Hidden entries (names starting with `.`, except `.gitignore`) and `.git`, `node_modules`, `build`, `dist`, `.idea` and `.vscode` are not shown. The tree auto-refreshes (about every 1.5s, on project change, and after UI exports) and is limited to the open project and the backup exports folder. Rename, delete and new-folder are not implemented.
 
 ## Code tool features & shortcuts
 Top menus (**File**, **Edit**, **View**, **Run**, **Options**) can be clicked or opened via `Alt+F`, `Alt+E`, `Alt+R`, and `Alt+O` (navigate with arrow keys + `Enter` / `Left` / `Right`, close with `Esc`):
 
-* **File:** New (`Ctrl+N`), Open... (`Ctrl+O`), Save (`Ctrl+S`), Save As... (`Ctrl+Shift+S`, creating missing parent directories as needed)
+* **File:** New File (`Ctrl+N`), New Project... (`Ctrl+Shift+N`), Open... (`Ctrl+O`), Save (`Ctrl+S`), Save As... (`Ctrl+Shift+S`), Show Projects Folder
 * **Edit:** Find (`Ctrl+F`), Find Next (`F3`), Replace (`Ctrl+H`), Find in Files (`Ctrl+Shift+F`), Go to Line (`Ctrl+G`), Autocomplete (`Ctrl+Space`)
 * **View:** Explorer (`Ctrl+B`), Refresh Explorer, Show/Hide Panel
-* **Run:** Run Project (`F5`), Restart (`Ctrl+F5`), Stop (`Shift+F5`), Show/Hide Panel (``Ctrl+` ``), Next Error/Result (`F8`)
-* **Options (`Alt+O`):** Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, and **Hints** (`On` / `Off`, persisted in `monolith_code_options.txt` as `hints=on|off`, while session **Got it** dismissals are not saved)
+* **Run:** Run Project (`F5`), Restart (`Ctrl+F5`), Stop (`Shift+F5`), Show/Hide Panel (``Ctrl+` ``), Next Error/Result (`F8`), Build .love... (`Alt+4`)
+* **Options (`Alt+O`):** Code Color, Suite Themes, Suite Font, Map Editor Font, Suite Font Size, Map Editor Themes, and **Hints** (`On` / `Off`, persisted in `monolith_code_options.txt` as `hints=on|off`, while session **Got it** dismissals are not saved)
 
-Additional shortcuts include `Ctrl+P` (fuzzy file open), `Ctrl+W` (close tab; twice to discard unsaved changes), `Ctrl+E` (jump to `file:line` from an error on the clipboard), `Ctrl+PgUp/PgDn` (switch open files), `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (zoom), and dragging a file onto the window to open it. Files are read and written directly via `io.open` on the real project path, preserving CRLF line endings.
+Additional shortcuts include `Ctrl+P` (fuzzy file open in the open project), `Ctrl+W` (close tab; twice to discard unsaved changes), `Ctrl+E` (jump to `file:line` from an error on the clipboard), `Ctrl+PgUp/PgDn` (switch open files), `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (zoom), and dragging a file onto the window to open it (only files inside `my_projects/`). Files are read and written directly via `io.open` on the real project path, preserving CRLF line endings, and external changes are picked up about once a second.
 
+* **Scrollbar:** a plain vertical bar on the far right edge of the editor. Drag the thumb, or click the track to jump there; the mouse wheel still works as before. The track and thumb are mixed from the active theme's own background and text colors (brighter on hover, brighter again while dragging), so they match every Suite theme, and a theme can override them with `scrollTrack`, `scrollThumb`, `scrollThumbHover` and `scrollThumbActive`. The text never runs underneath the bar, and the thumb only appears when the file is longer than the window.
 * **Find, Replace & Project Search:** All three use smart-case matching (all-lowercase ignores case; any uppercase letter enforces case sensitivity). In `Ctrl+H`, `Enter` replaces all occurrences in the current file as a single undo step, while `Shift+Enter` replaces the next match and keeps the prompt open. `Ctrl+Shift+F` searches text files across the project (including unsaved buffers) and populates the **Search** tab in the bottom panel, where clicking an entry or pressing `F8` / `Shift+F8` jumps to the match.
-* **Run & Console:** `F5` saves open files and launches `love <project>` as a separate process, streaming `stdout` and `stderr` into the **Console** tab. Clickable `file:line` error lines and `F8` jump to reported error locations, a toast notifies you on the first reported game error, `Ctrl+F5` restarts, `Shift+F5` stops, and switching projects stops any running game. Internally, `glue.startGame` writes a launcher script into the save folder and tails `run.log`.
+* **Run & Console:** `F5` saves open files and launches `love <project>` as a separate process, streaming `stdout` and `stderr` into the **Console** tab. It needs an open project with a `main.lua`. Clickable `file:line` error lines and `F8` jump to reported error locations, a toast notifies you on the first reported game error, `Ctrl+F5` restarts, `Shift+F5` stops, and switching projects stops any running game. Internally, `glue.startGame` writes a launcher script into the save folder (PowerShell + `.bat` on Windows, `sh` elsewhere) and tails `run.log`.
 * **Autocomplete:** Triggers automatically after two characters or after `.` / `:`, or manually with `Ctrl+Space`, drawing from Lua keywords/stdlib, LÖVE 11 APIs (such as `love.graphics.`), identifiers in open files, and a background index of `.lua` files in the project. Use `Up`/`Down` to select, `Tab` to accept, `Enter` to accept only after `Up`/`Down` navigation (preserving normal newlines), and `Esc` to dismiss; it does not trigger inside strings or comments.
+
+## Sounds (Code and Map tools)
+Five short sounds in `assets/` give the Code and Map tools some feedback. They are wired in `suite/sfx.lua`; the UI tool and `ultimate_ui/` keep their own sounds and never use these.
+
+| File | Plays when |
+|---|---|
+| `typing_clicks.ogg` | a character is typed in the Code editor, or in a prompt opened from the Code / Map tool (Save As, Find, tile / entity dialogs, field inspector) |
+| `backspacing_clicks.ogg` | Backspace removes something in the Code editor, or is pressed in one of those prompts |
+| `syntax_error_save.ogg` | a file is saved in Code but has a syntax error (plays instead of `filesave.ogg`) |
+| `filesave.ogg` | a file is saved in Code, a map is saved, or a map is exported to `levels/` |
+| `delete_close_error.ogg` | a Code tab is closed, a Map entity or custom entity type is deleted, or either tool shows an error toast (including "unsaved changes" warnings and failed saves) |
+| `hintdismiss.ogg` | **Got it** is pressed on the Map tool's Start here card |
+
+Typing and backspace each use a single voice at normal pitch: every keystroke interrupts the previous click and restarts the sound from the beginning. A missing file or no audio device just means silence. There is no Options toggle yet; set `sfx.enabled = false` (or `sfx.volume`) in `suite/sfx.lua` to mute or change the level.
+
+## Typical workflow
+1. **Code:** `Ctrl+Shift+N` to create a project, `Ctrl+N` then `Ctrl+Shift+S` to save `main.lua` (and `conf.lua`), `F5` to run it.
+2. **Map:** `Alt+2`, build a map, `Ctrl+S` (to `<project>/maps`) and `Ctrl+G` (to `<project>/levels`).
+3. **UI:** `Alt+3`, `F11` to edit, `Ctrl+Shift+E` to export. The files land in `<project>/ultimate_ui/ui/`.
+4. **Build:** save everything, `Alt+4`, check the packed / left-out lists, `B`. Your game is in `build/<project>/<project>.love`.
+
+## Status and known gaps
+* **Platforms:** developed and run on Windows and Linux; macOS is untested (`Cmd` is treated as `Ctrl`).
+* **Project, Build and the dual-write export** were written and checked against the mock-LÖVE tests, not yet run in a real LÖVE window. The Windows run launcher is likewise unproven, and run output can arrive buffered on some platforms.
+* Shell-outs remain for folder creation (`os.execute`) and for the Run launcher / Stop (`taskkill`, `kill`), which can flash a console on Windows.
+* `Save As` assigns the new path before confirming the write succeeded.
+* The UI tool previews Monolith's own `ultimate_ui/`, not the open project's menus.
+* No project rename, delete, or new-folder; no split view; no project-settings view for `conf.lua`; no new-project template.
+* Map: layers are still z-based; no tile-type delete, multi-select, or region copy/paste; custom entity types have no props.
+* Tools do not talk to each other yet (no entity-to-script jump, no asset browser).
 
 ## Project layout
 ```text
 main.lua            registers tools, forwards love.* callbacks to suite/shell
 conf.lua            window settings
-suite/shell.lua     tool bar, status bar, toasts, prompt, fault isolation, quit guard (TOOL CONTRACT at top)
-suite/glue.lua      LÖVE adapter: host, draw, fs, mods, clip stack, font, editorRoot vs projectRoot, recent projects
+suite/shell.lua     tool bar, status bar, toasts, prompt, settings menu, project switching, fault isolation, quit guard (TOOL CONTRACT at top)
+suite/glue.lua      LÖVE adapter: host, draw, fs, mods, clip stack, font, my_projects access, run launcher, exports + build helpers
+suite/project.lua   the one active-project table (paths, conf.lua, file access, UI export mirror) with the no-project fallback
+suite/build.lua     .love packer core: allowlist rules, scan, checks, build
+suite/zip.lua       pure Lua ZIP writer + checking reader
+suite/explorer.lua  Code tool file explorer sidebar
+suite/themes.lua    Suite and Map Editor colour themes
 suite/prompt.lua    pure Lua modal one-line input + fuzzy list
+suite/sfx.lua       Code / Map tool sounds (loads the .ogg files from assets/)
 suite/paths.lua     require() resolution fix-up for ultimate_ui/src
-suite/tools/*.lua   code, map, ui tool integrations
+suite/fonts/        bundled UI font
+suite/tools/*.lua   code, map, ui, build tool integrations
 code/               pure Lua Buffer, Lexer, Errors, View, Workspace, Console, Search, Complete
-map2d/              2D map editor (editor.lua) + map core (map, history, entities, surfaces, routes)
-maps/  levels/      edited maps and exported levels
-ultimate_ui/        UI template + sandbox (`FULLSCREEN` defaults ON and supports `other_settings.syncFullscreen`)
-tests/              test suites for code, suite (mock LÖVE), map2d, ui tool/tutorial, and code options
+map2d/              2D map editor (editor.lua) + map core (map, history, entities, surfaces, routes, raycast)
+ultimate_ui/        UI template + sandbox (`FULLSCREEN` defaults ON and supports `other_settings.syncFullscreen`); exports/ holds backup copies
+assets/             Monolith's own sound effects (see Sounds)
+my_projects/        your projects (one folder each)
+maps/  levels/      Monolith's own maps and exported levels (the no-project fallback)
+build/              default .love output (git-ignored)
+tests/              test suites (see below)
 ```
 
 New tools can be added by creating a tool module under `suite/tools/` and registering it with `Shell.register(...)` in `main.lua`.
 
+## Tests
+Run from the repository folder with no LÖVE installed (mock `love`): `texlua tests/test_<name>.lua` (`luajit` also works). Last run:
+
+| Suite | Result |
+|---|---|
+| `test_code`, `test_code_explorer`, `test_explorer`, `test_map2d`, `test_build` | all pass (284, 5, 46, 181, 134) |
+| `test_demo_project` | all pass (94) |
+| `test_sfx` | all pass (16) |
+| `test_ui_tool` | all pass (24) |
+| `test_ui_editor`, `test_ui_pages`, `test_ui_shape`, `test_ui_selection_visibility` | all pass |
+| `test_code_options` | 89 pass, **2 fail** (default font size expectation is out of date) |
+| `test_ui_tutorial` | 39 pass, **2 fail** (expects older page 1 wording; see `PAGES` in `tutorial.lua`) |
+| `test_suite` | **stale**: its mock still assumes the old open-any-folder project model, so many project/fs checks fail and it stops at line 335 |
+
 ## Planned updates
 * **Multi-Monitor support** is planned.
 * **Map editor support for running raw file types from Tiled or similar formats** is coming before `0.1.0`.
+* Make the UI tool project-aware (preview the open project's own menus), a new-project template, and file rename/delete in the explorer.

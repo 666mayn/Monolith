@@ -33,6 +33,7 @@
 local glue = require("suite.glue")
 local paths = require("suite.paths")
 local Prompt = require("suite.prompt")
+local sfx = require("suite.sfx")
 local unpack = unpack or table.unpack
 
 local Shell = {}
@@ -479,11 +480,15 @@ end
 
 ------------------------------------------------------------------------ input --
 
+-- typing sounds belong to the Code and Map tools only (the UI tool has its own sounds)
+local function sfxTool() return active and (active.id == "code" or active.id == "map") end
+
 local function pruneprompt() if prompt and prompt.closed then prompt = nil end end
 
 function Shell.keypressed(key, sc, isrepeat)
   local mods = glue.mods()
   if prompt then
+    if key == "backspace" and sfxTool() then sfx.play("backspace") end
     prompt:keypressed(key, mods)
     pruneprompt()
     return
@@ -519,7 +524,10 @@ function Shell.keyreleased(key, sc)
 end
 
 function Shell.textinput(t)
-  if prompt then prompt:textinput(t); return end
+  if prompt then
+    if sfxTool() and t and t ~= "" and not t:find("%c") then sfx.play("typing") end
+    prompt:textinput(t); return
+  end
   if settings.open then return end
   if active then call(active, "textinput", t) end
 end

@@ -192,31 +192,28 @@ RANDOM NOTES
           reload key is F5 (and auto-reload on save, F6), so page 1 says F5. Change PAGES[1] if you meant something else.
   - DONE: Added Options > Hints (On / Off) in the Code tool, Added Hints for Map Editor and Ultimate UI Editor 
   	- DEV-NOTE: updates will be cross-applied in some sort of way this upcoming week to my Ultimate_UI_Editor standalone repo, and the G3D-Map-Editor repo as well, and for the map editor, the applications of the updates will look a bit different, considering it is a native in-project 3D map editor as opposed to a 2D map editor in a superposition to the project, so it's the other way around compared... It will then need some care when merging the code... And as a result may take a bit longer.
-  	
-  	
-  	
-  	
-Focus for Nov 30 2026...
 
-Focus Version 1: Original Human Vision
-
-1. Shared project & asset state: Having the coding hub, map editor, and UI editor all read/write against the exact same active project folder (see: 3.)
-
-2. Clean export/runtime separation: Ensuring a game built inside Monolith only packages the lightweight runtime loaders it actually needs—without dragging the Monolith into any final builds, we need to have a way to CLEANLY export a finished build... perhaps a project builder tool (Tool 4?) that compiles your build with love2d as a .love file?
-
-3. When wiring up EXPORTS (UI EDITOR) in the Code Explorer so that it instantly goes into open projects, making the drop-in workflow completely zero-copy, write it to make a back-up copy ultimate_ui/exports/
-
-Focus Version 2: AI Detail Version
-
-1. Shared Active Project Context
-  - Single source of truth: Hold one active project table (root_path, name, maps_dir, ui_dir, assets_dir, config) that Code, Map, and UI all read from when opening, saving, or listing files.
-  - No-project fallback: When no project is loaded ([no project]), fall back cleanly to Monolith's working/sandbox paths so standalone testing still works.
-
-2. Zero-Copy UI Export + Backup (ultimate_ui/exports/)
-  - Dual-write on export: When a project is open and you export in the UI editor (Ctrl+E), write directly into <project>/ui/... (matching the drop-in structure your runtime loaders expect) and simultaneously write a timestamped or latest backup copy to ultimate_ui/exports/.
-  - Instant visibility in Code Explorer: Refreshing the project/UI tree on export makes the updated file immediately visible and editable in Code with zero manual copying.
-
-3. Clean .love Packer / Build Tool (Tool 4)
-  - Allowlist over blocklist: Packaging only what a game needs—main.lua, conf.lua, game code/assets, exported UI/map files, and lightweight runtime modules—is safer than trying to exclude every editor file, test folder, or temporary cache.
-  - .love archive creation: In LÖVE, a .love file is just a standard ZIP archive containing main.lua at the root (using love.filesystem.mount or a clean file collector/ZIP writer targeting your chosen output folder).
-  - Dedicated tab or menu action: Making it a dedicated Build / Export tab (4 Build or Alt+4) or Run / Build .love action keeps final packaging isolated from live editor state.
+-- 11/30 --
+  - DONE: Code tool scroll bar (code/view.lua, CodeView). Far-right vertical bar: drag the thumb or click the track.
+          Colors are mixed from the theme's own bg + text (CodeView.scrollColors) so it blends with every Suite theme with no per-theme
+          work; a theme CAN set scrollTrack / scrollThumb / scrollThumbHover / scrollThumbActive to override. The track width is always
+          reserved (text clips before it, autocomplete popup avoids it); the thumb only shows when the file overflows.
+          Tests: "scrollbar" block in tests/test_code.lua (234 -> 284), incl. a check over every shipped theme.
+  - DONE: Demo project "Gem Run" in my_projects/demo_project/: main.lua (app shell + the five minute tour in its header comment),
+          game.lua (world), conf.lua, maps/demo_level.lua (generated with the Map serializer, so it is a real Map tool file).
+          The game READS the map at run time: pickup = gem, enemy_spawn enemy="guard" patrols waypoint route "patrol" (by order),
+          other enemy types wander. BREAK_ON_PURPOSE in main.lua is the Console error-jump demo.
+          DEV-NOTE: the folder used to hold demo_main.lua / demo_game.lua placeholders; a project needs a plain main.lua (glue refuses
+          folders without one), so they were replaced.
+          Tests: tests/test_demo_project.lua (mock love). NOT yet run in a real LOVE window.
+  - DONE: Gem Run now runs entirely on the Ultimate UI template (my_projects/demo_project/ultimate_ui/): main menu, pause, Settings (keyboard,
+          controller, options, textures), HUD (title + GEMS / SCORE / LIVES / TIME through ui.drawHUD) and a new end-of-run page
+          (ui/result_screen.lua, "{game.resultTitle}" / "{game.resultLine}" bindings). The hand-drawn title screen, HUD, pause and
+          win / lose text are gone, and PLAY goes straight into the run (no loading screen, no "press space").
+          The old demo_*.lua UI exports are now the live pages (main_menu.lua, pause_menu.lua, hud_screen.lua, menu_background.lua,
+          all_fonts.lua, page_texts.lua). F11 edits exported with Ctrl+Shift+E overwrite those files, so they show up in the game on restart.
+          The project carries its own copy of the template (no sandbox / intro_clips / exports). main.lua installs the same
+          "ultimate_ui.<name> -> ultimate_ui/src/<name>.lua" fallback searcher that suite/paths.lua gives Monolith, since a packed game has no suite/.
+          DEV-NOTE: the game starts windowed: UI.init() applies the saved FULLSCREEN row, so main.lua puts the window mode back and syncs the row.
+          DEV-NOTE: menus are click-only by the template's design (Space / Enter on the main menu do nothing); gamepad A works.
+          DEV-NOTE: game.lua draws with depth now (shadows, lit wall tops, checker floor, faceted gems, enemies and player with eyes, patrol route).
