@@ -1,3 +1,43 @@
+## Screenshots
+
+Click any image to view it full size.
+
+### Code tool
+
+**Editing a project file**
+
+![Code tool editing a project file](reference_screenshots/monolith_codesuite_codeedit_example.png)
+
+**Themes**
+
+| Onyx (default) | Midnight | Graphite |
+|:---:|:---:|:---:|
+| ![Code tool, Onyx (default) theme](reference_screenshots/monolith_codingsuite_onyx_default.png) | ![Code tool, Midnight theme](reference_screenshots/monolith_codingsuite_midnight.png) | ![Code tool, Graphite theme](reference_screenshots/monolith_codingsuite_graphite.png) |
+
+| Ember | Forest | Plum |
+|:---:|:---:|:---:|
+| ![Code tool, Ember theme](reference_screenshots/monolith_codingsuite_ember.png) | ![Code tool, Forest theme](reference_screenshots/monolith_codingsuite_forest.png) | ![Code tool, Plum theme](reference_screenshots/monolith_codingsuite_plum.png) |
+
+### Map tool
+
+**Themes**
+
+| Onyx (default) | Midnight | Graphite |
+|:---:|:---:|:---:|
+| ![Map tool, Onyx (default) theme](reference_screenshots/monolith_mapsuite_onyx_default.png) | ![Map tool, Midnight theme](reference_screenshots/monolith_mapsuite_midnight.png) | ![Map tool, Graphite theme](reference_screenshots/monolith_mapsuite_graphite.png) |
+
+| Ember | Forest | Plum |
+|:---:|:---:|:---:|
+| ![Map tool, Ember theme](reference_screenshots/monolith_mapsuite_ember.png) | ![Map tool, Forest theme](reference_screenshots/monolith_mapsuite_forest.png) | ![Map tool, Plum theme](reference_screenshots/monolith_mapsuite_plum.png) |
+
+### UI tool
+
+| Main menu | Settings menu | Keybinds menu |
+|:---:|:---:|:---:|
+| ![UI tool, main menu](reference_screenshots/monolith_uisuite_mainmenu.png) | ![UI tool, settings menu](reference_screenshots/monolith_uisuite_settingsmenu.png) | ![UI tool, keybinds menu](reference_screenshots/monolith_uisuite_keybindsmenu.png) |
+
+---
+
 # MONOLITH-V0.0.6-ALPHA
 
 One LÖVE window, four tools. Run with `love .` (LÖVE 11.5).
