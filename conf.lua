@@ -13,8 +13,12 @@ function love.conf(t)
     t.window.vsync     = 1
 
     -- Monolith always opens fullscreen (borderless, at the desktop resolution).
-    -- F11 / Alt+Enter toggles it; `love . --windowed` starts windowed instead.
+    -- Fullscreen is toggled in the MONOLITH settings menu (Ctrl+,); `love . --windowed` starts windowed instead.
     t.window.fullscreen     = true
     t.window.fullscreentype = "desktop"
 
+    -- Pop-out tool windows (libs/multidisplay): a tool window is this same program started with --md-child=<tool>.
+    -- Keep this LAST: for such a window it turns fullscreen / console off and places it on its monitor.
+    -- In the main window it does nothing. If the library cannot load, Monolith simply starts without pop-out windows.
+    pcall(function() require("libs.multidisplay").conf(t) end)
 end

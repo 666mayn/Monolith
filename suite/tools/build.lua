@@ -67,19 +67,9 @@ local function rescan()
   stale = true
 end
 
--- tools with unsaved work that belongs to the project (the build reads the files on disk)
+-- tools with unsaved work that belongs to the project, in EVERY window (the build reads the files on disk)
 local function unsaved()
-  local out = {}
-  for _, t in ipairs(shell.tools()) do
-    if t ~= B then
-      local f = t.blocksSwitch or t.dirty
-      if f then
-        local ok, d = pcall(f)
-        if ok and d then out[#out + 1] = t.title end
-      end
-    end
-  end
-  return out
+  return shell.unsaved(B.id)
 end
 
 local function build()

@@ -272,6 +272,14 @@ local toasts, prompts = {}, {}
 local shell = { toast = function(t, s, k) toasts[#toasts + 1] = { t, k } end, prompt = function(o) prompts[#prompts + 1] = o end,
   theme = setmetatable({}, { __index = function() return { 1, 1, 1, 1 } end }),
   tools = function() return { } end, tool = function() return nil end }
+-- Shell.unsaved mirrors the real one (suite/shell.lua): titles of tools, other than exceptId, whose blocksSwitch() is true
+shell.unsaved = function(exceptId)
+  local out = {}
+  for _, t in ipairs(shell.tools()) do
+    if t.id ~= exceptId and t.blocksSwitch and t.blocksSwitch() then out[#out + 1] = t.title end
+  end
+  return out
+end
 local BT = require("suite.tools.build")
 BT.load(shell)
 local drawn = {}

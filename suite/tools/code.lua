@@ -19,7 +19,7 @@
 --   Ctrl+B  show / hide the Explorer (left sidebar: your project's files + the UI editor's exports/)
 --   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
 --   Menus (top-left, or Alt+F / Alt+E / Alt+V / Alt+R / Alt+O): File, Edit, View, Run, Options
---   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints (see "options" below)
+--   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints, VSync, Frame Limit (see "options" below)
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
 --
 -- Sounds (assets/*.ogg via suite/sfx.lua): typing, backspace, save, and tab close / error toasts.
@@ -610,6 +610,9 @@ end
 -- Options > Map Editor Font   the typeface inside the Map tool only                  -- glue.lua "map" slot
 -- Options > Map Editor Themes the colors AROUND the map (panels, header, buttons); never the map itself
 -- Options > Hints             On / Off: the Map "Start here" card and the UI editor's 3-page tutorial (glue.hints)
+-- Options > VSync             On / Off (suite/framerate.lua). On = the display paces the window.
+-- Options > Frame Limit       60 / 144 / 240 / 360 / 500 fps. Only selectable while VSync is Off; there is no
+--                             "unlimited" choice (suite/framerate.lua explains why).
 -- Saved to monolith_code_options.txt in LÖVE's save folder.
 
 local View = code.View
@@ -622,6 +625,7 @@ local function scale(c, k, a) return { clamp01(c[1] * k), clamp01(c[2] * k), cla
 
 local themes = require("suite.themes")
 local MapTool = require("suite.tools.map")
+local FrameRate = require("suite.framerate")
 
 -- the parts of the code text that can be recolored: theme key(s) in code/view.lua
 local TOKENS = {
@@ -680,35 +684,46 @@ local function saveLook()
   for _, t in ipairs(TOKENS) do
     if look.colors[t.id] then lines[#lines + 1] = "color." .. t.id .. "=" .. toHex(look.colors[t.id]) end
   end
+  for _, l in ipairs(FrameRate.optionLines()) do lines[#lines + 1] = l end
   pcall(love.filesystem.write, OPTIONS_PATH, table.concat(lines, "\n") .. "\n")
+  if shell and shell.broadcast then shell.broadcast("settings") end     -- other windows re-read the file
 end
 
-local function loadLook()
+local function loadLook(reload)
   look = { theme = "onyx", mapTheme = "onyx", colors = {} }
-  glue.setHints(true)
   local ok, text = pcall(function()
     if love.filesystem.getInfo(OPTIONS_PATH) then return love.filesystem.read(OPTIONS_PATH) end
   end)
+  local savedVSync, savedLimit
+  local hints, suiteFont, mapFont, fontSize = true, nil, nil, glue.DEFAULT_SIZE
   if ok and text then
     for line in text:gmatch("[^\r\n]+") do
       local k, v = line:match("^([%w_.]+)=(.+)$")
-      if k == "theme" then look.theme = themeById(v).id
+      if k == "vsync" then savedVSync = v
+      elseif k == "framelimit" then savedLimit = v
+      elseif k == "theme" then look.theme = themeById(v).id
       elseif k == "maptheme" then look.mapTheme = themeById(v).id
-      elseif k == "hints" then glue.setHints(v ~= "off")
-      elseif k == "suitefont" then
-        -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
-        -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
-        if v ~= "boldpixels" then glue.setFontChoice("suite", v) end
-      elseif k == "mapfont" then glue.setFontChoice("map", v); MapTool.refreshFont()
-      elseif k == "fontsize" then
-        local n = tonumber(v)
-        if n then glue.setFontSize(n); relayout(); MapTool.refreshFont() end
+      elseif k == "hints" then hints = (v ~= "off")
+      -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
+      -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
+      elseif k == "suitefont" then if v ~= "boldpixels" then suiteFont = v end
+      elseif k == "mapfont" then mapFont = v
+      elseif k == "fontsize" then fontSize = tonumber(v) or fontSize
       elseif k and k:match("^color%.") then
         local id, c = k:sub(7), parseHex(v)
         for _, t in ipairs(TOKENS) do if t.id == id and c then look.colors[id] = c end end
       end
     end
   end
+  -- Only what really changed is applied, so a reload (another window changed an option) does not rebuild fonts
+  -- or bring back a hint card that was put away with GOT IT.
+  if not reload then glue.setHints(true) end
+  if glue.hintsOn() ~= hints then glue.setHints(hints) end
+  if glue.fontChoice.suite ~= suiteFont then glue.setFontChoice("suite", suiteFont) end
+  if glue.fontChoice.map ~= mapFont then glue.setFontChoice("map", mapFont); MapTool.refreshFont() end
+  if glue.fontSize ~= fontSize then glue.setFontSize(fontSize); relayout(); MapTool.refreshFont() end
+  -- limit first, then VSync: anything unreadable becomes On / 60, never "unlimited"
+  FrameRate.restore(savedVSync, savedLimit)
   applyLook()
 end
 
@@ -807,6 +822,39 @@ local function hintItems()
   }
 end
 
+-- Options > VSync: On = the display paces the window. Off = Monolith paces it to the Frame Limit below.
+local function setVSyncOption(on)
+  local ok, why = FrameRate.setVSync(on)
+  saveLook()
+  if not ok then shell.toast("VSync: " .. tostring(why or "the display did not take the VSync change") .. " (Frame Limit " .. FrameRate.limit() .. " is holding the speed)", 5, "error"); return end
+  shell.toast(on and "VSync on" or ("VSync off - Frame Limit " .. FrameRate.limit() .. " fps"), 2.5)
+end
+
+local function vsyncItems()
+  local on = FrameRate.vsyncOn()
+  return {
+    { label = "On",  key = on and "current" or "",     enabled = true, run = function() setVSyncOption(true) end },
+    { label = "Off", key = (not on) and "current" or "", enabled = true, run = function() setVSyncOption(false) end },
+  }
+end
+
+-- Options > Frame Limit: 60 / 144 / 240 / 360 / 500. Every row is only enabled while VSync is Off
+-- (and FrameRate.setLimit refuses it again if anything else tries). There is no unlimited row.
+local function setFrameLimitOption(n)
+  local ok, why = FrameRate.setLimit(n)
+  if not ok then shell.toast(tostring(why), 4, "error"); return end
+  saveLook()
+  shell.toast("Frame Limit " .. n .. " fps", 2.5)
+end
+
+local function frameLimitItems()
+  local items, cur, free = {}, FrameRate.limit(), FrameRate.limitSelectable()
+  for _, n in ipairs(FrameRate.LIMITS) do
+    items[#items + 1] = { label = n .. " fps", key = cur == n and "current" or "", enabled = free, run = function() setFrameLimitOption(n) end }
+  end
+  return items
+end
+
 -- the 12 fonts of ultimate_ui/fonts/, for one font slot ("suite" or "map")
 local function fontItems(slot)
   local items, cur = {}, glue.fontIdOf(slot)
@@ -866,6 +914,10 @@ local MENUS = {
     { label = "Suite Font Size",    key = "", enabled = true, sub = fontSizeItems },
     { label = "Map Editor Themes",  key = "", enabled = true, sub = mapThemeItems },
     { label = "Hints",              key = glue.hintsOn() and "On" or "Off", enabled = true, sub = hintItems },
+    { label = "VSync",              key = FrameRate.vsyncOn() and "On" or "Off", enabled = true, sub = vsyncItems },
+    { label = "Frame Limit",        key = FrameRate.limitSelectable() and tostring(FrameRate.limit()) or "",
+      enabled = FrameRate.limitSelectable(), sub = frameLimitItems,
+      note = "Frame Limit needs VSync Off (Options > VSync > Off). It is " .. FrameRate.limit() .. " fps while you use VSync." },
   } end },
 }
 
@@ -927,6 +979,8 @@ local function runMenuItem(k, i)
       for j = #menu.subs, k, -1 do menu.subs[j] = nil end
       if k == 1 then menu.sel = i else menu.subs[k - 1].sel = i end
       menu.subs[k] = { sel = firstEnabled(it.sub()) }
+    elseif it.note then
+      shell.toast(it.note, 3)               -- a greyed-out row can say why it is greyed out
     end
     return
   end
@@ -1517,6 +1571,81 @@ end
 
 -- exposed for other tools (e.g. "open this script from the map editor")
 function Code.open(path) return openPath(path) end
+
+---------------------------------------------------------------- pop-out windows --
+-- The options file was changed in another window (shell.listen "settings"): read it again.
+function Code.reloadOptions()
+  if not ws then return end
+  loadLook(true)
+end
+
+-- a file dropped on another window's UI: open it here if it is inside the open project
+function Code.openDropped(path)
+  if type(path) == "string" and glue.relPath(path) then openPath(path) end
+end
+Code.remote = { open = true, refreshExplorer = true, openDropped = true }
+Code.window = { width = 1280, height = 800 }
+
+-- Moves the tool to another window: open files with their cursor and scroll, unsaved text, the bottom panel, the
+-- running game. Text is only included for files with unsaved changes (and untitled ones). Undo history stays behind.
+function Code.snapshot()
+  local s = { docs = {}, panel = { open = panel.open, tab = panel.tab }, explorer = explorer and explorer.open or false,
+              lastFind = lastFind, lastSearch = lastSearch, console = {} }
+  for _, d in ipairs(ws.docs) do
+    local b = d.buffer
+    local rec = { path = d.path or false, title = d.title or false, cl = b.cl, cc = b.cc, scrollY = d.view.scrollY,
+                  active = (d == ws.active), modified = b:isModified() }
+    if rec.modified or not d.path then rec.text = b:getText() end
+    s.docs[#s.docs + 1] = rec
+  end
+  local first = math.max(1, #runC.lines - 199)
+  for i = first, #runC.lines do
+    local l = runC.lines[i]
+    s.console[#s.console + 1] = { text = l.text, kind = l.kind, file = l.file or false, line = l.line or false }
+  end
+  if run.running and run.job then
+    s.run = { log = run.job.log, pid = run.job.pid, offset = run.job.offset, root = run.job.root, stopping = run.stopping }
+  end
+  return s
+end
+
+function Code.restore(s)
+  if type(s) ~= "table" then return end
+  for i = #ws.docs, 1, -1 do ws:close(ws.docs[i], true) end
+  local active
+  for _, rec in ipairs(s.docs or {}) do
+    local d
+    if rec.path then d = ws:open(rec.path) else d = ws:newFile(""); d.title = rec.title or d.title end
+    if d then
+      local b = d.buffer
+      if type(rec.text) == "string" and rec.text ~= b:getText() then
+        b:setTextUndoable(rec.text)
+        if rec.modified then b.savedGroup = -1 end          -- unsaved text arrives as unsaved text
+      end
+      b:setCursor(rec.cl or 1, rec.cc or 0)
+      d.view.scrollY = rec.scrollY or 0
+      if rec.active then active = d end
+    end
+  end
+  if #ws.docs == 0 then ws:newFile(SCRATCH) end
+  ws.active = active or ws.docs[#ws.docs]
+  if type(s.panel) == "table" then panel.open, panel.tab = s.panel.open and true or false, s.panel.tab == "search" and "search" or "console" end
+  if explorer and s.explorer ~= nil then explorer.open = s.explorer and true or false end
+  lastFind, lastSearch = tostring(s.lastFind or ""), tostring(s.lastSearch or "")
+  runC:clear()
+  for _, l in ipairs(s.console or {}) do runC:add(l.text, l.kind, l.file or nil, l.line or nil) end
+  if type(s.run) == "table" and s.run.log and s.run.pid then
+    run.job = { log = s.run.log, pid = s.run.pid, offset = s.run.offset or 0, root = s.run.root }
+    run.running, run.stopping, run.restart, run.announced, run.tail = true, s.run.stopping or 0, false, true, 0
+  else
+    run.job, run.running, run.stopping, run.restart = nil, false, 0, false
+  end
+  relayout()
+end
+-- the rows a top menu would show right now ("File", "Edit", "View", "Run", "Options"); nil for an unknown name
+function Code.menuItems(name)
+  for _, m in ipairs(MENUS) do if m.name == name then return m.items() end end
+end
 function Code.workspace() return ws end
 -- also for tests / other tools: the run state and the two panel consoles
 function Code.console() return runC end

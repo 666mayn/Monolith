@@ -219,8 +219,7 @@ local function boot()
         exportDir = glue.EXPORTS,
         exportMirror = function(rel, text) return Project.writeUiExport(rel, text) end,
         onExported = function()
-          local code = shell and shell.tool("code")
-          if code and code.refreshExplorer then code.refreshExplorer() end
+          if shell then shell.callTool("code", "refreshExplorer") end     -- Code may live in another window
         end,
         onRestart = function(reason)
           if shell then shell.toast("UI preview restarted (" .. tostring(reason) .. ")", 2.5, "ok") end
@@ -243,6 +242,19 @@ function UI_TOOL.load(sh) shell = sh end
 -- fullscreen toggled from the Monolith settings menu: keep the template's FULLSCREEN row truthful
 function UI_TOOL.fullscreenChanged(on)
   if ready and other_settings and other_settings.syncFullscreen then other_settings.syncFullscreen(on) end
+end
+
+-- Pop-out windows: the editor's state (screen, panels, F11 edits) is kept in the session file of the save folder, which
+-- every window shares. So a snapshot only has to make sure that file is current; restore() restarts the preview from it.
+function UI_TOOL.snapshot()
+  if ready and H and H.quit then pcall(H.quit) end       -- the sandbox saves its session here
+  return { screen = (ready and menu_input and menu_input.getCurrentScreenName()) or false }
+end
+
+-- Never saves anything: this copy may be an old one that was waiting in the other window.
+function UI_TOOL.restore()
+  ready, H = false, nil          -- enter() boots again and reads the saved session
+  UI_TOOL.fullscreen = false
 end
 
 function UI_TOOL.enter()

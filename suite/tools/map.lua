@@ -92,6 +92,37 @@ end)
 
 function Map.load(sh) shell = sfx.wrap(sh) end
 
+-- Pop-out windows: where the map editor is (file, unsaved edits, camera). The map text is only sent when it has
+-- unsaved changes (or has no file yet); otherwise the other window opens the file. Undo history stays behind.
+function Map.snapshot()
+  if not ed then return nil end
+  local s = { path = ed.path or false, modified = ed:isModified(), tool = ed.tool, layer = ed.layer, cur = ed.cur,
+              cam = { x = ed.cam.x, y = ed.cam.y, zoom = ed.cam.zoom }, grid = ed.showGrid, isolate = ed.isolate }
+  if s.modified or not ed.path then s.text = ed.map:serialize() end
+  return s
+end
+
+function Map.restore(s)
+  if type(s) ~= "table" then return end
+  if not ed then create() end
+  local m
+  if type(s.text) == "string" then
+    m = MapCore.deserialize(s.text, s.path and tostring(s.path):match("([^/]+)%.lua$") or "untitled")
+  elseif s.path then
+    m = MapCore.load(s.path)
+  end
+  if m then
+    ed:setMap(m, s.path or nil)
+    if s.modified then ed.savedVersion = -1 end            -- unsaved edits arrive as unsaved edits
+  end
+  if type(s.cam) == "table" then ed.cam.x, ed.cam.y, ed.cam.zoom = s.cam.x or ed.cam.x, s.cam.y or ed.cam.y, s.cam.zoom or ed.cam.zoom end
+  if s.tool then pcall(ed.setTool, ed, s.tool) end
+  if type(s.layer) == "number" then ed.layer = s.layer end
+  if type(s.cur) == "number" then ed.cur = math.max(1, math.min(#ed.map.palette, s.cur)) end
+  if s.grid ~= nil then ed.showGrid = s.grid end
+  if s.isolate ~= nil then ed.isolate = s.isolate end
+end
+
 -- an edited map that was never saved belongs to no project yet: it travels to the next one
 local function unsavedNew() return ed ~= nil and ed.path == nil and ed:isModified() end
 

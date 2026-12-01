@@ -9,6 +9,11 @@
 
 local Shell = require("suite.shell")
 
+-- The main loop is Monolith's own so the Frame Limit (Code > Options > VSync / Frame Limit) is enforced after
+-- every frame. See suite/framerate.lua.
+local FrameRate = require("suite.framerate")
+love.run = FrameRate.run
+
 Shell.register(require("suite.tools.code"))
 Shell.register(require("suite.tools.map"))
 Shell.register(require("suite.tools.ui"))

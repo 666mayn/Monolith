@@ -51,7 +51,35 @@ One LÖVE window, four tools. Run with `love .` (LÖVE 11.5).
 
 Start in a specific tool with `love . --tool=code|map|ui|build`. Everything needed is included in the repository folder.
 
-Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicated fullscreen hotkey (`F11`, `F1`, and `Alt+Enter` are reserved for the active tool). Open Monolith settings via **MONOLITH** (top-right) or `Ctrl+,` to toggle Fullscreen, or launch with `love . --windowed`. The UI tool's `FULLSCREEN` setting mirrors the actual window state.
+Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicated fullscreen hotkey (`F11`, `F1`, and `Alt+Enter` are reserved for the active tool). Open Monolith settings via **MONOLITH** (top-right) or `Ctrl+,` to toggle Fullscreen, or launch with `love . --windowed`. The UI tool's `FULLSCREEN` setting mirrors the actual window state. Tool windows (below) never start fullscreen.
+
+## Pop-out windows (multi-monitor)
+Any tool can leave the main window and live in its own window, on any monitor. LÖVE 11 has one window per process, so each tool window is a second instance of Monolith started with `--md-child=<tool>` and synced to the main window over `127.0.0.1` (`suite/popout.lua`, on top of `libs/multidisplay/`). A window only ever runs the tool it owns.
+
+| How | What |
+|---|---|
+| `Alt+W` | Pop the active tool out into its own window, or bring it back |
+| Window icon on a tool tab | Same, for that tool |
+| Middle-click a tool tab | Same, for that tool |
+| **MONOLITH** settings (`Ctrl+,`) | **Pop out / Bring back the active tool**, **Dock all windows**, **Reopen windows on start** |
+| In a tool window: `Alt+W`, the X, or closing the window | Returns the tool to the main window |
+
+* While a tool is away, its tab in the main window shows "`<tool>` is in its own window" with **Bring back** and **Focus** buttons.
+* Code and Map carry their state across (open files, cursors and unsaved text; the map being edited, camera and layer); the UI tool restarts its preview from its saved session file. A tool that cannot carry its state is refused a pop-out (with a toast) while it holds unsaved work, so nothing is lost.
+* The open project, unsaved-work markers, theme and option changes, hint dismissals and the quit warning are shared by every window. Opening a project is blocked while a tool in **any** window has unsaved project work, and **Build** refuses to pack while a tool in any window does.
+* If a tool window's process dies, the main window takes the tool back. Closing the main window closes the tool windows.
+* Window positions and which tools were open are remembered in `monolith-windows.dat` in LÖVE's save folder.
+* If no socket library is available the feature switches itself off and nothing else changes.
+
+**Verification status:** the bridge is tested over real local sockets inside one process (`tests/test_popout.lua`). Real second processes, docking, a killed tool window and an unsaved Code edit surviving the round trip were checked by hand in LÖVE under a virtual display. **Not yet checked:** a real multi-monitor setup, Windows / macOS launching, and clicking the tab icon, `Alt+W` and the settings rows with a real mouse and keyboard. `tests/test_shell_popout.lua` covers only the shell's own gating (unsaved-work reporting, refusals, `Alt+W` routing, quit guard, settings rows), not the window-spawning paths.
+
+## VSync and Frame Limit
+**Code > Options > VSync / Frame Limit** (saved as `vsync=` / `framelimit=` in `monolith_code_options.txt`; `suite/framerate.lua`).
+
+* **VSync On** (default): the display paces the window and Frame Limit is greyed out.
+* **VSync Off**: Monolith paces itself to the **Frame Limit**: 60, 144, 240, 360 or 500 fps. There is no unlimited setting, and anything unreadable in the options file becomes On / 60.
+* If the display refuses a VSync change, the Frame Limit keeps the speed capped and a toast says so.
+* Limits above 60 are only checked against the mock clock so far; a real high-refresh monitor has not been tried.
 
 ## Projects
 A **project** is a folder inside Monolith's own `my_projects/` folder (`my_projects/<name>/`). Everything the editor does to a game happens inside the open project. Monolith **starts with no project open** and does not reopen the last one.
@@ -200,7 +228,7 @@ Top menus (**File**, **Edit**, **View**, **Run**, **Options**) can be clicked or
 * **Edit:** Find (`Ctrl+F`), Find Next (`F3`), Replace (`Ctrl+H`), Find in Files (`Ctrl+Shift+F`), Go to Line (`Ctrl+G`), Autocomplete (`Ctrl+Space`)
 * **View:** Explorer (`Ctrl+B`), Refresh Explorer, Show/Hide Panel
 * **Run:** Run Project (`F5`), Restart (`Ctrl+F5`), Stop (`Shift+F5`), Show/Hide Panel (``Ctrl+` ``), Next Error/Result (`F8`), Build .love... (`Alt+4`)
-* **Options (`Alt+O`):** Code Color, Suite Themes, Suite Font, Map Editor Font, Suite Font Size, Map Editor Themes, and **Hints** (`On` / `Off`, persisted in `monolith_code_options.txt` as `hints=on|off`, while session **Got it** dismissals are not saved)
+* **Options (`Alt+O`):** Code Color, Suite Themes, Suite Font, Map Editor Font, Suite Font Size, Map Editor Themes, **Hints** (`On` / `Off`, persisted in `monolith_code_options.txt` as `hints=on|off`, while session **Got it** dismissals are not saved), **VSync** and **Frame Limit** (see above)
 
 Additional shortcuts include `Ctrl+P` (fuzzy file open in the open project), `Ctrl+W` (close tab; twice to discard unsaved changes), `Ctrl+E` (jump to `file:line` from an error on the clipboard), `Ctrl+PgUp/PgDn` (switch open files), `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (zoom), and dragging a file onto the window to open it (only files inside `my_projects/`). Files are read and written directly via `io.open` on the real project path, preserving CRLF line endings, and external changes are picked up about once a second.
 
@@ -242,8 +270,11 @@ Typing and backspace each use a single voice at normal pitch: every keystroke in
 ## Project layout
 ```text
 main.lua            registers tools, forwards love.* callbacks to suite/shell
-conf.lua            window settings
-suite/shell.lua     tool bar, status bar, toasts, prompt, settings menu, project switching, fault isolation, quit guard (TOOL CONTRACT at top)
+conf.lua            window settings (tool windows: not fullscreen, no console)
+suite/shell.lua     tool bar, status bar, toasts, prompt, settings menu, project switching, pop-out windows, fault isolation, quit guard (TOOL CONTRACT at top)
+suite/popout.lua    pop-out bridge: host / tool-window sockets, snapshots, dirty flags, project sync, remote calls, window layout file
+suite/framerate.lua VSync + Frame Limit pacer and Monolith's own love.run
+libs/multidisplay/  multi-display library (dock, layout, sync, spawn); licence in licenses/LICENSE-multidisplay
 suite/glue.lua      LÖVE adapter: host, draw, fs, mods, clip stack, font, my_projects access, run launcher, exports + build helpers
 suite/project.lua   the one active-project table (paths, conf.lua, file access, UI export mirror) with the no-project fallback
 suite/build.lua     .love packer core: allowlist rules, scan, checks, build
@@ -274,7 +305,11 @@ Run from the repository folder with no LÖVE installed (mock `love`): `texlua te
 |---|---|
 | `test_code`, `test_code_explorer`, `test_explorer`, `test_map2d`, `test_build` | all pass (284, 5, 46, 181, 134) |
 | `test_demo_project` | all pass (94) |
-| `test_sfx` | all pass (16) |
+| `test_framerate` | all pass (161) |
+| `test_code_framerate_menu` | all pass (57) |
+| `test_shell_popout` | all pass (29); shell-side pop-out gating, no process is started |
+| `test_popout` | all pass (112); uses real local sockets, so it needs LuaSocket (`texlua` has it) |
+| `test_sfx` | all pass (17) |
 | `test_ui_tool` | all pass (24) |
 | `test_ui_editor`, `test_ui_pages`, `test_ui_shape`, `test_ui_selection_visibility` | all pass |
 | `test_code_options` | 89 pass, **2 fail** (default font size expectation is out of date) |
@@ -282,6 +317,6 @@ Run from the repository folder with no LÖVE installed (mock `love`): `texlua te
 | `test_suite` | **stale**: its mock still assumes the old open-any-folder project model, so many project/fs checks fail and it stops at line 335 |
 
 ## Planned updates
-* **Multi-Monitor support** is planned.
+* Automated tests for the parts of pop-out windows that start or draw a second window (tab icon, placeholder, docking) and a real multi-process test.
 * **Map editor support for running raw file types from Tiled or similar formats** is coming before `0.1.0`.
 * Make the UI tool project-aware (preview the open project's own menus), a new-project template, and file rename/delete in the explorer.
