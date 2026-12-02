@@ -290,6 +290,7 @@ suite/sfx.lua       Code / Map tool sounds (loads the .ogg files from assets/)
 suite/paths.lua     require() resolution fix-up for ultimate_ui/src
 suite/fonts/        bundled UI font
 suite/tools/*.lua   code, map, ui, build tool integrations
+tools/profile_gc.lua  Patch-3 measuring tool (not a test): KB allocated per frame per tool, live memory over a long run, top allocation sites (`lua tools/profile_gc.lua 300 where`)
 suite/tools/code/   pieces of the Code tool split out of code.lua: options.lua (themes, colors, fonts, VSync, waves, saved options)
 code/               pure Lua Buffer, Lexer, Errors, View, Workspace, Console, Search, Complete
 map2d/              2D map editor (editor.lua) + map core (map, history, entities, surfaces, routes, raycast)
@@ -315,6 +316,7 @@ Run from the repository folder with no LÖVE installed (mock `love`): `texlua te
 | `test_shell_popout` | all pass (35); shell-side pop-out gating, no process is started |
 | `test_popout` | all pass (112); uses real local sockets, so it needs LuaSocket (`texlua` has it) |
 | `test_sfx` | all pass (17) |
+| `test_patch3` | all pass (36); Patch-3 garbage collection: trimmed code behaves exactly like the old code, undo-text cap, open/close and project-switch memory flat, per-frame allocation ceilings |
 | `test_patch2` | all pass (46); Patch-2 modularization: contracts of suite/runner.lua and suite/tools/code/options.lua, glue/code facades still delegate |
 | `test_patch1` | all pass (69); Patch-1 audit: atomic writes, path/folder guards, Save As state, build output folder, run-stop pid, workspace |
 | `test_ui_tool` | all pass (24) |

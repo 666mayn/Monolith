@@ -189,6 +189,8 @@ function glue.useFont(slot)
 end
 
 function glue.textWidth(s)
+  s = tostring(s)
+  if not s:find("[\128-\255]") then return #s * host.charWidth end     -- plain ASCII: one byte = one character, no allocation
   local n = 0
   for _ in tostring(s):gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1 end
   return n * host.charWidth
@@ -224,6 +226,9 @@ function draw.text(s, x, y, color)
   x, y = floor(x), floor(y + textDy)
   if monospaced then
     love.graphics.print(s, x, y)
+  elseif not s:find("[\128-\255]") then      -- plain ASCII: step by byte (no iterator, no new strings)
+    local cw, print = host.charWidth, love.graphics.print
+    for i = 1, #s do print(s:sub(i, i), x + (i - 1) * cw, y) end
   else
     local i, cw = 0, host.charWidth
     for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -251,12 +256,15 @@ function draw.frame(x, y, w, h, color, t)
   love.graphics.rectangle("fill", x + w - t, y + t, t, h - 2 * t)
 end
 
+local clipScratch = { 0, 0, 0, 0 }      -- applyScissor only reads it, so one table serves every clip call
 function draw.clip(x, y, w, h)
-  local r = { x, y, w, h }
+  local r = clipScratch
   if base then
-    local x1, y1 = max(r[1], base[1]), max(r[2], base[2])
-    local x2, y2 = min(r[1] + r[3], base[1] + base[3]), min(r[2] + r[4], base[2] + base[4])
-    r = { x1, y1, max(0, x2 - x1), max(0, y2 - y1) }
+    local x1, y1 = max(x, base[1]), max(y, base[2])
+    local x2, y2 = min(x + w, base[1] + base[3]), min(y + h, base[2] + base[4])
+    r[1], r[2], r[3], r[4] = x1, y1, max(0, x2 - x1), max(0, y2 - y1)
+  else
+    r[1], r[2], r[3], r[4] = x, y, w, h
   end
   applyScissor(r)
 end

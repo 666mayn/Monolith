@@ -22,7 +22,6 @@ Fixed (each has a test in tests/test_patch1.lua, test_build.lua or test_shell_po
 - A crashed (faulted) tool that held unsaved work is still reported by the quit guard / project switch / Build (last known answer kept).
 - Map.writeFile fallbacks check the write result and refuse ".." paths; gotoLine tolerates nil/NaN; popout layout file load is pcall-guarded; wavebg survives a nil canvas; filedropped(nil) is safe.
 Not fixed / for later patches: test_suite.lua is stale (old project model); test_code_options (4 fail) and test_ui_tutorial (2 fail) expectations are out of date; nothing here was run in a real LOVE window.
-DEVNOTE: TESTED ALL WINDOWS SEMI-THOROUGHLY, PASS
 
 ==== Monolith-Patch-2 DONE (first two slices): Modularization ====
 Method: one vertical slice at a time; the whole test suite was run before and after each slice and every result is identical to the pre-patch baseline (same pass/fail counts, same failing lines).
@@ -31,8 +30,27 @@ Split out:
 - suite/tools/code/options.lua (from suite/tools/code.lua "options"): Options.new{ palette, shell = fn, relayout = fn } -> load / save / look + the Options menu row builders. It reads no editor state and touches no globals; the shell is looked up lazily so it can be built before Code.load. code.lua keeps the menu table and calls it.
 New test: tests/test_patch2.lua (46 checks: both contracts, exit-line / pid handling, facade validation, damaged options file, env.relayout, early save).
 Deliberately NOT split (too many shared locals to cut without risk; revisit when a feature needs them): suite/shell.lua (tools list / active tool / popout are shared by almost every function), the rest of suite/tools/code.lua (menus, panel, find, run glue), glue.lua fonts + hints (state is read directly as glue.fontSize / glue.fontChoice / glue.hints by other files), code/buffer.lua.
-Candidates for the next slice: glue exports/ listing, code.lua menu bar drawing, shell settings dropdown
-Note:
-Nothing was moved or renamed, so there is nothing to delete from the old folder
-DEVNOTE: TESTED ALL WINDOWS SEMI-THOROUGHLY, PASS
+Candidates for the next slice: glue exports/ listing, code.lua menu bar drawing, shell settings dropdown.
+Nothing was moved or renamed, so there is nothing to delete from the old folder: copy the new/changed files over it (list in the patch notes).
+Still open from Patch-1, untouched here: test_suite.lua (stale), test_code_options (4 fail), test_ui_tutorial (2 fail), test_shell_popout (5 fail in this run), test_popout needs the `socket` library. Nothing here was run in a real LOVE window.
+
+==== Monolith-Patch-3 DONE: Garbage Collection (measured first, trimmed second) ====
+Measured with tools/profile_gc.lua (real update+draw loops of all four tools, no-allocation mock LOVE, collector stopped so every byte counts; Lua 5.3, so LuaJIT numbers will differ in size but not in where the churn is).
+Findings BEFORE any change:
+- No leaks at idle: live memory after a full collect was flat in every tool over 900 frames. Opening/closing 300 files and 10 project switches stay flat too (test_patch3). Console is capped (2000 lines), the autocomplete project index is keyed by path.
+- Hot-loop churn (KB allocated per frame):  Code idle 17.7 | Map idle 109.9 | Build idle 13.9 | typing a letter 272.
+- One unbounded thing: the undo history was capped by COUNT only (5000 steps). 150 whole-file edits of a 95 KB file held 28 MB, so 5000 would be ~900 MB.
+Changes (each kept behaviour identical; test_patch3 compares against the replaced code):
+- code/complete.lua: Complete.matches no longer builds a table or strings per candidate per keystroke (it was the 270 KB/keystroke). Scanned file texts are cached (last 8, bounded); a single open file's cached tables are used directly instead of copied.
+- suite/glue.lua: textWidth and draw.text take an ASCII fast path (no gmatch iterator / per-character strings); draw.clip reuses one scratch table.
+- map2d/editor.lua: the per-block shade colour is one reused table instead of a new table per visible block per frame.
+- code/buffer.lua: undo history also capped by TEXT held: Buffer.UNDO_MAX_BYTES = 16 MB, oldest steps dropped, newest always kept; byte count kept in step by edit / undo / redo / setText.
+AFTER (same machine, same script): Code idle 4.0 | Map idle 30 | Build idle 6.5 | typing a letter 9.5 KB per frame. Live memory still flat.
+Deliberately NOT done:
+- No collectgarbage() pause/step changes. The notes say "only with evidence": the mock cannot show frame-time stutter, and nothing measured showed a memory climb. Do this only after a real LOVE session shows hitches (watch collectgarbage("count") and dt).
+- Map still allocates ~30 KB/frame (hit-test tables rebuilt each frame in Editor:addHit + the small {hint, modal} tables callers pass). Pooling them is the next step if the Map tool ever stutters.
+- Console:add shifts up to 2000 entries per new line once full (CPU, not garbage); table.move would be faster but LuaJIT (LOVE) has none.
+- UI tool and Build tool: remaining churn is small (9 / 6.5 KB per frame), left alone.
+Caveat: the per-frame ceilings in test_patch3 (Code idle < 10 KB, typing < 60 KB) are loose guards sized for Lua 5.3; if a different Lua counts higher, loosen them rather than the code.
+Nothing here was run in a real LOVE window.
 

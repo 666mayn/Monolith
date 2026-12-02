@@ -91,6 +91,9 @@ end
 
 ------------------------------------------------------------------- new --
 
+-- most text the undo history may hold per buffer (see Buffer:_edit)
+Buffer.UNDO_MAX_BYTES = 16 * 1024 * 1024
+
 function Buffer.new(text, opts)
   opts = opts or {}
   return setmetatable({
@@ -98,7 +101,7 @@ function Buffer.new(text, opts)
     cl = 1, cc = 0, goal = 0,         -- cursor (+ remembered column for up/down)
     al = nil, ac = nil,               -- selection anchor, nil = no selection
     unit = opts.indent or "    ",     -- one indent level ("\t" works too)
-    undoStack = {}, redoStack = {},
+    undoStack = {}, redoStack = {}, undoBytes = 0,   -- undoBytes: text held by undoStack (see UNDO_MAX_BYTES)
     groupCounter = 0, openGroup = nil, noMerge = true, savedGroup = 0,
     version = 0, listeners = {},
   }, Buffer)
@@ -114,7 +117,7 @@ function Buffer:getLine(n) return self.lines[n] end
 function Buffer:setText(text)
   self.lines = splitLines(text or "")
   self.cl, self.cc, self.goal, self.al, self.ac = 1, 0, 0, nil, nil
-  self.undoStack, self.redoStack = {}, {}
+  self.undoStack, self.redoStack, self.undoBytes = {}, {}, 0
   self.openGroup, self.noMerge, self.savedGroup = nil, true, 0
   self.version = self.version + 1
   for _, fn in ipairs(self.listeners) do fn(1) end
@@ -222,9 +225,16 @@ function Buffer:_edit(l1, c1, l2, c2, text, kind)
   entry.after = self:_cursorState()
   local st = self.undoStack
   st[#st + 1] = entry
+  self.undoBytes = self.undoBytes + #old + #text
   self.redoStack = {}
   self.noMerge = false
-  if #st > 5000 then table.remove(st, 1) end
+  if #st > 5000 then local gone = table.remove(st, 1); self.undoBytes = self.undoBytes - #gone.old - #gone.new end
+  -- Patch-3: the 5000-entry cap alone does not bound memory (150 whole-file edits of a 95 KB file held 28 MB).
+  -- Also cap the TEXT held: drop the oldest steps, but always keep the newest one.
+  while self.undoBytes > Buffer.UNDO_MAX_BYTES and #st > 1 do
+    local gone = table.remove(st, 1)
+    self.undoBytes = self.undoBytes - #gone.old - #gone.new
+  end
   return el, ec
 end
 
@@ -259,6 +269,7 @@ function Buffer:undo()
     local e = st[#st]
     if not e or e.group ~= gid then break end
     st[#st] = nil
+    self.undoBytes = self.undoBytes - #e.old - #e.new
     local el, ec = advance(e.l1, e.c1, e.new)
     self:_raw(e.l1, e.c1, el, ec, e.old)
     self.redoStack[#self.redoStack + 1] = e
@@ -280,6 +291,7 @@ function Buffer:redo()
     local el, ec = advance(e.l1, e.c1, e.old)
     self:_raw(e.l1, e.c1, el, ec, e.new)
     self.undoStack[#self.undoStack + 1] = e
+    self.undoBytes = self.undoBytes + #e.old + #e.new
     last = e
   end
   self:_restoreCursor(last.after)

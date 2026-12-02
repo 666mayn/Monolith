@@ -143,21 +143,56 @@ function Index:remove(path) self.files[path] = nil end
 function Index:count() local n = 0 for _ in pairs(self.files) do n = n + 1 end return n end
 
 -- Candidates -------------------------------------------------------------------------------
+-- Allocation-free (Patch-3): this runs once per candidate name on every keystroke, so it creates no strings or tables.
+local byte = string.byte
+local function lowerByte(b) if b >= 65 and b <= 90 then return b + 32 end return b end
+local function isUpper(b) return b >= 65 and b <= 90 end
+
 local function matches(name, prefix, lp)
   if prefix == "" then return 0 end
-  if name:sub(1, #prefix) == prefix then return 3 end          -- exact-case prefix
-  if name:lower():sub(1, #prefix) == lp then return 2 end      -- case-insensitive prefix
-  -- camel/snake humps: "dt" matches drawTiles / draw_tiles (2+ characters)
-  if #prefix >= 2 then
-    local humps = { name:sub(1, 1) }
-    for i = 2, #name do
-      local ch, prev = name:sub(i, i), name:sub(i - 1, i - 1)
-      if prev == "_" and ch ~= "_" or (ch:match("%u") and not prev:match("%u")) then humps[#humps + 1] = ch end
+  local np = #prefix
+  if name:find(prefix, 1, true) == 1 then return 3 end         -- exact-case prefix
+  local nn = #name
+  if nn >= np then                                              -- case-insensitive prefix
+    local same = true
+    for i = 1, np do
+      if lowerByte(byte(name, i)) ~= byte(lp, i) then same = false; break end
     end
-    if table.concat(humps):lower():sub(1, #prefix) == lp then return 1 end
+    if same then return 2 end
+  end
+  -- camel/snake humps: "dt" matches drawTiles / draw_tiles (2+ characters).
+  -- The humps are the first letter plus every letter after "_" or every capital that follows a non-capital;
+  -- the prefix has to match the first #prefix of them, in order.
+  if np >= 2 then
+    if lowerByte(byte(name, 1)) ~= byte(lp, 1) then return nil end
+    local j = 2
+    for i = 2, nn do
+      if j > np then break end
+      local ch, prev = byte(name, i), byte(name, i - 1)
+      if (prev == 95 and ch ~= 95) or (isUpper(ch) and not isUpper(prev)) then
+        if lowerByte(ch) ~= byte(lp, j) then return nil end
+        j = j + 1
+      end
+    end
+    if j > np then return 1 end
   end
   return nil
 end
+
+-- The last few scanned texts, so a file that did not change since the previous keystroke is not scanned again.
+-- Bounded (8 entries, oldest dropped) so old file contents are never kept alive.
+local scanCache, SCAN_CACHE_MAX = {}, 8
+local function cachedScan(text)
+  for i = 1, #scanCache do
+    local e = scanCache[i]
+    if e.text == text then return e.names, e.members end
+  end
+  local names, members = scan(text)
+  scanCache[#scanCache + 1] = { text = text, names = names, members = members }
+  if #scanCache > SCAN_CACHE_MAX then table.remove(scanCache, 1) end
+  return names, members
+end
+function Complete.clearScanCache() scanCache = {} end
 
 -- opts: index, live (list of text strings of the open files, scanned fresh), limit, self (word being typed is excluded)
 function Complete.candidates(prefix, ctx, opts)
@@ -177,14 +212,21 @@ function Complete.candidates(prefix, ctx, opts)
     else e = { text = name, kind = kind, score = score }; found[name] = e; out[#out + 1] = e end
   end
 
-  local live = { names = {}, members = {} }
-  if opts.live then
-    for _, text in ipairs(opts.live) do
-      local n, m = scan(text)
-      for w, c in pairs(n) do live.names[w] = (live.names[w] or 0) + c end
-      for o, t in pairs(m) do
-        live.members[o] = live.members[o] or {}
-        for w, c in pairs(t) do live.members[o][w] = (live.members[o][w] or 0) + c end
+  -- live names/members of the open files; they are only READ below, so a single file's cached tables are used as they are
+  local live
+  if opts.live and #opts.live == 1 then
+    local n, m = cachedScan(opts.live[1])
+    live = { names = n, members = m }
+  else
+    live = { names = {}, members = {} }
+    if opts.live then
+      for _, text in ipairs(opts.live) do
+        local n, m = cachedScan(text)
+        for w, c in pairs(n) do live.names[w] = (live.names[w] or 0) + c end
+        for o, t in pairs(m) do
+          live.members[o] = live.members[o] or {}
+          for w, c in pairs(t) do live.members[o][w] = (live.members[o][w] or 0) + c end
+        end
       end
     end
   end

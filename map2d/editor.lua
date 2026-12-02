@@ -1137,8 +1137,12 @@ function Editor:refresh()
   self.top, self.topKeys, self.topZ = top, keys, topZ
 end
 
+-- one scratch colour: the only caller hands it straight to d.rect, which reads it at once (no table per block per frame)
+local shadeScratch = { 0, 0, 0, 1 }
 local function shaded(c, k, a)
-  return { c[1] * k, c[2] * k, c[3] * k, a or 1 }
+  local t = shadeScratch
+  t[1], t[2], t[3], t[4] = c[1] * k, c[2] * k, c[3] * k, a or 1
+  return t
 end
 
 function Editor:addHit(x, y, w, h, click, extra)
