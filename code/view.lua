@@ -471,6 +471,9 @@ function CodeView:draw(d, theme)
   local sl, sc, el, ec = b:selection()
 
   d.rect(self.x, self.y, self.w, self.h, theme.bg)
+  -- optional decoration between the background and the text (the host sets CodeView.underlay; nil = nothing)
+  local underlay = self.underlay or CodeView.underlay
+  if underlay then underlay(self.x + gw, self.y, self.w - gw - sbw, self.h) end
   d.clip(self.x + gw, self.y, self.w - gw - sbw, self.h)
 
   local m1l, m1c, m2l, m2c = self:matchBracket()

@@ -19,7 +19,7 @@
 --   Ctrl+B  show / hide the Explorer (left sidebar: your project's files + the UI editor's exports/)
 --   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
 --   Menus (top-left, or Alt+F / Alt+E / Alt+V / Alt+R / Alt+O): File, Edit, View, Run, Options
---   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints, VSync, Frame Limit (see "options" below)
+--   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints, VSync, Frame Limit, Background Waves (see "options" below)
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
 --
 -- Sounds (assets/*.ogg via suite/sfx.lua): typing, backspace, save, and tab close / error toasts.
@@ -35,6 +35,7 @@ local Search = code.Search
 local Complete = code.Complete
 local Explorer = require("suite.explorer")
 local sfx = require("suite.sfx")              -- satisfaction sounds (typing, backspace, save, close/delete/error)
+local WaveBG = require("suite.wavebg")        -- soft moving wave pattern behind the editor text (GPU, see wavebg.lua)
 
 local Code = { id = "code", title = "Code" }
 
@@ -616,6 +617,8 @@ end
 -- Saved to monolith_code_options.txt in LÖVE's save folder.
 
 local View = code.View
+-- the wave pattern sits between the editor's background and its text (the tint follows the Suite Theme)
+View.underlay = function(x, y, w, h) WaveBG.draw(x, y, w, h, C.line) end
 local OPTIONS_PATH = "monolith_code_options.txt"
 
 local function copyColor(c) return { c[1], c[2], c[3], c[4] or 1 } end
@@ -677,7 +680,8 @@ local function applyLook()
 end
 
 local function saveLook()
-  local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "hints=" .. (glue.hintsOn() and "on" or "off") }
+  local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "hints=" .. (glue.hintsOn() and "on" or "off"),
+                  "waves=" .. WaveBG.level() }
   if glue.fontChoice.suite then lines[#lines + 1] = "suitefont=" .. glue.fontChoice.suite end
   if glue.fontChoice.map then lines[#lines + 1] = "mapfont=" .. glue.fontChoice.map end
   if glue.fontSize ~= glue.DEFAULT_SIZE then lines[#lines + 1] = "fontsize=" .. glue.fontSize end
@@ -696,6 +700,7 @@ local function loadLook(reload)
   end)
   local savedVSync, savedLimit
   local hints, suiteFont, mapFont, fontSize = true, nil, nil, glue.DEFAULT_SIZE
+  local waves = "subtle"
   if ok and text then
     for line in text:gmatch("[^\r\n]+") do
       local k, v = line:match("^([%w_.]+)=(.+)$")
@@ -704,6 +709,7 @@ local function loadLook(reload)
       elseif k == "theme" then look.theme = themeById(v).id
       elseif k == "maptheme" then look.mapTheme = themeById(v).id
       elseif k == "hints" then hints = (v ~= "off")
+      elseif k == "waves" then waves = v
       -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
       -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
       elseif k == "suitefont" then if v ~= "boldpixels" then suiteFont = v end
@@ -724,6 +730,7 @@ local function loadLook(reload)
   if glue.fontSize ~= fontSize then glue.setFontSize(fontSize); relayout(); MapTool.refreshFont() end
   -- limit first, then VSync: anything unreadable becomes On / 60, never "unlimited"
   FrameRate.restore(savedVSync, savedLimit)
+  if not WaveBG.setLevel(waves) then WaveBG.setLevel("subtle") end
   applyLook()
 end
 
@@ -822,6 +829,21 @@ local function hintItems()
   }
 end
 
+-- Options > Background Waves: the moving line pattern behind the Code editor text (GPU)
+local function setWaves(id)
+  WaveBG.setLevel(id); saveLook()
+  shell.toast("Background waves: " .. id, 2)
+end
+
+local function waveItems()
+  local items = {}
+  for _, l in ipairs(WaveBG.levels) do
+    items[#items + 1] = { label = l.name, key = WaveBG.level() == l.id and "current" or "", enabled = true,
+                          run = function() setWaves(l.id) end }
+  end
+  return items
+end
+
 -- Options > VSync: On = the display paces the window. Off = Monolith paces it to the Frame Limit below.
 local function setVSyncOption(on)
   local ok, why = FrameRate.setVSync(on)
@@ -918,6 +940,7 @@ local MENUS = {
     { label = "Frame Limit",        key = FrameRate.limitSelectable() and tostring(FrameRate.limit()) or "",
       enabled = FrameRate.limitSelectable(), sub = frameLimitItems,
       note = "Frame Limit needs VSync Off (Options > VSync > Off). It is " .. FrameRate.limit() .. " fps while you use VSync." },
+    { label = "Background Waves",   key = (WaveBG.level():gsub("^%l", string.upper)), enabled = true, sub = waveItems },
   } end },
 }
 
@@ -1323,6 +1346,7 @@ function Code.draw(x, y, w, h)
     cur.view.focused = not menu.open
     cur.view:draw(d)
   else
+    WaveBG.draw(x, y + 2 * th, w, h - 2 * th - panelH(), C.line)
     local msg = { "No file open", "", "Ctrl+N        new file", "Ctrl+Shift+N  new project", "Ctrl+O        open from a project", "Ctrl+B        show / hide the Explorer", "Alt+F         File menu" }
     for i, line in ipairs(msg) do
       d.text(line, x + 40, y + 2 * th + 40 + (i - 1) * host.lineHeight, i == 1 and C.text or C.dim)

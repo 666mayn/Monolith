@@ -73,6 +73,10 @@ Any tool can leave the main window and live in its own window, on any monitor. L
 
 **Verification status:** the bridge is tested over real local sockets inside one process (`tests/test_popout.lua`). Real second processes, docking, a killed tool window and an unsaved Code edit surviving the round trip were checked by hand in LÖVE under a virtual display. **Not yet checked:** a real multi-monitor setup, Windows / macOS launching, and clicking the tab icon, `Alt+W` and the settings rows with a real mouse and keyboard. `tests/test_shell_popout.lua` covers only the shell's own gating (unsaved-work reporting, refusals, `Alt+W` routing, quit guard, settings rows), not the window-spawning paths.
 
+## Background Waves (Code only)
+A faint, slowly drifting contour-line pattern sits behind the Code editor's text (`suite/wavebg.lua`). It is drawn by the GPU: a shader renders anti-aliased lines into a half-resolution canvas (about 30 times a second) that is stretched and tinted with the active Suite Theme accent, so it blends with every theme. The Map, UI and Build tools never touch it, and nothing runs while another tool is active.
+**Code > Options > Background Waves**: Off / Subtle (default) / Medium (saved as `waves=` in `monolith_code_options.txt`). If the shader cannot be built the pattern silently stays off.
+
 ## VSync and Frame Limit
 **Code > Options > VSync / Frame Limit** (saved as `vsync=` / `framelimit=` in `monolith_code_options.txt`; `suite/framerate.lua`).
 
