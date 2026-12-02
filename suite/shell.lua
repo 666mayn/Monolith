@@ -702,8 +702,15 @@ local function quitChild()
   local own = byId[popout:ownTool()]
   if not own or childBoot then popout:finishChild(nil); return false end
   local snap, why = popout:takeSnapshot(own.id)
-  if snap == false and not popout.closeAsked then
+  if snap == false then
     -- unsaved work that has no way to reach the main window
+    if popout.closeAsked then
+      -- The main window asked for the tool back ("Bring back", Dock all windows). Never discard work on someone
+      -- else's say-so: stay open and tell the main window, which stops waiting for this window to leave.
+      popout:refuseClose(why)
+      Shell.toast(why .. " - the main window asked for this tool back", 6, "error")
+      return true
+    end
     if quitArmed > 0 then popout:finishChild(nil); return false end
     quitArmed = 4
     Shell.toast(why .. " - close again to discard it", 5, "error")

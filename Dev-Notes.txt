@@ -1,0 +1,3 @@
+- tested by humans, works great... Look for bugs, large bugs only, kill them
+
+- after large bugs are handled, and fixed, we need to audit

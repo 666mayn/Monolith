@@ -411,6 +411,16 @@ function Popout:control(name, data)
   elseif data.cmd == "snapshot" and type(data.snap) == "table" then
     local n = encodedSize(data.snap)
     if n and n <= Popout.MAX_SNAPSHOT then self.snaps[name] = data.snap end
+  elseif data.cmd == "refuse" then
+    -- The window was asked to close but holds unsaved work that cannot travel, so it stayed open (see
+    -- refuseClose). Stay "windowed": cutting it loose at the dock deadline would throw that work away.
+    local st = self.state[name]
+    if st and st.status == "docking" then
+      st.status, st.deadline = "windowed", nil
+      if self.cb.changed then safe(self.cb.changed, name, "windowed") end
+      local why = type(data.why) == "string" and data.why:sub(1, 300) or nil
+      note(self, why or (titleOf(self, name) .. " has unsaved work that cannot move - save it in its window first"), "error")
+    end
   end
 end
 
@@ -583,6 +593,16 @@ end
 function Popout:isReady() return self.role == "host" or self.ready == true end
 
 ---------------------------------------------------------------------- quit --
+
+-- child: the main window asked this window to close (dock), but the tool holds unsaved work that cannot be handed
+-- over (no snapshot, or one over MAX_SNAPSHOT). The window stays open and the main window is told, so it stops
+-- waiting for the window to leave. The next close is the user's own and goes through the normal discard warning.
+function Popout:refuseClose(why)
+  self.closeAsked = false
+  if self.store and not self.store.closed then
+    self.store:send({ cmd = "refuse", why = type(why) == "string" and why or nil })
+  end
+end
 
 -- child: the window is closing. Sends the tool's last state to the main window, then leaves.
 function Popout:finishChild(snap)

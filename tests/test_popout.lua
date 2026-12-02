@@ -231,6 +231,37 @@ c2.store.conn:close("crash")                           -- no goodbye, no snapsho
 ok("a crash docks the tool", until_({ host }, function() return host:status("code") == "docked" end))
 eq("and the last safety snapshot is restored", restored[#restored].snap.files[1], "safety.lua")
 
+-- ------------------------------------- a window that cannot hand its work back refuses to close --
+-- (unsaved work the snapshot cannot carry, e.g. over MAX_SNAPSHOT): the window stays open, the main window stops waiting
+launched = {}
+host:popOut("code")
+local rc = Popout.new{ love = love, socket = socket, tools = tools, callbacks = childCb, args = launched[1].args }
+rc:start()
+ok("code window up again", until_({ host, rc }, function() return host:status("code") == "windowed" end))
+host:dock("code")
+eq("host waits for the window to leave", host:status("code"), "docking")
+ok("the window hears the request", until_({ host, rc }, function() return rc.closeAsked == true end))
+rc:refuseClose("Save Code first - its unsaved work cannot move to another window")
+eq("the window forgets the request", rc.closeAsked, false)
+ok("the host stops waiting and the tool stays in its window", until_({ host, rc }, function() return host:status("code") == "windowed" end))
+eq("a refusal is not a leave: nothing was restored", restored[#restored].snap.files[1], "safety.lua")
+eq("changed callback: back to windowed", changes[#changes], "code:windowed")
+ok("the user is told why", notes[#notes] and notes[#notes]:find("Save Code first", 1, true))
+Popout.DOCK_TIMEOUT = 0.05
+pump({ host, rc }, 0.3)
+eq("and the dock deadline of the refused request cannot cut the window loose", host:status("code"), "windowed")
+Popout.DOCK_TIMEOUT = 4
+-- a window that was never asked cannot cancel anything
+rc.store:send({ cmd = "refuse", why = "unprompted" })
+pump({ host, rc }, 0.2)
+eq("an unprompted refusal is ignored", host:status("code"), "windowed")
+-- after the user saves, the same request goes through
+ok("dock again", host:dock("code"))
+ok("window hears it again", until_({ host, rc }, function() return rc.closeAsked == true end))
+rc:finishChild({ files = { "saved.lua" } })
+ok("and now the tool comes home", until_({ host }, function() return host:status("code") == "docked" end))
+eq("with its state", restored[#restored].snap.files[1], "saved.lua")
+
 -- -------------------------------------------------------- docking refuses unsaved, unsnappable --
 launched = {}
 dirty.map = false
@@ -325,6 +356,42 @@ host:quit()
 ok("quit removes the session file", files[sf] == nil)
 ok("the open window hears the main window leave", until_({ c4 }, function() return c4.store.closed end))
 host:quit()   -- twice is harmless
+
+-- ------------------------------------------------- a closing window finishes sending its last message --
+do
+  local net = require("libs.multidisplay.net")
+  -- a socket that, while non-blocking, takes only 1000 bytes per call (like a full send buffer), and everything once
+  -- it is given a timeout to wait with
+  local fake = { got = {}, tmo = 0 }
+  function fake:settimeout(t) self.tmo = t end
+  function fake:setoption() end
+  function fake:shutdown() end
+  function fake:close() self.isClosed = true end
+  function fake:send(data, i)
+    i = i or 1
+    if self.tmo == 0 then
+      local n = math.min(1000, #data - i + 1)
+      if n <= 0 then return nil, "timeout", i - 1 end
+      self.got[#self.got + 1] = data:sub(i, i + n - 1)
+      if i + n - 1 == #data then return #data end
+      return nil, "timeout", i + n - 1
+    end
+    self.got[#self.got + 1] = data:sub(i)
+    return #data
+  end
+  local conn = net.wrap(fake)
+  ok("a big message is queued", conn:send({ text = string.rep("x", 200000) }))
+  local before = #table.concat(fake.got)
+  ok("a non-blocking send only gets part of it out", before < 200000)
+  conn:drain(1)
+  local all = table.concat(fake.got)
+  local header, payload = all:match("^(%d+)\n(.*)$")
+  ok("drain delivers the rest", header and tonumber(header) == #payload and #payload > 200000)
+  eq("the queue is empty", #conn.queue, 0)
+  eq("and the socket is back to non-blocking", fake.tmo, 0)
+  conn:drain(1)   -- nothing queued: harmless
+  conn:close("done"); ok("closes afterwards", fake.isClosed)
+end
 
 -- ----------------------------------------------------------------------- unsupported system --
 love.system.getOS = function() return "Plan9" end
