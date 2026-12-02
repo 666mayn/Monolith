@@ -38,7 +38,7 @@ Click any image to view it full size.
 
 ---
 
-# MONOLITH-V0.0.6-ALPHA
+# MONOLITH-V0.0.7-ALPHA
 
 One LÖVE window, four tools. Run with `love .` (LÖVE 11.5).
 
