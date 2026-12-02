@@ -1,6 +1,32 @@
+# Monolith
+
 ## Screenshots
 
 Click any image to view it full size.
+
+### Latest: tools in their own windows, on the demo project
+
+Any tool can leave the main window and live in its own window on any monitor (see [Pop-out windows](#pop-out-windows-multi-monitor)). The three shots below are the demo project (`my_projects/demo_project/`) with **Code docked in the main window** and another tool popped out beside it. The faint contour lines behind the code are the Code tool's Background Waves.
+
+**Map tool in its own window** while Code edits the level file it is drawing (`maps/demo_level.lua`)
+
+![Code tool editing demo_level.lua with the Map tool popped out into its own window](reference_screenshots/DemoLevelCode-MultiWindowFeature.png)
+
+*(v0.0.8)*
+
+**UI tool in its own window, Keybinds page** while Code edits the page that draws it (`ultimate_ui/ui/keyboard_menu.lua`)
+
+![Code tool editing keyboard_menu.lua with the UI tool popped out showing the Keyboard page](reference_screenshots/DemoKeybindsMenuCode-MultiWindowFeature.png)
+
+*(v0.0.8)*
+
+**UI tool in its own window, Settings page** while Code edits `ultimate_ui/ui/settings_menu.lua`
+
+![Code tool editing settings_menu.lua with the UI tool popped out showing the Settings page](reference_screenshots/DemoSettingsMenuCode-MultiWindowFeature.png)
+
+*(v0.0.8)*
+
+*These are screenshots from a real LÖVE run of the pop-out feature. The code changes made in Patches 1 to 4 (see [Status and known gaps](#status-and-known-gaps)) have not been checked in a real LÖVE window yet.*
 
 ### Code tool
 
@@ -8,27 +34,29 @@ Click any image to view it full size.
 
 ![Code tool editing a project file](reference_screenshots/monolith_codesuite_codeedit_example.png)
 
+*(v0.0.6-0.0.7)*
+
 **Themes**
 
 | Onyx (default) | Midnight | Graphite |
 |:---:|:---:|:---:|
 | ![Code tool, Onyx (default) theme](reference_screenshots/monolith_codingsuite_onyx_default.png) | ![Code tool, Midnight theme](reference_screenshots/monolith_codingsuite_midnight.png) | ![Code tool, Graphite theme](reference_screenshots/monolith_codingsuite_graphite.png) |
 
+*(v0.0.6-0.0.7)*
+
 | Ember | Forest | Plum |
 |:---:|:---:|:---:|
 | ![Code tool, Ember theme](reference_screenshots/monolith_codingsuite_ember.png) | ![Code tool, Forest theme](reference_screenshots/monolith_codingsuite_forest.png) | ![Code tool, Plum theme](reference_screenshots/monolith_codingsuite_plum.png) |
 
+*(v0.0.6-0.0.7)*
+
 ### Map tool
 
-**Themes**
+Shown in the default Onyx theme. The Map tool follows the same six Suite themes as the Code tool (Options > Map Editor Themes).
 
-| Onyx (default) | Midnight | Graphite |
-|:---:|:---:|:---:|
-| ![Map tool, Onyx (default) theme](reference_screenshots/monolith_mapsuite_onyx_default.png) | ![Map tool, Midnight theme](reference_screenshots/monolith_mapsuite_midnight.png) | ![Map tool, Graphite theme](reference_screenshots/monolith_mapsuite_graphite.png) |
+![Map tool, Onyx (default) theme](reference_screenshots/monolith_mapsuite_onyx_default.png)
 
-| Ember | Forest | Plum |
-|:---:|:---:|:---:|
-| ![Map tool, Ember theme](reference_screenshots/monolith_mapsuite_ember.png) | ![Map tool, Forest theme](reference_screenshots/monolith_mapsuite_forest.png) | ![Map tool, Plum theme](reference_screenshots/monolith_mapsuite_plum.png) |
+*(v0.0.6-0.0.7)*
 
 ### UI tool
 
@@ -36,11 +64,15 @@ Click any image to view it full size.
 |:---:|:---:|:---:|
 | ![UI tool, main menu](reference_screenshots/monolith_uisuite_mainmenu.png) | ![UI tool, settings menu](reference_screenshots/monolith_uisuite_settingsmenu.png) | ![UI tool, keybinds menu](reference_screenshots/monolith_uisuite_keybindsmenu.png) |
 
+*(v0.0.6-0.0.7)*
+
 ---
 
-# MONOLITH-V0.0.7-ALPHA
+# MONOLITH-V0.0.8-ALPHA (Patch 4)
 
 One LÖVE window, four tools. Run with `love .` (LÖVE 11.5).
+
+**Where this version stands:** v0.0.8 is an audit release (Patch 1 bug audit, Patch 2 modularization, Patch 3 garbage-collection measuring, Patch 4 audit follow-up). It makes saving, building and running safer and bounds memory use, and it adds no new tools. The headless test suite passes (23 test files, 0 failures), but **none of the Patch 1 to 4 changes have been run in a real LÖVE window yet**, so v0.0.8 is not yet called audited. The open items are listed under [Status and known gaps](#status-and-known-gaps).
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
@@ -71,7 +103,7 @@ Any tool can leave the main window and live in its own window, on any monitor. L
 * Window positions and which tools were open are remembered in `monolith-windows.dat` in LÖVE's save folder.
 * If no socket library is available the feature switches itself off and nothing else changes.
 
-**Verification status:** the bridge is tested over real local sockets inside one process (`tests/test_popout.lua`). Real second processes, docking, a killed tool window and an unsaved Code edit surviving the round trip were checked by hand in LÖVE under a virtual display. **Not yet checked:** a real multi-monitor setup, Windows / macOS launching, and clicking the tab icon, `Alt+W` and the settings rows with a real mouse and keyboard. `tests/test_shell_popout.lua` covers only the shell's own gating (unsaved-work reporting, refusals, `Alt+W` routing, quit guard, settings rows), not the window-spawning paths.
+**Verification status:** the bridge is tested over real local sockets inside one process (`tests/test_popout.lua`), and `tests/test_shell_popout.lua` covers the shell's own gating (unsaved-work reporting, refusals, `Alt+W` routing, quit guard, settings rows) but not the window-spawning paths. Real second processes, docking, a killed tool window and an unsaved Code edit surviving the round trip were checked by hand in LÖVE under a virtual display **before the Patch 1 to 4 audit changes, and that hand check has not been repeated since**. Patch 3's profile only fakes the launch (open, then cancel, 900 times: no memory growth); it does not open a real second window. **Not yet checked:** a real multi-monitor setup, Windows / macOS launching, and clicking the tab icon, `Alt+W` and the settings rows with a real mouse and keyboard.
 
 ## Background Waves (Code only)
 A faint, slowly drifting contour-line pattern sits behind the Code editor's text (`suite/wavebg.lua`). It is drawn by the GPU: a shader renders anti-aliased lines into a half-resolution canvas (about 30 times a second) that is stretched and tinted with the active Suite Theme accent, so it blends with every theme. The Map, UI and Build tools never touch it, and nothing runs while another tool is active.
@@ -119,6 +151,29 @@ Opening or switching projects is blocked while a tool has unsaved work that belo
 | `config` | parsed `conf.lua`: title, width, height, version, identity (shown in the Build tool) |
 
 **No project open:** nothing breaks. The Map tool works on Monolith's own `maps/` and `levels/` (only those two data folders are writable this way), and the UI editor still writes its backup copies. Code cannot edit anything without a project, and Monolith's source is never editable from inside Monolith.
+
+## Saving, building and running safely (v0.0.8 audit)
+What Patches 1 to 4 changed in behaviour you can see or rely on. Every item has a test in `tests/` (`test_patch1.lua` to `test_patch4.lua`, `test_build.lua`, `test_shell_popout.lua`); none has been run in a real LÖVE window yet.
+
+| Area | Behaviour |
+|---|---|
+| **Saves are atomic** | Every write goes to `<file>.monolith-tmp`, is size-checked, then renamed over the original. If anything fails the original stays as it was, and a save onto a **folder** fails instead of replacing it |
+| **Bad bodies are refused** | A save of non-text (nil / number / table) is refused with a message instead of throwing, including for CRLF files, exports and Map files |
+| **Failed Save As** | The document keeps its old path and modified flag until the write has worked |
+| **Run after a failed save** | `Run` saves all open files first and **refuses to launch** if any save failed, so you never run a stale copy of the game |
+| **Build output folder** | Must be absolute and contain no `..`, and may not be inside Monolith's own folders except `build/` and `my_projects/`. Paths are normalised before that rule is checked (`//`, `/./`, trailing `/.` and backslashes are collapsed), so `/root//suite` cannot slip past. A sibling folder that merely shares a prefix (`/root/suite-backups`) is allowed. Checked when you choose it and again at build time |
+| **Windows reserved names** | `con`, `nul`, `com1`...`com9`, `lpt1`...`lpt9`, `conin$`, `conout$`, the superscript `COM`/`LPT` variants, and names with spaces before the dot (`con .lua`) are refused in project names and project file paths. Ordinary names like `console.lua` and `com10.lua` still work. **Paper test only: Windows has not been tried on a real machine** |
+| **Run / Stop** | The game's pid is dropped once its exit line is read, so Stop cannot kill a recycled pid. Junk jobs and pids below 2 are refused |
+| **Quit / switch / Build guard** | A tool that crashed while holding unsaved work is still counted as unsaved, so the quit guard, project switch and Build do not forget it |
+
+**Memory bounds** (so long sessions stay flat):
+
+| What | Cap |
+|---|---|
+| Undo history (per buffer) | 5000 steps **and** 16 MB of held text (`Buffer.UNDO_MAX_STEPS`, `Buffer.UNDO_MAX_BYTES`). When over a cap, the oldest **whole undo group** is dropped, never half of one, and never the newest group, so one `Ctrl+Z` always reverts a grouped edit completely |
+| Console | 2000 lines |
+| Game output read per poll | 64 KB, cut at a line boundary (`Runner.MAX_READ_BYTES`); a game that spams output is read over several polls |
+| Autocomplete scan cache | last 8 texts **and** 2 MB of text in total (`Complete.SCAN_CACHE_MAX_BYTES`); one text larger than that is not cached |
 
 ## Map tool (2D)
 View and edit a voxel map one layer (`z`) at a time looking straight down, with lower layers visible underneath and darkened. Maps are stored in `maps/*.lua` using the `g3d-mapedit` v1 format for interoperability with the 3D editor, and **Export** (`Ctrl+G`) copies saved maps into `levels/`.
@@ -261,14 +316,42 @@ Typing and backspace each use a single voice at normal pitch: every keystroke in
 3. **UI:** `Alt+3`, `F11` to edit, `Ctrl+Shift+E` to export. The files land in `<project>/ultimate_ui/ui/`.
 4. **Build:** save everything, `Alt+4`, check the packed / left-out lists, `B`. Your game is in `build/<project>/<project>.love`.
 
+## Tests and measuring
+Plain Lua, no LÖVE needed: every test runs against a mock `love` and a real temp folder. From the Monolith folder (Linux / macOS; the tests use `/tmp` and `ls`):
+
+```text
+for f in tests/test_*.lua; do echo "== $f"; luajit "$f" | tail -3; done
+```
+
+Any Lua 5.1 to 5.4 interpreter works. **Patch 4's results (23 files, 0 failed) were produced with Lua 5.3**, not LuaJIT, which is what LÖVE runs. `tests/test_popout.lua` and `tests/test_shell_popout.lua` need the `socket` (LuaSocket) library. `test_demo_project.lua` prints a few "startup check could not run" warnings because the mock `love` lacks `filesystem.remove`, `getVersion` and `isFused`; those are expected, not failures.
+
+`tools/profile_gc.lua` is a measuring tool, not a test: `lua tools/profile_gc.lua [frames] [where] [nowave]` runs each tool's real update and draw loop against a mock `love` and reports KB allocated per frame and live memory before / after a long run (`where` adds the top allocation sites; `nowave` turns the wave background off). Patch 4 measured, among other things: wave background on, pop-out open / cancel cycles (launch faked), a game printing 3000 and then 20000 console lines, 21 crashing runs, a tool throwing every frame, and a 9000-frame soak. **Nothing climbed**: live memory stayed flat in every case except typing, where it grows by the typed text and its undo history. The numbers are in `Dev-Notes.txt`. What the mock cannot show: GPU cost (the shader and canvas of the wave background), LÖVE's own allocations and real frame-time hitches. **No `collectgarbage` pause / step setting has been changed**, and none will be until a real LÖVE session shows hitches.
+
 ## Status and known gaps
-* **Platforms:** developed and run on Windows and Linux; macOS is untested (`Cmd` is treated as `Ctrl`).
-* **Project, Build and the dual-write export** were written and checked against the mock-LÖVE tests, not yet run in a real LÖVE window. The Windows run launcher is likewise unproven, and run output can arrive buffered on some platforms.
+**Not yet verified in a real LÖVE window (this is the main open item for v0.0.8):**
+* Everything from Patches 1 to 4: Save and Save As (including a failing one), Run / Stop with the real `love` executable, choosing and building to an output folder (including paths with `//` and `/./`), CRLF files, and the pop-out and dock paths after the audit changes.
+* The Project, Build and dual-write export features were written and checked against the mock-LÖVE tests only.
+* The Gem Run demo project's logic, map reading and menus are covered by `tests/test_demo_project.lua`, but nobody has played it.
+* The wave background's real GPU cost.
+
+**Platforms:**
+* Developed and run on Windows and Linux; macOS is untested (`Cmd` is treated as `Ctrl`).
+* The Windows reserved-name rules are a paper test. The Windows run launcher is unproven, and run output can arrive buffered on some platforms.
+* Pop-out windows: not checked on a real multi-monitor setup or on Windows / macOS launching.
+* Frame limits above 60 fps have only been checked against the mock clock; a real high-refresh monitor has not been tried.
 * Shell-outs remain for folder creation (`os.execute`) and for the Run launcher / Stop (`taskkill`, `kill`), which can flash a console on Windows.
+
+**Testing and performance:**
+* Test results and the memory profile come from Lua 5.3 and a mock `love`, not LuaJIT in a real window. Sizes will differ under LuaJIT; where the churn is should not.
+* The Map tool still allocates about 31 KB per frame while idle (its hit-test tables are rebuilt each frame), the largest steady churn measured. A game that spams roughly 1 MB of output costs about 360 KB per frame while it does. Neither has shown a problem yet because there is no real frame-time data.
+* `Console` shifts up to 2000 entries for every new line once it is full (CPU, not garbage).
+
+**Features and design not done:**
 * The UI tool previews Monolith's own `ultimate_ui/`, not the open project's menus.
 * No project rename, delete, or new-folder; no split view; no project-settings view for `conf.lua`; no new-project template.
 * Map: layers are still z-based; no tile-type delete, multi-select, or region copy/paste; custom entity types have no props.
 * Tools do not talk to each other yet (no entity-to-script jump, no asset browser).
+* Modularization (Patch 2) covered only the game launcher (`suite/runner.lua`) and the Code options (`suite/tools/code/options.lua`). `suite/shell.lua`, the rest of `suite/tools/code.lua`, the font and hint code in `suite/glue.lua` and `code/buffer.lua` are deliberately still large single files.
 
 ## Project layout
 ```text
@@ -277,6 +360,7 @@ conf.lua            window settings (tool windows: not fullscreen, no console)
 suite/shell.lua     tool bar, status bar, toasts, prompt, settings menu, project switching, pop-out windows, fault isolation, quit guard (TOOL CONTRACT at top)
 suite/popout.lua    pop-out bridge: host / tool-window sockets, snapshots, dirty flags, project sync, remote calls, window layout file
 suite/framerate.lua VSync + Frame Limit pacer and Monolith's own love.run
+suite/wavebg.lua    Background Waves (Code tool): shader + half-resolution canvas
 libs/multidisplay/  multi-display library (dock, layout, sync, spawn); licence in licenses/LICENSE-multidisplay
 suite/glue.lua      LÖVE adapter: host, draw, fs, mods, clip stack, font, my_projects access, exports + build helpers (run launcher delegates to suite/runner.lua)
 suite/runner.lua    standalone game launcher: start / stop / tail a `love <folder>` process (contract at the top of the file)
@@ -290,7 +374,9 @@ suite/sfx.lua       Code / Map tool sounds (loads the .ogg files from assets/)
 suite/paths.lua     require() resolution fix-up for ultimate_ui/src
 suite/fonts/        bundled UI font
 suite/tools/*.lua   code, map, ui, build tool integrations
-tools/profile_gc.lua  Patch-3 measuring tool (not a test): KB allocated per frame per tool, live memory over a long run, top allocation sites (`lua tools/profile_gc.lua 300 where`)
+tools/profile_gc.lua  measuring tool (not a test): KB allocated per frame per tool, live memory over a long run, top allocation sites, plus the Patch-4 runs (wave on, pop-out cycles, game console output, crashes, soak): `lua tools/profile_gc.lua 300 [where] [nowave]`
+tests/              headless test files (mock LÖVE); see Tests and measuring
+Dev-Notes.txt       patch plan and the DONE notes for Patches 1 to 4, with the profile numbers
 suite/tools/code/   pieces of the Code tool split out of code.lua: options.lua (themes, colors, fonts, VSync, waves, saved options)
 code/               pure Lua Buffer, Lexer, Errors, View, Workspace, Console, Search, Complete
 map2d/              2D map editor (editor.lua) + map core (map, history, entities, surfaces, routes, raycast)
@@ -298,6 +384,8 @@ ultimate_ui/        UI template + sandbox (`FULLSCREEN` defaults ON and supports
 assets/             Monolith's own sound effects (see Sounds)
 my_projects/        your projects (one folder each)
 maps/  levels/      Monolith's own maps and exported levels (the no-project fallback)
+exports/            sample UI-editor exports shipped with the repository
+reference_screenshots/  the images used by this README
 build/              default .love output (git-ignored)
 tests/              test suites (see below)
 ```
