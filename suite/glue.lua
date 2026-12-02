@@ -335,6 +335,10 @@ end
 -- names Windows refuses (or worse, maps to a device) whatever the extension: con, nul, com1, con.txt ...
 local RESERVED = { con = 1, prn = 1, aux = 1, nul = 1 }
 for i = 1, 9 do RESERVED["com" .. i], RESERVED["lpt" .. i] = 1, 1 end
+-- Patch-4: the console devices, and COM/LPT with a superscript digit (UTF-8 for 1 2 3: C2 B9, C2 B2, C2 B3).
+-- Paper test only: not yet checked on a real Windows machine.
+RESERVED["conin$"], RESERVED["conout$"] = 1, 1
+for _, sup in ipairs({ "\194\185", "\194\178", "\194\179" }) do RESERVED["com" .. sup], RESERVED["lpt" .. sup] = 1, 1 end
 
 -- "a/./b" -> "a/b"; nil for anything that could climb out of a folder or confuse the OS
 local function safeRel(p)
@@ -342,7 +346,8 @@ local function safeRel(p)
   for seg in slashes(p):gmatch("[^/]+") do
     if seg ~= "." then
       if seg:find('[%c:*?"<>|]') or seg:find("[%. ]$") then return nil end   -- covers ".."
-      if RESERVED[(seg:match("^([^%.]*)") or ""):lower()] then return nil end
+      -- Windows ignores spaces between the name and its dot, so "con .lua" is CON
+      if RESERVED[((seg:match("^([^%.]*)") or ""):gsub(" +$", "")):lower()] then return nil end
       out[#out + 1] = seg
     end
   end
@@ -581,6 +586,15 @@ function glue.writeReal(path, bytes)
   return atomicWrite(path, bytes)
 end
 
+-- Patch-4: "/root//suite", "/root/./suite", "/root/suite/." and backslash spellings all mean the same folder, so they
+-- are collapsed (compare-only: the caller keeps the path as typed) before the Monolith-folder rule looks at the prefix.
+local function collapsePath(p)
+  p = slashes(p):gsub("/+", "/")
+  repeat local n; p, n = p:gsub("/%./", "/") until n == 0
+  p = p:gsub("/%.$", ""):gsub("/+$", "")
+  return p
+end
+
 -- Is `dir` somewhere a build may be written? Absolute, no "..", and never inside Monolith's own folder
 -- (suite/, code/, ultimate_ui/ ...) apart from build/ and my_projects/. Returns true, or nil + reason.
 function glue.checkOutputDir(dir)
@@ -589,7 +603,7 @@ function glue.checkOutputDir(dir)
   if dir:find("%c") or ("/" .. dir .. "/"):find("/%.%./", 1) then return nil, "That folder path is not allowed" end
   local root = glue.editorRoot()
   if root then
-    local d, r = dir:gsub("/+$", ""), root:gsub("/+$", "")
+    local d, r = collapsePath(dir), collapsePath(root)
     if isWindows() then d, r = d:lower(), r:lower() end
     if d == r or d:sub(1, #r + 1) == r .. "/" then
       local rest = d:sub(#r + 2)
@@ -729,6 +743,8 @@ function fs.read(path)
 end
 
 function fs.write(path, text)
+  -- Patch-4: check the body BEFORE the CRLF gsub below, which would throw on nil / number / table
+  if type(text) ~= "string" then return nil, "nothing to write (expected text, got " .. type(text) .. ")" end
   local ex = exportsRel(path)
   if ex then
     if crlf[path] then text = text:gsub("\r?\n", "\r\n") end

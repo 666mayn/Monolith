@@ -100,7 +100,7 @@ function Lexer.lexLine(line, state)
       end
 
     elseif (b >= 48 and b <= 57) or (c == "." and line:match("^%.%d", pos)) then
-      local e
+      local _, e                                  -- Patch-4: `_` was a stray global here
       if line:match("^0[xX]", pos) then
         _, e = line:find("^0[xX]%x*%.?%x*", pos)
         local _, pe = line:find("^[pP][+-]?%d+", e + 1)

@@ -472,6 +472,38 @@ local function ensureDir(full)
   pcall(os.execute, win and ('mkdir "' .. dir:gsub("/", "\\") .. '" >nul 2>nul') or ('mkdir -p "' .. dir .. '"'))
 end
 
+-- Patch-4: the plain (no Map.io) fallbacks used to open the real file with "wb", which empties it before the new text is
+-- written. Same idea as the editor's atomic save: write a sibling temp file, check its size, then rename it over the target.
+-- The target is left alone on any failure, and a FOLDER at the target is never moved aside.
+-- Returns true | false, err, opened  (opened = the temp file could be created, i.e. the folder is writable at all).
+local function plainWrite(full, str)
+  local tmp = full .. ".monolith-tmp"
+  local f, err = io.open(tmp, "wb")
+  if not f then return false, tostring(err or "write failed"), false end
+  local wok, werr = f:write(str)
+  local fok = wok and f:flush()
+  local cok, cerr = f:close()
+  if not wok or not fok or not cok then os.remove(tmp); return false, tostring(werr or cerr or "write failed (disk full?)"), true end
+  local chk = io.open(tmp, "rb")
+  local size = chk and chk:seek("end")
+  if chk then chk:close() end
+  if size ~= #str then os.remove(tmp); return false, "write failed (disk full?)", true end
+  if os.rename(tmp, full) then return true end
+  -- Windows will not rename over an existing file: move the old one aside, swap, restore on failure (regular files only)
+  local probe, isFile = io.open(full, "rb"), false
+  if probe then local a, e = probe:read(1); isFile = not (a == nil and e ~= nil); probe:close() end
+  if isFile then
+    local bak = full .. ".monolith-old"
+    os.remove(bak)
+    if os.rename(full, bak) then
+      if os.rename(tmp, full) then os.remove(bak); return true end
+      os.rename(bak, full)
+    end
+  end
+  os.remove(tmp)
+  return false, "cannot replace " .. full, true
+end
+
 function Map.writeFile(path, str)
   if type(path) ~= "string" or path == "" then return false, "no path to write" end
   if type(str) ~= "string" then return false, "nothing to write" end
@@ -483,13 +515,11 @@ function Map.writeFile(path, str)
       local src = love.filesystem.getSource()
       if src then
         ensureDir(src .. "/" .. path)
-        local f = io.open(src .. "/" .. path, "wb")
-        if f then
-          local wok = f:write(str)
-          local cok = f:close()
-          if wok and cok then return true, src .. "/" .. path end
-          return false, "write failed (disk full?)"
-        end
+        local full = src .. "/" .. path
+        local ok, err, opened = plainWrite(full, str)
+        if ok then return true, full end
+        if opened then return false, err end     -- the folder is writable but the write failed: say so (as before)
+        -- else the project folder cannot be written at all: fall through to LOVE's save folder (as before)
       end
     end
     local dir = path:match("^(.*)/[^/]*$")
@@ -499,11 +529,8 @@ function Map.writeFile(path, str)
     return false, err
   end
   ensureDir(path)
-  local f, err = io.open(path, "wb")
-  if not f then return false, err end
-  local wok, werr = f:write(str)
-  local cok = f:close()
-  if not wok or not cok then return false, tostring(werr or "write failed") end
+  local ok, err = plainWrite(path, str)
+  if not ok then return false, err end
   return true, path
 end
 

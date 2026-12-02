@@ -9,6 +9,16 @@ Monolith-v0.0.8 Patch - Audit, Modularize, Garbage Collection, Polish
 
 - Monolith-Patch-3: Garbage Collection - Profile First, Trim Churn SecondTreat Lua's garbage collector as an optimization step driven by data, not guesswork—especially in LÖVE where frame time and memory behavior depend on both Lua allocations and graphics/audio objects.Measure before changing anything: Track collectgarbage("count") and frame times while doing realistic actions (editing maps/UI, opening pop-out windows, running project loops, triggering errors) to see if memory stabilizes or climbs steadily.Eliminate hot-loop allocation churn: Look inside per-frame update and draw loops for avoidable table, closure, or string allocations, and reuse scratch tables/buffers where practical instead of allocating from scratch every frame.Check for lingering references and unfreed resources: Make sure cleared lists, closed windows, or unloaded assets do not stay referenced in tables, caches, or callbacks.Tune collector parameters only with evidence: Only adjust collectgarbage pause/step settings or step calls if profiling proves a real stutter or memory pattern that code cleanup alone does not solve.   Running the loop in that order keeps the workspace safe to use right now, keeps the codebase readable as it grows, and avoids premature tuning on problems that have not shown up yet.
 
+- Monolith-Patch-4: Audit Follow-Up - Close What Patches 1-3 Missed, Then Re-Verify. Fix only what the Patch 1-3 audit reproduced, one tiny change per bug, each with a test that fails before and passes after. Do not start new features or new splits in this patch.
+  Finish the non-string write guard: fs.write (suite/glue.lua ~734 and ~741) runs text:gsub for CRLF files BEFORE any type check, so nil / number / table bodies throw instead of being refused. Check type(text) at the very top of fs.write (both the exports: branch and the project branch) and add tests with a CRLF file open (test_patch1 only covers LF files).
+  Normalize before comparing output folders: glue.checkOutputDir compares a literal prefix, so "/root//suite" and "/root/./suite" style paths slip past the Monolith-folder rule. Collapse "//" and "/./" (and backslash variants) on both the folder and the Monolith root first, then compare; keep the ".." refusal. Test with doubled slashes, "/./", trailing slashes and a sibling folder that only shares the prefix (must stay allowed).
+  Keep undo groups whole when trimming: Buffer:_edit drops the OLDEST ENTRY when over UNDO_MAX_BYTES, which can cut an undo group in half so one Ctrl+Z reverts only part of a grouped edit (measured: 241 chars -> 121 left). Trim by whole group (never the newest group), keep undoBytes in step, and re-run the randomized undoBytes check (edit / undo / redo / grouped edits / setTextUndoable at several caps).
+  Tighten the Windows name list: add CONIN$, CONOUT$, the superscript COM/LPT names, and names with trailing spaces before the dot ("con .lua") to safeRel / glue.fileName; keep ordinary names like console.lua and com10.lua working. Windows is still unchecked on a real machine, so treat these as paper tests.
+  Bound the two remaining count-only caps: Runner.readLog should read at most a fixed number of bytes per poll (a game spamming output must not become one giant string), and the autocomplete scan cache (last 8 texts) should also be capped by total text size, like the undo history now is.
+  Close the Patch-3 measuring gaps before touching any GC setting: run tools/profile_gc.lua with the wave background ON (the mock had no shader, so it was off), and add pop-out open/close, a running game with console output, and a triggered error to the profile. Record KB per frame and live memory before and after a long run in these notes. Still no collectgarbage pause/step changes without a real LOVE session showing hitches.
+  Clean up the paperwork: refresh the stale tests (test_code_options: default size is glue.DEFAULT_SIZE = 14 and the mouse-click geometry; test_ui_tutorial; test_suite old project model) so the suite reports real failures only, and correct the Patch-2 note (test_shell_popout now passes 35/0, and options.lua reads the love global three times). Optional nits: the stray global "_" in code/lexer.lua lines 105 and 109, and Map.writeFile's plain fallback is not atomic (only reachable when Map.io is not set).
+  Re-run the WHOLE test suite before and after each fix, compare pass/fail counts and failing lines, and write the result here as Monolith-Patch-4 DONE. Nothing in Patches 1-4 has run in a real LOVE window yet: do that pass (Save, Save As, Run/Stop, Build output folder, pop-out and dock) before calling v0.0.8 audited.
+
 
 ==== Monolith-Patch-1 DONE: Bug Audit ====
 Fixed (each has a test in tests/test_patch1.lua, test_build.lua or test_shell_popout.lua):
@@ -54,3 +64,16 @@ Deliberately NOT done:
 Caveat: the per-frame ceilings in test_patch3 (Code idle < 10 KB, typing < 60 KB) are loose guards sized for Lua 5.3; if a different Lua counts higher, loosen them rather than the code.
 Nothing here was run in a real LOVE window.
 
+
+==== Monolith-Patch-4 PARTIAL (not DONE) ====
+Fixed, each with a check in tests/test_patch4.lua (132 pass / 0 fail; the checks failed before their fix):
+- fs.write: type(text) checked first (project + exports: branches, CRLF files open).
+- glue.checkOutputDir: "//", "/./", trailing "/." and backslashes collapsed on folder AND root before comparing; ".." still refused.
+- Buffer: undo trimmed by whole group (Buffer:_trimUndo; same rule for the 5000-step cap); newest group never dropped; undoBytes exact. Randomized check vs an uncapped twin.
+- Windows names: CONIN$, CONOUT$, superscript COM/LPT, "con .lua" refused (paper test only).
+- Runner.readLog: at most Runner.MAX_READ_BYTES (64 KB) per poll, cut at a line boundary; exit line split by a chunk edge still seen. code.lua now checks job.exited.
+- code/complete.lua scan cache: also capped by Complete.SCAN_CACHE_MAX_BYTES (2 MB); a single larger text is not cached.
+- code/lexer.lua stray global "_" removed. Map.writeFile plain fallback now temp file + size check + rename.
+- tests/test_code_options.lua refreshed (92/0).
+Whole suite re-run after each fix: every pre-existing test file identical to the baseline (needs luasocket for test_popout / test_shell_popout: 132/0 and 35/0).
+NOT DONE: test_ui_tutorial (2 fail), test_suite (stale), profile_gc wave-ON / pop-out / game-console / error runs and the KB-per-frame numbers, Patch-2 note correction, the real LOVE window pass. No collectgarbage changes.

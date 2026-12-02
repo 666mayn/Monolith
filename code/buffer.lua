@@ -213,6 +213,22 @@ function Buffer:_gid(kind, text)
   return self.groupCounter
 end
 
+-- Patch-4: keep the undo history inside its caps (5000 steps, UNDO_MAX_BYTES of text) by dropping the OLDEST WHOLE GROUP at a
+-- time. Dropping single entries could cut a grouped edit in half, so one Ctrl+Z would revert only part of it. The newest group
+-- is never dropped (so the last edit is always undoable, even when that one group alone is over a cap).
+Buffer.UNDO_MAX_STEPS = 5000
+function Buffer:_trimUndo()
+  local st = self.undoStack
+  while #st > 1 and (#st > Buffer.UNDO_MAX_STEPS or self.undoBytes > Buffer.UNDO_MAX_BYTES) do
+    local gid = st[1].group
+    if st[#st].group == gid then return end              -- only the newest group is left
+    while st[1] and st[1].group == gid do
+      local gone = table.remove(st, 1)
+      self.undoBytes = self.undoBytes - #gone.old - #gone.new
+    end
+  end
+end
+
 -- THE edit primitive: replace the range, record history, put the cursor after the new text.
 function Buffer:_edit(l1, c1, l2, c2, text, kind)
   local old = self:rangeText(l1, c1, l2, c2)
@@ -228,13 +244,7 @@ function Buffer:_edit(l1, c1, l2, c2, text, kind)
   self.undoBytes = self.undoBytes + #old + #text
   self.redoStack = {}
   self.noMerge = false
-  if #st > 5000 then local gone = table.remove(st, 1); self.undoBytes = self.undoBytes - #gone.old - #gone.new end
-  -- Patch-3: the 5000-entry cap alone does not bound memory (150 whole-file edits of a 95 KB file held 28 MB).
-  -- Also cap the TEXT held: drop the oldest steps, but always keep the newest one.
-  while self.undoBytes > Buffer.UNDO_MAX_BYTES and #st > 1 do
-    local gone = table.remove(st, 1)
-    self.undoBytes = self.undoBytes - #gone.old - #gone.new
-  end
+  self:_trimUndo()
   return el, ec
 end
 

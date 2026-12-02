@@ -585,7 +585,7 @@ local function pumpRun(dt)
         end
       end
     end
-    if text:find("[monolith] game exited", 1, true) then finishRun() end
+    if run.job and run.job.exited then finishRun() end     -- Runner.readLog saw the exit line (even one a chunk edge cut)
   end
   if run.stopping > 0 then
     run.stopping = run.stopping - dt

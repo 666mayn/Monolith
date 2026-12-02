@@ -180,19 +180,27 @@ local function matches(name, prefix, lp)
 end
 
 -- The last few scanned texts, so a file that did not change since the previous keystroke is not scanned again.
--- Bounded (8 entries, oldest dropped) so old file contents are never kept alive.
-local scanCache, SCAN_CACHE_MAX = {}, 8
+-- Bounded twice (Patch-4): 8 entries AND SCAN_CACHE_MAX_BYTES of cached text in total (oldest dropped first), so a few
+-- huge files can never be kept alive. A single text over the byte cap is scanned but not cached at all.
+local scanCache, SCAN_CACHE_MAX, scanBytes = {}, 8, 0
+Complete.SCAN_CACHE_MAX_BYTES = 2 * 1024 * 1024
 local function cachedScan(text)
   for i = 1, #scanCache do
     local e = scanCache[i]
     if e.text == text then return e.names, e.members end
   end
   local names, members = scan(text)
+  if #text > Complete.SCAN_CACHE_MAX_BYTES then return names, members end
   scanCache[#scanCache + 1] = { text = text, names = names, members = members }
-  if #scanCache > SCAN_CACHE_MAX then table.remove(scanCache, 1) end
+  scanBytes = scanBytes + #text
+  while #scanCache > SCAN_CACHE_MAX or scanBytes > Complete.SCAN_CACHE_MAX_BYTES do
+    scanBytes = scanBytes - #table.remove(scanCache, 1).text
+  end
   return names, members
 end
-function Complete.clearScanCache() scanCache = {} end
+-- entries, bytes of text held (for tests / the profiler)
+function Complete.scanCacheStats() return #scanCache, scanBytes end
+function Complete.clearScanCache() scanCache, scanBytes = {}, 0 end
 
 -- opts: index, live (list of text strings of the open files, scanned fresh), limit, self (word being typed is excluded)
 function Complete.candidates(prefix, ctx, opts)

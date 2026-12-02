@@ -5,7 +5,7 @@
 -- CONTRACT
 --   Runner.start(root, env) -> job | nil, err   env = { saveReal, isWindows, shellQuote } (see below)
 --   Runner.stop(job, isWindows) -> bool         kills the game if a live pid is known
---   Runner.readLog(job) -> text                 output since the last call; marks job.exited on the exit line
+--   Runner.readLog(job) -> text                 output since the last call (at most Runner.MAX_READ_BYTES); marks job.exited on the exit line
 --   Runner.loveExe() -> path                    the love executable this process runs under, or "love"
 -- Cleanup: a finished game's pid file is removed by readLog; stop() never signals an exited job.
 
@@ -102,19 +102,34 @@ function Runner.stop(job, isWindows)
   return true
 end
 
--- text appended to the log since the last call (advances job.offset)
+-- Patch-4: at most this many bytes come back per poll, so a game that spams its output can never become one giant string.
+-- The rest is read by the next polls (job.offset only advances by what was returned).
+Runner.MAX_READ_BYTES = 64 * 1024
+local EXIT_MARK = "[monolith] game exited"
+
+-- text appended to the log since the last call, at most MAX_READ_BYTES of it (advances job.offset)
 function Runner.readLog(job)
   if type(job) ~= "table" or type(job.log) ~= "string" then return "" end
   local f = io.open(job.log, "rb")
   if not f then return "" end
   local size = f:seek("end")
-  if size < job.offset then job.offset = 0 end          -- the log was truncated: start over
+  if size < job.offset then job.offset, job.carry = 0, nil end   -- the log was truncated: start over
   if size == job.offset then f:close(); return "" end
   f:seek("set", job.offset)
-  local text = f:read(size - job.offset) or ""
+  local want = size - job.offset
+  local capped = want > Runner.MAX_READ_BYTES
+  if capped then want = Runner.MAX_READ_BYTES end
+  local text = f:read(want) or ""
   f:close()
+  if capped then                                              -- end on a line boundary when there is one (no split lines / UTF-8)
+    local whole = text:match("^(.*\n)")
+    if whole then text = whole end
+  end
   job.offset = job.offset + #text
-  if text:find("[monolith] game exited", 1, true) then       -- the game is over: its pid must never be killed again
+  -- the exit line may straddle two chunks (only possible inside one giant line): look at the end of the last chunk too
+  local seen = (job.carry or "") .. text
+  job.carry = seen:sub(-(#EXIT_MARK - 1))
+  if seen:find(EXIT_MARK, 1, true) then                       -- the game is over: its pid must never be killed again
     job.exited = true
     if job.pid then os.remove(job.pid) end
   end
