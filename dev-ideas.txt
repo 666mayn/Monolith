@@ -1,0 +1,49 @@
+- Likely on Dec 2nd, tomorrow, I will be undertaking a bit of a soundscape redesign through some FL Studio sound implementation and also compression, but emphasis on a bit... I'm going to attempt to not go too far as to annoy the user, but that is also why I implemented the failsafe options>sound>on,off for the code editor and map editor specifically, and any other tools/ wired to it.
+Anyway,
+- I'm going to crispen everything and tighten timings tomorrow so feel is at a high no matter what kind of computer you are on. Lightweight GPU and CPU and RAM footprint so far is great in testing, the real test is Windows over an hour or more session... also, 0.0.8 is going to introduce a ton of really nice modularizations that create a better garbage collection flow for LOVE. So this will already be tighter as response is high in testing for sfx.lua...
+- More specific on compression tomorrow, really just a note for myself, need to run lower bitrates for all sounds including packaged ultimate ui and also compress all reference screenshots so that they dont take a ton of room off of the repo ceiling, I don't expect to approach even 100mb, or really even like 50mb, but rn its approaching 20mb with images and such, so hopefully compression helps this.
+Implementation is really good so far and the tools design is becoming very efficient to use.
+
+--------------------------------------------------------------------------------------------
+
+v0.1.0 aim
+
+Soundscape updgrade, complete sfx soundscape design for more complete feel... maybe a better sound pack for Ultimate_UI or soundscape themes for Ultimate_UI which could be backported... need to compress sounds after for better form factor and compression for when people actually download the tool with all of it's assets... a couple seconds to download is the scope goal...
+
+- optional tooling through a websocket that connects to my repo/other willing tool-devs repos/compatible repos
+	- repo compatibility update?
+	- "compatible with awesome love tools/ list" would be a fantastic goal to have
+	- groverburger/g3d -example
+- Possibly integrate EmmyLua/LuaLS is by running an external language server over JSON-RPC as a sub-process bridge?
+	- would greatly improve coding suite geared toward full LOVE2D+Lua focused code.
+	- would feel more similar to how vscode functions with LOVE2D tools
+		- this would basically be the base code for the:
+						- Auto-typed UI elements
+						- Map & entity autocomplete
+						- Clean .love packing
+- Line by line breakpoint debugging in code editor
+	- breakpoints, watch variables, live REPL, and profilers
+
+Dock-hiding in the code editor: Collapsing sidebars/docks gives you breathing room when you just want to focus on code or inspect a wide line, then brings panels right back when you need the file tree or console.
+
+Checkboxes next to registered tools: Instead of hard-coding every module to be always visible or always loaded, letting you toggle registered tools on/off keeps the top bar/shell clean while letting you enable specialized tools (like UI, map, or AI/test helpers) only when you want them.
+
+v0.1.1 aim
+
+Feedback dm hyperlink that opens default browser to feedback dm window on reddit or x or similar
+
+A built-in updater: Once the workspace has quick UI toggles and modular tools, an updater turns alpha iteration from manual zip/git swapping into a one-click or command check—especially useful when a solo dev is shipping fast QoL updates like VSync, FPS limiters, and UI/map polish.
+
+RandomDevNote: Some helpers favor Pragmatic Lua idioms over heavy abstractions, and a few edge cases (like rapid concurrent updates to the same key in sync.lua or fallback RNG seeding when /dev/urandom isn't used) are worth watching as multi-window edge cases get stressed
+
+v0.1.5 aim
+
+Self-Contained .monolith Cartridges
+
+v0.2.0 aim
+
+Built in Ollama support for hooking local AI into Monolith
+
+v0.3.0 and beyond aim
+
+Connecting a Monolith module installer build directly to both my repositories for [experimental] alpha builds and the community curated love2d-community/awesome-love2d list turns Monolith into an instant, searchable app store for the entire LÖVE ecosystem... This would be MASSIVELY interesting to a lot of devs on the love2d forums, I think.
