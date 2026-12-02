@@ -32,7 +32,7 @@ local function center(r) return r[1] + r[3] / 2, r[2] + r[4] / 2 end
 
 -- ---- the wording (Fix 7)
 eq("three pages", #tutorial.PAGES, 3)
-ok("page 1: F1, F11 and F8 hot reload", tutorial.PAGES[1]:find("F1", 1, true) and tutorial.PAGES[1]:find("F11", 1, true) and tutorial.PAGES[1]:find("F8", 1, true) and tutorial.PAGES[1]:find("Hot Reload", 1, true))
+ok("page 1: F1, F11 and F5 hot reload", tutorial.PAGES[1]:find("F1", 1, true) and tutorial.PAGES[1]:find("F11", 1, true) and tutorial.PAGES[1]:find("F5", 1, true) and tutorial.PAGES[1]:find("hot reload", 1, true))
 ok("page 2: CTRL-E and CTRL-SHIFT-E", tutorial.PAGES[2]:find("CTRL-E", 1, true) and tutorial.PAGES[2]:find("CTRL-SHIFT-E", 1, true))
 ok("page 3: support files + README.md", tutorial.PAGES[3]:find("PRE-WIRED", 1, true) and tutorial.PAGES[3]:find("README", 1, true))
 
@@ -49,7 +49,7 @@ ok("visible on unedited defaults", tutorial.visible())
 local r = show()
 local t
 tutorial.draw(); t = drawText()
-ok("page 1 text is drawn", t:find("Open The Widget Menu", 1, true))
+ok("page 1 text is drawn", t:find("Open the widget menu", 1, true))
 ok("... with the title and page count", t:find("UI EDITOR TIPS", 1, true) and t:find("1 / 3", 1, true))
 r = tutorial._rects()
 ok("page 1: NEXT and GOT IT, no BACK", r.next and r.gotit and not r.back)

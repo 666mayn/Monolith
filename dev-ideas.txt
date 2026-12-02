@@ -1,7 +1,0 @@
-v0.1.0 aim
-Dock-hiding in the code editor: Collapsing sidebars/docks gives you breathing room when you just want to focus on code or inspect a wide line, then brings panels right back when you need the file tree or console.
-
-Checkboxes next to registered tools: Instead of hard-coding every module to be always visible or always loaded, letting you toggle registered tools on/off keeps the top bar/shell clean while letting you enable specialized tools (like UI, map, or AI/test helpers) only when you want them.
-
-v0.1.1 aim
-A built-in updater: Once the workspace has quick UI toggles and modular tools, an updater turns alpha iteration from manual zip/git swapping into a one-click or command check—especially useful when a solo dev is shipping fast QoL updates like VSync, FPS limiters, and UI/map polish.

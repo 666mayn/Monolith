@@ -11,8 +11,10 @@ end
 local function ok(name, cond) eq(name, not not cond, true) end
 
 ------------------------------------------------------------------ mock love --
-local PROJECT = "/tmp/monolith_suite_test"
-os.execute(("rm -rf %s /tmp/monolith_save_test && mkdir -p %s/sub %s/.git /tmp/monolith_save_test"):format(PROJECT, PROJECT, PROJECT))
+-- ROOT stands in for Monolith's own folder; the project under test is ROOT/my_projects/game (current project model)
+local ROOT = "/tmp/monolith_suite_test"
+local PROJECT = ROOT .. "/my_projects/game"
+os.execute(("rm -rf %s /tmp/monolith_save_test && mkdir -p %s/sub %s/.git %s/maps %s/levels /tmp/monolith_save_test"):format(ROOT, PROJECT, PROJECT, ROOT, ROOT))
 local function put(rel, text) local f = assert(io.open(PROJECT .. "/" .. rel, "wb")); f:write(text); f:close() end
 put("main.lua", "local x = 1\nprint(x)\n")
 put("crlf.lua", "a = 1\r\nb = 2\r\n")
@@ -50,25 +52,31 @@ love = {
   window = { setTitle = function(t) log.title = t end },
   event = { quit = function() end },
   filesystem = {
-    getSource = function() return PROJECT end,
+    getSource = function() return ROOT end,
     getSaveDirectory = function() return "/tmp/monolith_save_test" end,
     getInfo = function(p)
-      local f = io.open(PROJECT .. "/" .. p, "rb")
+      local f = io.open(ROOT .. "/" .. p, "rb")
       if not f then return nil end
       local isDir = f:read(1) == nil and f:seek("end") ~= 0 -- directories: read fails
       f:close()
-      local h = io.popen(("[ -d '%s/%s' ] && echo d || echo f"):format(PROJECT, p))
+      local h = io.popen(("[ -d '%s/%s' ] && echo d || echo f"):format(ROOT, p))
       local t = h:read("*l"); h:close()
-      return { type = t == "d" and "directory" or "file", modtime = 100 }
+      local size = 0
+      if t ~= "d" then local g = io.open(ROOT .. "/" .. p, "rb"); if g then size = g:seek("end"); g:close() end end
+      return { type = t == "d" and "directory" or "file", modtime = 100, size = size }
     end,
     getDirectoryItems = function(dir)
-      local h = io.popen(("ls -A '%s/%s' 2>/dev/null"):format(PROJECT, dir))
+      local h = io.popen(("ls -A '%s/%s' 2>/dev/null"):format(ROOT, dir))
       local out = {}
       for l in h:lines() do out[#out + 1] = l end
       h:close()
       return out
     end,
-    read = function() return nil, "no" end,
+    read = function(p)
+      local g = io.open(ROOT .. "/" .. p, "rb")
+      if not g then return nil, "no" end
+      local t = g:read("a"); g:close(); return t
+    end,
     write = function() return true end,
   },
 }
@@ -133,6 +141,7 @@ end
 local glue = require("suite.glue")
 do
   glue.setFontSize(13)
+  assert(glue.setProject("game"))
   eq("glue: charWidth from font", glue.host.charWidth, 8)
   eq("glue: lineHeight", glue.host.lineHeight, 16)
   eq("glue: root is the project dir", glue.root(), PROJECT)
@@ -148,7 +157,7 @@ do
   glue.fs.write("crlf.lua", "a = 1\nb = 3\n")
   local f = io.open(PROJECT .. "/crlf.lua", "rb"); local raw = f:read("*a"); f:close()
   eq("fs.write keeps CRLF files CRLF", raw, "a = 1\r\nb = 3\r\n")
-  eq("fs.mtime", glue.fs.mtime("main.lua"), 100)
+  eq("fs.mtime is modtime:size", glue.fs.mtime("main.lua"), "100:21")
   eq("fs.mtime outside project", glue.fs.mtime("/etc/hosts"), nil)
 
   local files = glue.listFiles()
@@ -315,10 +324,13 @@ do
   local Code = require("suite.tools.code")
   Shell.register(Code)
   print = function() end
+  assert(glue.setProject("game"))     -- Shell.load starts with no project; the code tool needs the open one
   Code.load(Shell)
   Code.layout(0, 28, 1280, 664)
   local ws = Code.workspace()
-  eq("code: opens main.lua at load", ws.active and ws:name(ws.active), "main.lua")
+  eq("code: starts on an untitled scratch file (no project tabs at load)", ws.active and ws:name(ws.active), "untitled")
+  Code.open("main.lua")
+  eq("code: opens main.lua on request", ws.active and ws:name(ws.active), "main.lua")
 
   Shell.switch("code")
   Code.draw(0, 28, 1280, 664)     -- draws without error via the real glue
@@ -364,9 +376,9 @@ do
   -- unsaved close needs confirmation
   Code.textinput("x")
   key("w", { ctrl = true })
-  eq("code: first ctrl+w keeps modified doc", #ws.docs, 2)
+  eq("code: first ctrl+w keeps modified doc", #ws.docs, 3)   -- untitled scratch + main.lua + util.lua
   key("w", { ctrl = true })
-  eq("code: second ctrl+w discards", #ws.docs, 1)
+  eq("code: second ctrl+w discards", #ws.docs, 2)
 
   -- zoom
   local lh = glue.host.lineHeight
