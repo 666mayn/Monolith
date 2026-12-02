@@ -116,7 +116,7 @@ local function ensureCanvas(w, h)
   local nw, nh = math.max(8, math.floor(w / SCALE)), math.max(8, math.floor(h / SCALE))
   if canvas and nw == cw and nh == ch then winW, winH = w, h; return true end
   local ok, c = pcall(love.graphics.newCanvas, nw, nh)
-  if not ok then broken = true; canvas = nil; return false end
+  if not ok or not c then broken = true; canvas = nil; return false end
   c:setFilter("linear", "linear")
   canvas, cw, ch, winW, winH = c, nw, nh, w, h
   lastRender = -1

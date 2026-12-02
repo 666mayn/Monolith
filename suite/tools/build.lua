@@ -76,6 +76,8 @@ local function build()
   if not Project.hasProject() then return shell.toast("Open a project first (Ctrl+Shift+O, or File > New Project in Code)", 4, "error") end
   local u = unsaved()
   if #u > 0 then return shell.toast("Save unsaved work first (" .. table.concat(u, ", ") .. "); the build packs the files on disk", 5, "error") end
+  local okDir, whyDir = glue.checkOutputDir(outDir())
+  if not okDir then return shell.toast("Output folder rejected: " .. tostring(whyDir), 6, "error") end
   local res, err, sc = Build.run{ fs = fs, outPath = outPath(), write = glue.writeReal }
   if sc then scan = sc end
   if res then
@@ -96,9 +98,9 @@ local function chooseOutput()
       text = (text or ""):match("^%s*(.-)%s*$"):gsub("\\", "/")
       if text == "" then
         outDirs[Project.name()] = nil              -- empty = back to the default folder
-      elseif not glue.isAbsolute(text) then
-        shell.toast("Type an absolute folder path, like C:/builds or /home/me/builds", 4, "error"); return "keep"
       else
+        local ok, why = glue.checkOutputDir(text)
+        if not ok then shell.toast(why, 5, "error"); return "keep" end
         outDirs[Project.name()] = text
       end
       saveSettings(); stale = true

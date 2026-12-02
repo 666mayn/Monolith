@@ -324,12 +324,17 @@ local function info(vpath)
   return i
 end
 
+-- names Windows refuses (or worse, maps to a device) whatever the extension: con, nul, com1, con.txt ...
+local RESERVED = { con = 1, prn = 1, aux = 1, nul = 1 }
+for i = 1, 9 do RESERVED["com" .. i], RESERVED["lpt" .. i] = 1, 1 end
+
 -- "a/./b" -> "a/b"; nil for anything that could climb out of a folder or confuse the OS
 local function safeRel(p)
   local out = {}
   for seg in slashes(p):gmatch("[^/]+") do
     if seg ~= "." then
       if seg:find('[%c:*?"<>|]') or seg:find("[%. ]$") then return nil end   -- covers ".."
+      if RESERVED[(seg:match("^([^%.]*)") or ""):lower()] then return nil end
       out[#out + 1] = seg
     end
   end
@@ -396,9 +401,6 @@ function glue.findProject(name)
     if p:lower() == name then return p end
   end
 end
-
-local RESERVED = { con = 1, prn = 1, aux = 1, nul = 1 }
-for i = 1, 9 do RESERVED["com" .. i], RESERVED["lpt" .. i] = 1, 1 end
 
 -- Returns the new project's name, or nil + a message that is fit for a toast.
 function glue.createProject(name)
@@ -490,15 +492,56 @@ function glue.exists(rel, project)
   return rel ~= nil and info(vpath(project, rel)) ~= nil
 end
 
-local function writeUnder(root, rel, text)
-  local dir = rel:match("^(.*)/[^/]*$")
-  if dir and not mkdirs(root .. "/" .. dir) then return nil, "cannot create folder " .. dir end
-  local f, err = io.open(root .. "/" .. rel, "wb")
+-- Write `text` to the REAL file `path` so an interrupted or failed write can never leave a half-written or
+-- empty file behind: the bytes go to a sibling temp file first, are read back (size check), and only then
+-- replace the target. If the replace is refused the target is untouched and the temp file is removed.
+local function atomicWrite(path, text)
+  if type(path) ~= "string" or path == "" then return nil, "no path to write" end
+  if type(text) ~= "string" then return nil, "nothing to write (expected text, got " .. type(text) .. ")" end
+  local tmp = path .. ".monolith-tmp"
+  local f, err = io.open(tmp, "wb")
   if not f then return nil, tostring(err or "write failed") end
   local ok, werr = f:write(text)
+  local flushed = ok and f:flush()
   local closed, cerr = f:close()
-  if not ok or not closed then return nil, tostring(werr or cerr or "write failed") end
+  if not ok or not flushed or not closed then
+    os.remove(tmp)
+    return nil, tostring(werr or cerr or "write failed")
+  end
+  local chk = io.open(tmp, "rb")                       -- the temp file must hold exactly what we meant to write
+  local size = chk and chk:seek("end")
+  if chk then chk:close() end
+  if size ~= #text then os.remove(tmp); return nil, "write failed (disk full?)" end
+  local renamed = os.rename(tmp, path)
+  if not renamed then
+    -- Windows will not rename over an existing file: move the old one aside, swap, and put it back on failure.
+    -- Only ever for a regular file: a FOLDER at `path` must never be moved aside (or deleted) by a save.
+    local probe = io.open(path, "rb")
+    local isFile = false
+    if probe then
+      local a, e = probe:read(1)
+      isFile = not (a == nil and e ~= nil)             -- reading a folder fails with "Is a directory"
+      probe:close()
+    end
+    if not isFile then os.remove(tmp); return nil, "cannot replace " .. path end
+    local bak = path .. ".monolith-old"
+    os.remove(bak)
+    if os.rename(path, bak) then
+      if os.rename(tmp, path) then os.remove(bak); return true end
+      os.rename(bak, path)                              -- restore the original
+    end
+    os.remove(tmp)
+    return nil, "cannot replace " .. path
+  end
   return true
+end
+
+local function writeUnder(root, rel, text)
+  assert(type(root) == "string" and root ~= "", "writeUnder: root must be a path")
+  assert(type(rel) == "string" and rel ~= "", "writeUnder: rel must be a path")
+  local dir = rel:match("^(.*)/[^/]*$")
+  if dir and not mkdirs(root .. "/" .. dir) then return nil, "cannot create folder " .. dir end
+  return atomicWrite(root .. "/" .. rel, text)
 end
 
 local function writeAt(project, rel, text) return writeUnder(glue.projectsDir() .. "/" .. project, rel, text) end
@@ -524,13 +567,30 @@ glue.mkdirs = mkdirs
 function glue.writeReal(path, bytes)
   path = slashes(path)
   if not isAbsolute(path) then return nil, "Output path must be absolute" end
+  if path:find("%c") or ("/" .. path .. "/"):find("/%.%./", 1) then return nil, "Output path is not allowed" end
   local dir = path:match("^(.*)/[^/]*$")
   if dir and dir ~= "" and not mkdirs(dir) then return nil, "cannot create folder " .. dir end
-  local f, err = io.open(path, "wb")
-  if not f then return nil, tostring(err or "cannot open " .. path) end
-  local ok, werr = f:write(bytes)
-  local closed, cerr = f:close()
-  if not ok or not closed then return nil, tostring(werr or cerr or "write failed") end
+  return atomicWrite(path, bytes)
+end
+
+-- Is `dir` somewhere a build may be written? Absolute, no "..", and never inside Monolith's own folder
+-- (suite/, code/, ultimate_ui/ ...) apart from build/ and my_projects/. Returns true, or nil + reason.
+function glue.checkOutputDir(dir)
+  dir = slashes(dir)
+  if dir == "" or not isAbsolute(dir) then return nil, "Type an absolute folder path, like C:/builds or /home/me/builds" end
+  if dir:find("%c") or ("/" .. dir .. "/"):find("/%.%./", 1) then return nil, "That folder path is not allowed" end
+  local root = glue.editorRoot()
+  if root then
+    local d, r = dir:gsub("/+$", ""), root:gsub("/+$", "")
+    if isWindows() then d, r = d:lower(), r:lower() end
+    if d == r or d:sub(1, #r + 1) == r .. "/" then
+      local rest = d:sub(#r + 2)
+      local top = rest:match("^([^/]+)")
+      if top ~= "build" and top ~= glue.PROJECTS then
+        return nil, "Build output cannot go inside Monolith's own folders (use build/ or a folder outside Monolith)"
+      end
+    end
+  end
   return true
 end
 
@@ -828,6 +888,7 @@ function glue.startGame(root)
 end
 
 local function readPid(job)
+  if type(job) ~= "table" or type(job.pid) ~= "string" then return nil end
   local f = io.open(job.pid, "rb")
   if not f then return nil end
   local t = f:read("*a"); f:close()
@@ -836,8 +897,9 @@ end
 
 -- kill the game. true when a pid was known (the exit line may or may not follow, see the console tool)
 function glue.stopGame(job)
-  local pid = job and readPid(job)
-  if not pid then return false end
+  -- a game that already exited leaves its pid behind: the number may belong to some other program by now
+  local pid = job and not job.exited and readPid(job)
+  if not pid or pid < 2 then return false end
   if isWindows() then pcall(os.execute, ("taskkill /PID %d /T /F >nul 2>nul"):format(pid))
   else pcall(os.execute, ("kill %d >/dev/null 2>&1"):format(pid)) end
   return true
@@ -845,7 +907,7 @@ end
 
 -- text appended to the log since the last call (advances job.offset)
 function glue.readLog(job)
-  if not job then return "" end
+  if type(job) ~= "table" or type(job.log) ~= "string" then return "" end
   local f = io.open(job.log, "rb")
   if not f then return "" end
   local size = f:seek("end")
@@ -855,6 +917,10 @@ function glue.readLog(job)
   local text = f:read(size - job.offset) or ""
   f:close()
   job.offset = job.offset + #text
+  if text:find("[monolith] game exited", 1, true) then       -- the game is over: its pid must never be killed again
+    job.exited = true
+    if job.pid then os.remove(job.pid) end
+  end
   return text
 end
 

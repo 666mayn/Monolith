@@ -190,7 +190,7 @@ Switch with `Alt+4` (or **Run > Build .love...** in Code). It packs the open pro
 
 The screen shows the project name, the `conf.lua` summary (title, window size, LÖVE version), the output path, **what will be packed** (counts by kind and per top-level folder), and **what is left out and why**. After a build it reports the file count and archive size plus any warnings.
 
-**Output folder:** by default `<Monolith>/build/<project>/` (already in `.gitignore`). A folder chosen with `O` is remembered per project in `monolith_build.txt` in the save folder. The file name is the project name with unsafe characters replaced by `_`.
+**Output folder:** by default `<Monolith>/build/<project>/` (already in `.gitignore`). A folder chosen with `O` is remembered per project in `monolith_build.txt` in the save folder. It must be absolute, contain no `..`, and cannot be inside Monolith's own folders (only `build/` and `my_projects/` are allowed there); it is checked again at build time. The file name is the project name with unsafe characters replaced by `_`.
 
 **Unsaved work blocks the build.** The packer reads files from disk, so save in Code and Map first.
 
@@ -265,7 +265,6 @@ Typing and backspace each use a single voice at normal pitch: every keystroke in
 * **Platforms:** developed and run on Windows and Linux; macOS is untested (`Cmd` is treated as `Ctrl`).
 * **Project, Build and the dual-write export** were written and checked against the mock-LÖVE tests, not yet run in a real LÖVE window. The Windows run launcher is likewise unproven, and run output can arrive buffered on some platforms.
 * Shell-outs remain for folder creation (`os.execute`) and for the Run launcher / Stop (`taskkill`, `kill`), which can flash a console on Windows.
-* `Save As` assigns the new path before confirming the write succeeded.
 * The UI tool previews Monolith's own `ultimate_ui/`, not the open project's menus.
 * No project rename, delete, or new-folder; no split view; no project-settings view for `conf.lua`; no new-project template.
 * Map: layers are still z-based; no tile-type delete, multi-select, or region copy/paste; custom entity types have no props.
@@ -307,16 +306,17 @@ Run from the repository folder with no LÖVE installed (mock `love`): `texlua te
 
 | Suite | Result |
 |---|---|
-| `test_code`, `test_code_explorer`, `test_explorer`, `test_map2d`, `test_build` | all pass (284, 5, 46, 181, 134) |
+| `test_code`, `test_code_explorer`, `test_explorer`, `test_map2d`, `test_build` | all pass (284, 5, 46, 181, 136) |
 | `test_demo_project` | all pass (94) |
 | `test_framerate` | all pass (161) |
 | `test_code_framerate_menu` | all pass (57) |
-| `test_shell_popout` | all pass (29); shell-side pop-out gating, no process is started |
+| `test_shell_popout` | all pass (35); shell-side pop-out gating, no process is started |
 | `test_popout` | all pass (112); uses real local sockets, so it needs LuaSocket (`texlua` has it) |
 | `test_sfx` | all pass (17) |
+| `test_patch1` | all pass (69); Patch-1 audit: atomic writes, path/folder guards, Save As state, build output folder, run-stop pid, workspace |
 | `test_ui_tool` | all pass (24) |
 | `test_ui_editor`, `test_ui_pages`, `test_ui_shape`, `test_ui_selection_visibility` | all pass |
-| `test_code_options` | 89 pass, **2 fail** (default font size expectation is out of date) |
+| `test_code_options` | 87 pass, **4 fail** (default font size / theme-flyout expectations are out of date; same 4 fail on the unpatched code) |
 | `test_ui_tutorial` | 39 pass, **2 fail** (expects older page 1 wording; see `PAGES` in `tutorial.lua`) |
 | `test_suite` | **stale**: its mock still assumes the old open-any-folder project model, so many project/fs checks fail and it stops at line 335 |
 

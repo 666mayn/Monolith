@@ -79,22 +79,27 @@ function Workspace:name(doc) return doc.path and baseName(doc.path) or doc.title
 
 function Workspace:save(doc, newPath)
   doc = doc or self.active
-  if newPath then doc.path = newPath end
-  if not doc.path then return nil, "no path: save as ..." end
-  local ok, err = self.host.fs.write(doc.path, doc.buffer:getText())
+  if not doc then return nil, "no document" end
+  local path = newPath or doc.path
+  if type(path) ~= "string" or path == "" then return nil, "no path: save as ..." end
+  -- the document only takes the new path once the write has worked: a failed Save As leaves it exactly as it was
+  local ok, err = self.host.fs.write(path, doc.buffer:getText())
   if not ok then return nil, err or "write failed" end
+  doc.path = path
   doc.buffer:markSaved()
-  if self.host.fs.mtime then doc.mtime = self.host.fs.mtime(doc.path) end
+  if self.host.fs.mtime then doc.mtime = self.host.fs.mtime(path) end
   self:lint(doc)
   return true
 end
 
 function Workspace:saveAll()
-  local n = 0
+  local n, failed = 0, 0
   for _, d in ipairs(self.docs) do
-    if d.path and d.buffer:isModified() and self:save(d) then n = n + 1 end
+    if d.path and d.buffer:isModified() then
+      if self:save(d) then n = n + 1 else failed = failed + 1 end
+    end
   end
-  return n
+  return n, failed
 end
 
 -- false + "modified" when there are unsaved changes (unless force)

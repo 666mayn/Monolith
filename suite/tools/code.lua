@@ -521,7 +521,11 @@ end
 local function startRun()
   local root = glue.projectRoot()
   if not root then shell.toast("No project to run (File > New Project or Open)", 4, "error"); return end
-  local saved = ws:saveAll()
+  local saved, failed = ws:saveAll()
+  if failed and failed > 0 then       -- running a stale copy of the game from disk would be confusing: stop here
+    shell.toast((failed == 1 and "1 file" or failed .. " files") .. " could not be saved - not running", 5, "error")
+    return
+  end
   for _, dd in ipairs(ws.docs) do reindex(dd) end
   local job, err = glue.startGame(root)
   if not job then shell.toast("Cannot run: " .. tostring(err), 5, "error"); return end

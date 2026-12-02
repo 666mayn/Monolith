@@ -473,7 +473,11 @@ local function ensureDir(full)
 end
 
 function Map.writeFile(path, str)
+  if type(path) ~= "string" or path == "" then return false, "no path to write" end
+  if type(str) ~= "string" then return false, "nothing to write" end
   if Map.io and Map.io.write then return Map.io.write(path, str) end
+  -- the plain fallbacks below write to a real path: never one that climbs out of its folder
+  if ("/" .. path:gsub("\\", "/") .. "/"):find("/%.%./") then return false, "that path is not allowed" end
   if love and love.filesystem then
     if Map.writeToSource and not love.filesystem.isFused() then
       local src = love.filesystem.getSource()
@@ -481,9 +485,10 @@ function Map.writeFile(path, str)
         ensureDir(src .. "/" .. path)
         local f = io.open(src .. "/" .. path, "wb")
         if f then
-          f:write(str)
-          f:close()
-          return true, src .. "/" .. path
+          local wok = f:write(str)
+          local cok = f:close()
+          if wok and cok then return true, src .. "/" .. path end
+          return false, "write failed (disk full?)"
         end
       end
     end
@@ -496,8 +501,9 @@ function Map.writeFile(path, str)
   ensureDir(path)
   local f, err = io.open(path, "wb")
   if not f then return false, err end
-  f:write(str)
-  f:close()
+  local wok, werr = f:write(str)
+  local cok = f:close()
+  if not wok or not cok then return false, tostring(werr or "write failed") end
   return true, path
 end
 

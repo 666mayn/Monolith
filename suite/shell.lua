@@ -188,17 +188,28 @@ end
 Shell.call = call
 
 -- unsaved work of a tool, wherever it lives (another window reports it through the shared store)
+-- A tool that crashed (tool.fault) can no longer be asked, but whatever it held when it last answered is still
+-- unsaved as far as anyone knows: report that instead of "clean", so a crash never lets the quit guard or a
+-- project switch wave unsaved work through. The answer is remembered per tool and per question.
+local lastAnswer = setmetatable({}, { __mode = "k" })
+local function ask(tool, method, keep)
+  local ok, d = call(tool, method, keep)
+  local memo = lastAnswer[tool] or {}
+  lastAnswer[tool] = memo
+  if ok then memo[method] = (d and true or false); return memo[method] end
+  if tool.fault then return memo[method] or false end
+  return false
+end
+
 local function toolDirty(tool, method, keep)
   if popout and popout:away(tool.id) then return popout:isDirty(tool.id) end
-  local ok, d = call(tool, method or "dirty", keep)
-  return ok and d and true or false
+  return ask(tool, method or "dirty", keep)
 end
 
 -- unsaved work that belongs to the open project (blocksSwitch), wherever the tool lives
 local function toolBlocks(tool, keep)
   if popout and popout:away(tool.id) then return popout:isBlocking(tool.id) end
-  local ok, d = call(tool, tool.blocksSwitch and "blocksSwitch" or "dirty", keep)
-  return ok and d and true or false
+  return ask(tool, tool.blocksSwitch and "blocksSwitch" or "dirty", keep)
 end
 
 local function layout()
@@ -1072,6 +1083,7 @@ end
 
 -- dropped files go to the active tool if it takes them, otherwise to the Code tool
 function Shell.filedropped(file)
+  if file == nil then return end
   if active and active.filedropped and not away(active) then call(active, "filedropped", file); return end
   local code = byId.code
   if not code then return end

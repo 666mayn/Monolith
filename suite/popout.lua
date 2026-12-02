@@ -338,10 +338,11 @@ end
 
 -- host: window layouts remembered between runs
 function Popout:loadLayout()
-  local text = self.love.filesystem.read(self.file)
-  if not text then return end
-  local ok, data = serial.decode(text)
-  if not ok or type(data) ~= "table" or data.version ~= 1 then return end
+  -- a missing, unreadable or corrupt layout file must never stop Monolith from starting
+  local rok, text = pcall(self.love.filesystem.read, self.file)
+  if not rok or type(text) ~= "string" then return end
+  local dok, ok, data = pcall(serial.decode, text)
+  if not dok or not ok or type(data) ~= "table" or data.version ~= 1 then return end
   if type(data.geometry) == "table" then
     for id, g in pairs(data.geometry) do if type(id) == "string" and isGeometry(g) then self.geometry[id] = g end end
   end

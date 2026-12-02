@@ -128,5 +128,25 @@ Shell.broadcast("ping", { n = 1 })       -- only OTHER windows hear it: must not
 eq("a window does not hear its own broadcast", got, nil)
 ok("callTool on a docked tool with no remote method does not raise", pcall(Shell.callTool, "code", "open", "x"))
 
+-- ------------------------------------------------------------------ a crashed tool keeps its unsaved flag (Patch-1) --
+do
+  local crash = false
+  local t = Shell.tool("code")
+  local realDirty = t.dirty
+  t.dirty = function() if crash then error("boom") end return state.codeDirty end
+  state.codeDirty = true
+  eq("dirty tool is listed before it crashes", Shell.unsaved()[1], "Code")
+  crash = true
+  Shell.unsaved()                                   -- this call faults the tool
+  ok("the tool is now marked faulted", t.fault ~= nil)
+  eq("a crashed tool that held unsaved work is STILL reported", Shell.unsaved()[1], "Code")
+  Shell.update(10)                                  -- let any quit-armed timer from earlier checks run out
+  eq("... so quitting still warns", Shell.quit(), true)
+  t.fault, crash, state.codeDirty, t.dirty = nil, false, false, realDirty
+  Shell.update(10)                                  -- and again for the one just armed
+  eq("a tool that never held unsaved work is not reported after a crash", #Shell.unsaved(), 0)
+  ok("Shell.filedropped(nil) does not raise", pcall(Shell.filedropped, nil))
+end
+
 print(("shell pop-out: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

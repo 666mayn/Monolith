@@ -228,7 +228,11 @@ end
 
 function CodeView:gotoLine(n, col)
   local b = self.buffer
-  b:setCursor(max(1, min(n, b:lineCount())), col or 0)
+  n = tonumber(n)
+  if not n or n ~= n then n = 1 end                 -- nil / NaN from a malformed error line: go to the top, never throw
+  col = tonumber(col)
+  if not col or col ~= col or col < 0 then col = 0 end
+  b:setCursor(max(1, min(math.floor(n), b:lineCount())), col)
   local lh = self.host.lineHeight
   self.scrollY = max(0, (b.cl - 1) * lh - self.h / 2)   -- centre it
   self:clampScroll()
