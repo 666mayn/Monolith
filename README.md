@@ -26,7 +26,7 @@ Any tool can leave the main window and live in its own window on any monitor (se
 
 *(v0.0.8)*
 
-*These are screenshots from a real LÖVE run of the pop-out feature. The code changes made in Patches 1 to 4 (see [Status and known gaps](#status-and-known-gaps)) have not been checked in a real LÖVE window yet.*
+*These are screenshots from a real LÖVE run of the pop-out feature. The code changes made in Patches 1 to 4 (see [Status and known gaps](#status-and-known-gaps))*
 
 ### Code tool
 
