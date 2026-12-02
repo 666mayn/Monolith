@@ -278,7 +278,8 @@ suite/shell.lua     tool bar, status bar, toasts, prompt, settings menu, project
 suite/popout.lua    pop-out bridge: host / tool-window sockets, snapshots, dirty flags, project sync, remote calls, window layout file
 suite/framerate.lua VSync + Frame Limit pacer and Monolith's own love.run
 libs/multidisplay/  multi-display library (dock, layout, sync, spawn); licence in licenses/LICENSE-multidisplay
-suite/glue.lua      LÖVE adapter: host, draw, fs, mods, clip stack, font, my_projects access, run launcher, exports + build helpers
+suite/glue.lua      LÖVE adapter: host, draw, fs, mods, clip stack, font, my_projects access, exports + build helpers (run launcher delegates to suite/runner.lua)
+suite/runner.lua    standalone game launcher: start / stop / tail a `love <folder>` process (contract at the top of the file)
 suite/project.lua   the one active-project table (paths, conf.lua, file access, UI export mirror) with the no-project fallback
 suite/build.lua     .love packer core: allowlist rules, scan, checks, build
 suite/zip.lua       pure Lua ZIP writer + checking reader
@@ -289,6 +290,7 @@ suite/sfx.lua       Code / Map tool sounds (loads the .ogg files from assets/)
 suite/paths.lua     require() resolution fix-up for ultimate_ui/src
 suite/fonts/        bundled UI font
 suite/tools/*.lua   code, map, ui, build tool integrations
+suite/tools/code/   pieces of the Code tool split out of code.lua: options.lua (themes, colors, fonts, VSync, waves, saved options)
 code/               pure Lua Buffer, Lexer, Errors, View, Workspace, Console, Search, Complete
 map2d/              2D map editor (editor.lua) + map core (map, history, entities, surfaces, routes, raycast)
 ultimate_ui/        UI template + sandbox (`FULLSCREEN` defaults ON and supports `other_settings.syncFullscreen`); exports/ holds backup copies
@@ -313,6 +315,7 @@ Run from the repository folder with no LÖVE installed (mock `love`): `texlua te
 | `test_shell_popout` | all pass (35); shell-side pop-out gating, no process is started |
 | `test_popout` | all pass (112); uses real local sockets, so it needs LuaSocket (`texlua` has it) |
 | `test_sfx` | all pass (17) |
+| `test_patch2` | all pass (46); Patch-2 modularization: contracts of suite/runner.lua and suite/tools/code/options.lua, glue/code facades still delegate |
 | `test_patch1` | all pass (69); Patch-1 audit: atomic writes, path/folder guards, Save As state, build output folder, run-stop pid, workspace |
 | `test_ui_tool` | all pass (24) |
 | `test_ui_editor`, `test_ui_pages`, `test_ui_shape`, `test_ui_selection_visibility` | all pass |

@@ -22,3 +22,17 @@ Fixed (each has a test in tests/test_patch1.lua, test_build.lua or test_shell_po
 - A crashed (faulted) tool that held unsaved work is still reported by the quit guard / project switch / Build (last known answer kept).
 - Map.writeFile fallbacks check the write result and refuse ".." paths; gotoLine tolerates nil/NaN; popout layout file load is pcall-guarded; wavebg survives a nil canvas; filedropped(nil) is safe.
 Not fixed / for later patches: test_suite.lua is stale (old project model); test_code_options (4 fail) and test_ui_tutorial (2 fail) expectations are out of date; nothing here was run in a real LOVE window.
+DEVNOTE: TESTED ALL WINDOWS SEMI-THOROUGHLY, PASS
+
+==== Monolith-Patch-2 DONE (first two slices): Modularization ====
+Method: one vertical slice at a time; the whole test suite was run before and after each slice and every result is identical to the pre-patch baseline (same pass/fail counts, same failing lines).
+Split out:
+- suite/runner.lua (from suite/glue.lua "run a game"): standalone launcher. Runner.start(root, env) / stop(job, isWindows) / readLog(job) / loveExe(). It knows nothing about projects; glue.startGame still validates the project (locate + main.lua) and then delegates, so glue.startGame / stopGame / readLog / loveExe keep their old names and behaviour.
+- suite/tools/code/options.lua (from suite/tools/code.lua "options"): Options.new{ palette, shell = fn, relayout = fn } -> load / save / look + the Options menu row builders. It reads no editor state and touches no globals; the shell is looked up lazily so it can be built before Code.load. code.lua keeps the menu table and calls it.
+New test: tests/test_patch2.lua (46 checks: both contracts, exit-line / pid handling, facade validation, damaged options file, env.relayout, early save).
+Deliberately NOT split (too many shared locals to cut without risk; revisit when a feature needs them): suite/shell.lua (tools list / active tool / popout are shared by almost every function), the rest of suite/tools/code.lua (menus, panel, find, run glue), glue.lua fonts + hints (state is read directly as glue.fontSize / glue.fontChoice / glue.hints by other files), code/buffer.lua.
+Candidates for the next slice: glue exports/ listing, code.lua menu bar drawing, shell settings dropdown
+Note:
+Nothing was moved or renamed, so there is nothing to delete from the old folder
+DEVNOTE: TESTED ALL WINDOWS SEMI-THOROUGHLY, PASS
+

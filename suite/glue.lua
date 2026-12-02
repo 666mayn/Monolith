@@ -810,118 +810,22 @@ function glue.listFiles(project, limit)
 end
 
 ------------------------------------------------------------------ run a game --
--- Run Project: start `love <projectRoot>` as its own process, stdout+stderr into a log file in the save
--- folder (the console panel tails it), and a pid file so Stop can kill it. A tiny wrapper script (written
--- fresh each time, so there is no quoting to get wrong) runs the game and appends an
--- "[monolith] game exited (code N)" line when it ends: the editor learns the game is over from the log,
--- with no polling of the process table.
--- UNTESTED on real machines: written against the mock tests only (like the other shell-outs here).
+-- The process handling lives in suite/runner.lua (standalone). Here: the project checks, then delegate.
 
-local RUN_LOG, RUN_PID = "run.log", "run.pid"
+local Runner = require("suite.runner")
 
--- stdout redirected to a file is block-buffered, so a crashing game's traceback could sit in a buffer while its error
--- screen stays open. stdbuf (Linux coreutils) turns the buffering off; elsewhere the game can do it itself
--- with io.stdout:setvbuf("no") (see the README).
-local SH = [[#!/bin/sh
-if command -v stdbuf >/dev/null 2>&1; then
-  stdbuf -o0 -e0 "$1" "$2" > "$3" 2>&1 &
-else
-  "$1" "$2" > "$3" 2>&1 &
-fi
-pid=$!
-echo $pid > "$4"
-wait $pid
-echo "[monolith] game exited (code $?)" >> "$3"
-]]
-
-local BAT = "@echo off\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
-
-local PS1 = [[param($exe, $root, $log, $pidfile, $bat)
-$p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"") -WindowStyle Hidden -PassThru
-Set-Content -Path $pidfile -Value $p.Id
-]]
-
--- the love executable this editor runs under (the lowest arg index), or "love" from PATH
-function glue.loveExe()
-  if love.filesystem.isFused and love.filesystem.isFused() then return "love" end   -- a fused Monolith cannot run other games
-  local a = rawget(_G, "arg")
-  if type(a) == "table" then
-    local lo
-    for k in pairs(a) do if type(k) == "number" and (not lo or k < lo) then lo = k end end
-    if lo and lo < 0 and type(a[lo]) == "string" and a[lo] ~= "" then return (a[lo]:gsub("\\", "/")) end
-  end
-  return "love"
-end
-
--- true when the log path of this job's save folder exists (creating it)
-local function ensureSaveDir()
-  love.filesystem.write(RUN_LOG, "")
-  return saveReal(RUN_LOG)
-end
+glue.loveExe = Runner.loveExe
 
 function glue.startGame(root)
   local name, rel = glue.locate(root or "")
   if not name or rel ~= "" then return nil, "Only projects can be run" end
   if not glue.exists("main.lua", name) then return nil, name .. " has no main.lua yet" end
-  local log = ensureSaveDir()
-  if not log then return nil, "No save folder to write the run log to" end
-  local pidfile = saveReal(RUN_PID)
-  os.remove(pidfile)
-  local f = io.open(log, "wb"); if f then f:close() end
-  local exe = glue.loveExe()
-  if isWindows() then
-    local bat, ps1 = saveReal("run.bat"), saveReal("run.ps1")
-    local function put(path, text) local h = io.open(path, "wb"); if not h then return false end h:write(text); h:close(); return true end
-    if not (put(bat, BAT) and put(ps1, PS1)) then return nil, "Cannot write the launcher scripts" end
-    local w = function(p) return (p:gsub("/", "\\")) end
-    local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s"')
-      :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat))
-    pcall(os.execute, cmd)
-  else
-    local sh = saveReal("run.sh")
-    local h = io.open(sh, "wb")
-    if not h then return nil, "Cannot write the launcher script" end
-    h:write(SH); h:close()
-    pcall(os.execute, ("sh %s %s %s %s %s >/dev/null 2>&1 &"):format(shellQuote(sh), shellQuote(exe), shellQuote(root), shellQuote(log), shellQuote(pidfile)))
-  end
-  return { log = log, pid = pidfile, offset = 0, root = root }
+  return Runner.start(root, { saveReal = saveReal, isWindows = isWindows, shellQuote = shellQuote })
 end
 
-local function readPid(job)
-  if type(job) ~= "table" or type(job.pid) ~= "string" then return nil end
-  local f = io.open(job.pid, "rb")
-  if not f then return nil end
-  local t = f:read("*a"); f:close()
-  return tonumber((t or ""):match("%d+"))
-end
+function glue.stopGame(job) return Runner.stop(job, isWindows) end
 
--- kill the game. true when a pid was known (the exit line may or may not follow, see the console tool)
-function glue.stopGame(job)
-  -- a game that already exited leaves its pid behind: the number may belong to some other program by now
-  local pid = job and not job.exited and readPid(job)
-  if not pid or pid < 2 then return false end
-  if isWindows() then pcall(os.execute, ("taskkill /PID %d /T /F >nul 2>nul"):format(pid))
-  else pcall(os.execute, ("kill %d >/dev/null 2>&1"):format(pid)) end
-  return true
-end
+function glue.readLog(job) return Runner.readLog(job) end
 
--- text appended to the log since the last call (advances job.offset)
-function glue.readLog(job)
-  if type(job) ~= "table" or type(job.log) ~= "string" then return "" end
-  local f = io.open(job.log, "rb")
-  if not f then return "" end
-  local size = f:seek("end")
-  if size < job.offset then job.offset = 0 end          -- the log was truncated: start over
-  if size == job.offset then f:close(); return "" end
-  f:seek("set", job.offset)
-  local text = f:read(size - job.offset) or ""
-  f:close()
-  job.offset = job.offset + #text
-  if text:find("[monolith] game exited", 1, true) then       -- the game is over: its pid must never be killed again
-    job.exited = true
-    if job.pid then os.remove(job.pid) end
-  end
-  return text
-end
 
 return glue
