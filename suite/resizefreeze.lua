@@ -177,7 +177,6 @@ function Freeze.install(opts)
     if not ok then error(err, 0) end
   end
 
-  print("[monolith] resize freeze: end of drag via " .. Freeze.endDetector())
 end
 
 return Freeze

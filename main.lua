@@ -37,4 +37,3 @@ function love.quit()              return Shell.quit() end   -- true = abort quit
 
 -- the window freezes on a snapshot while it is being resized (suite/resizefreeze.lua)
 require("suite.resizefreeze").install{ frozenUpdate = Shell.updateFrozen }
-
