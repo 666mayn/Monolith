@@ -28,6 +28,10 @@ local failure            -- traceback string when the template could not start
 local ready = false
 local H                  -- the callbacks the sandbox wraps: load / update / draw / keypressed / ...
 local sandboxOn = false
+local projectLoaderActive = false
+local projectLoaderInstalled = false
+local lastProjSnap, lastMonoSnap = {}, {}
+local watchTimer = 0
 
 local uiScale = 1
 local function updateUIScale()
@@ -181,6 +185,106 @@ end
 
 -------------------------------------------------------------------------- boot / reload --
 
+local function compileLua(src, chunkName)
+  local fn, err = (loadstring or load)(src, "@" .. chunkName)
+  if not fn then error(err, 0) end
+  return fn
+end
+
+local function installProjectLoader()
+  if projectLoaderInstalled then return end
+  projectLoaderInstalled = true
+  local loaders = package.loaders or package.searchers
+  table.insert(loaders, 2, function(name)
+    if not projectLoaderActive or not glue.hasProject() then return nil end
+    if name ~= "ultimate_ui" and not name:match("^ultimate_ui%.") then return nil end
+    if name == "ultimate_ui.sandbox" or name:match("^ultimate_ui%.sandbox%.") then return nil end
+    local base = name:gsub("%.", "/")
+    local candidates = { base .. ".lua", base .. "/init.lua" }
+    local sub = name:match("^ultimate_ui%.([%w_]+)$")
+    if sub then candidates[#candidates + 1] = "ultimate_ui/src/" .. sub .. ".lua" end
+    for _, rel in ipairs(candidates) do
+      local src = glue.fs and glue.fs.read and glue.fs.read(rel)
+      if type(src) == "string" then
+        return function() return compileLua(src, rel)() end
+      end
+    end
+    return nil
+  end)
+end
+
+local function scanProjectUi(dir, out)
+  if not (glue.hasProject() and glue.listFolder and glue.fs and glue.fs.mtime) then return out end
+  local dirs, files = glue.listFolder(dir)
+  for _, name in ipairs(files) do
+    if name:match("%.lua$") then
+      local rel = dir .. "/" .. name
+      out[rel] = glue.fs.mtime(rel) or ""
+    end
+  end
+  for _, sub in ipairs(dirs) do
+    if sub ~= "sandbox" and sub ~= "exports" and sub ~= ".git" and sub ~= "fonts" then
+      scanProjectUi(dir .. "/" .. sub, out)
+    end
+  end
+  return out
+end
+
+local function scanMonoUi(dir, out)
+  if not (love and love.filesystem and love.filesystem.getDirectoryItems) then return out end
+  for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
+    local rel = dir .. "/" .. name
+    local info = love.filesystem.getInfo(rel)
+    if info then
+      if info.type == "directory" then
+        if name ~= "sandbox" and name ~= "exports" and name ~= ".git" and name ~= "fonts" then
+          scanMonoUi(rel, out)
+        end
+      elseif info.type == "file" and name:match("%.lua$") then
+        out[rel] = tostring(info.modtime or 0) .. ":" .. tostring(info.size or 0)
+      end
+    end
+  end
+  return out
+end
+
+local function scanUiSnapshots()
+  return scanProjectUi("ultimate_ui", {}), scanMonoUi("ultimate_ui", {})
+end
+
+local function writeBackupCopy(rel, bytes)
+  if type(bytes) ~= "string" then return false end
+  local exDir = glue.exportsDir and glue.exportsDir()
+  if not exDir then return false end
+  return glue.writeReal(exDir .. "/" .. rel, bytes)
+end
+
+local function syncChangedUiFiles()
+  local curProj, curMono = scanUiSnapshots()
+  local changed = {}
+  for rel, stamp in pairs(curProj) do
+    if lastProjSnap[rel] ~= stamp then changed[#changed + 1] = { rel = rel, fromProject = true } end
+  end
+  for rel, stamp in pairs(curMono) do
+    if lastMonoSnap[rel] ~= stamp then changed[#changed + 1] = { rel = rel, fromProject = false } end
+  end
+  if #changed == 0 then return nil end
+
+  lastProjSnap, lastMonoSnap = curProj, curMono
+  local backedUp = false
+  for _, item in ipairs(changed) do
+    local bytes
+    if item.fromProject then
+      bytes = glue.fs and glue.fs.read and glue.fs.read(item.rel)
+    else
+      bytes = love and love.filesystem and love.filesystem.read and love.filesystem.read(item.rel)
+    end
+    if writeBackupCopy(item.rel, bytes) then backedUp = true end
+  end
+  if backedUp and shell then shell.callTool("code", "refreshExplorer") end
+  return changed[1].rel:match("([^/]+)$") or changed[1].rel
+end
+
 -- (re)load the template from scratch, so edits made in an outside editor (or exported) show up
 local function boot()
   ready, failure, sandboxOn, H = false, nil, false, nil
@@ -189,7 +293,9 @@ local function boot()
     failure = "ultimate_ui/ not found. Copy the template folder next to main.lua."
     return
   end
+  installProjectLoader()
   paths.install()
+  projectLoaderActive = true
   for name in pairs(package.loaded) do
     if name == "ultimate_ui" or name:match("^ultimate_ui%.") then package.loaded[name] = nil end
   end
@@ -211,6 +317,7 @@ local function boot()
       UI.sandbox.attach{
         host = H,
         watchRoot = "ultimate_ui",
+        alwaysSandbox = true,
         -- Options > Hints: the 3-page tutorial. GOT IT lasts for the session (and survives preview restarts).
         hintsOn = function() return glue.hintsOn() end,
         hintState = glue.hintState("ui"),
@@ -222,6 +329,7 @@ local function boot()
           if shell then shell.callTool("code", "refreshExplorer") end     -- Code may live in another window
         end,
         onRestart = function(reason)
+          syncChangedUiFiles()
           if shell then shell.toast("UI preview restarted (" .. tostring(reason) .. ")", 2.5, "ok") end
           UI_TOOL.reload()
         end,
@@ -230,6 +338,8 @@ local function boot()
     end
     H.load()
   end, debug.traceback)
+  lastProjSnap, lastMonoSnap = scanUiSnapshots()
+  watchTimer = 0
   if ok then ready, UI_TOOL.fullscreen = true, true else failure = tostring(err) end
 end
 
@@ -257,8 +367,20 @@ function UI_TOOL.restore()
   UI_TOOL.fullscreen = false
 end
 
+function UI_TOOL.projectChanged()
+  if ready then UI_TOOL.reload() end
+end
+
 function UI_TOOL.enter()
-  if not ready then boot() end
+  if not ready or not sandboxOn then
+    boot()
+  else
+    local changed = syncChangedUiFiles()
+    if changed then
+      if shell then shell.toast("UI preview reloaded (" .. changed .. " changed)", 2.5, "ok") end
+      UI_TOOL.reload()
+    end
+  end
   if ready then UI_TOOL.fullscreen = true end
 end
 
@@ -271,7 +393,18 @@ function UI_TOOL.leave()
 end
 
 function UI_TOOL.update(dt)
-  if ready then H.update(dt) end
+  if not ready then return end
+  watchTimer = watchTimer + (dt or 0)
+  if watchTimer >= 0.5 then
+    watchTimer = 0
+    local changed = syncChangedUiFiles()
+    if changed then
+      if shell then shell.toast("UI preview reloaded (" .. changed .. " changed)", 2.5, "ok") end
+      UI_TOOL.reload()
+      return
+    end
+  end
+  H.update(dt)
 end
 
 function UI_TOOL.draw(x, y, w, h)

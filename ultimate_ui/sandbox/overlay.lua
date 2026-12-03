@@ -17,6 +17,11 @@ local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local theme = require(ROOT .. ".sandbox.theme")
 
 local overlay = {}
+local targetCanvas = nil
+
+function overlay.setTargetCanvas(c)
+    targetCanvas = c
+end
 
 local COLORS = {
     heading = { 1.00, 0.76, 0.12 },
@@ -46,7 +51,9 @@ function overlay.cleanState()
     -- Each call is protected on its own: one that a LOVE version dislikes must never stop
     -- the rest (or the overlay itself) from running.
     local g = love.graphics
-    pcall(g.setCanvas)
+    if g.getCanvas and g.getCanvas() ~= targetCanvas then
+        pcall(g.setCanvas, targetCanvas)
+    end
     pcall(g.setShader)
     pcall(g.setScissor)
     pcall(g.setBlendMode, "alpha")

@@ -173,7 +173,7 @@ ok("updater: enter toasts current release version", toasts[#toasts] and toasts[#
 -- 7. File diff classification (missing, outdated, modified, deleted_remote)
 local diffs, dirty = Updater.classifyDiffs(
   "A\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nD\told_file.lua\n",
-  "D\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nM\tmain.lua\n",
+  "D\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nM\tmain.lua\nA\told_file.lua\n",
   " M main.lua\n"
 )
 eq("updater: classifyDiffs detects dirty", dirty, true)
@@ -184,6 +184,15 @@ eq("updater: missing file detected", byPath["suite/tools/ai.lua"] and byPath["su
 eq("updater: outdated file detected", byPath["suite/shell.lua"] and byPath["suite/shell.lua"].kind, "outdated")
 eq("updater: modified file detected", byPath["main.lua"] and byPath["main.lua"].kind, "modified")
 eq("updater: deleted_remote file detected", byPath["old_file.lua"] and byPath["old_file.lua"].kind, "deleted_remote")
+
+-- Regression: files already matching FETCH_HEAD on disk are not re-flagged even if HEAD is behind
+local alreadyMatched, dirtyUntracked = Updater.classifyDiffs(
+  "A\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nD\told_file.lua\n",
+  "",
+  "?? my_projects/notes.txt\n"
+)
+eq("updater: classifyDiffs empty when working tree matches FETCH_HEAD", #alreadyMatched, 0)
+eq("updater: classifyDiffs ignores untracked files for dirty", dirtyUntracked, false)
 
 -- 8. Early Access opt-in ('shell' branch & experimental toast)
 Updater.setEarlyAccess(true)

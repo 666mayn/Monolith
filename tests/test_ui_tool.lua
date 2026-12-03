@@ -136,6 +136,35 @@ print = noop
 UI_TOOL.keypressed("f11", "f11", false)
 ok("... F11 still works after the restart", package.loaded["ultimate_ui.sandbox.editor"].active() == true)
 UI_TOOL.keypressed("f11", "f11", false)
+-- F10 cannot turn off the sandbox status strip (alwaysSandbox = true)
+UI_TOOL.keypressed("f10", "f10", false)
+local drawnAfterF10 = {}
+local origPrint = love.graphics.print
+love.graphics.print = function(s, ...) drawnAfterF10[#drawnAfterF10 + 1] = tostring(s); return origPrint(s, ...) end
+frame()
+love.graphics.print = origPrint
+print = realprint
+ok("F10 does not hide the sandbox status strip", table.concat(drawnAfterF10, "\n"):find("SANDBOX", 1, true) ~= nil)
+-- resizefreeze wraps love.draw in an outer snapshot canvas: overlay/editor must draw onto that canvas, not nil
+do
+  local snap = { _isSnap = true }
+  local activeCanvas = snap
+  local origGetCanvas, origSetCanvas = love.graphics.getCanvas, love.graphics.setCanvas
+  love.graphics.getCanvas = function() return activeCanvas end
+  love.graphics.setCanvas = function(c) activeCanvas = type(c) == "table" and c[1] or c end
+  local drawnOnSnap = {}
+  local origP = love.graphics.print
+  love.graphics.print = function(s, ...) if activeCanvas == snap then drawnOnSnap[#drawnOnSnap + 1] = tostring(s) end return origP(s, ...) end
+  print = noop
+  UI_TOOL.keypressed("f11", "f11", false)
+  frame()
+  UI_TOOL.keypressed("f11", "f11", false)
+  love.graphics.print = origP
+  love.graphics.getCanvas, love.graphics.setCanvas = origGetCanvas, origSetCanvas
+  print = realprint
+  ok("overlay + editor draw onto outer snapshot canvas (not nil)", activeCanvas == snap and table.concat(drawnOnSnap, "\n"):find("SANDBOX", 1, true) ~= nil)
+end
+print = noop
 UI_TOOL.leave()
 print = realprint
 ok("leaving the tool does not throw", true)

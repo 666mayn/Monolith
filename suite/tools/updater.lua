@@ -117,11 +117,11 @@ while true do
       remoteOk, remoteOut = runGit(req.root, "rev-parse --short FETCH_HEAD", req.isWin)
       local _, cOut = runGit(req.root, "rev-list --count HEAD..FETCH_HEAD", req.isWin)
       countOut = tonumber((cOut or ""):match("(%d+)")) or 0
-      local _, rd = runGit(req.root, "diff --no-renames --name-status HEAD..FETCH_HEAD", req.isWin)
+      local _, rd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status HEAD..FETCH_HEAD", req.isWin)
       remoteDiffOut = rd
-      local _, wd = runGit(req.root, "diff --no-renames --name-status FETCH_HEAD", req.isWin)
+      local _, wd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status FETCH_HEAD", req.isWin)
       workDiffOut = wd
-      local _, st = runGit(req.root, "status --porcelain", req.isWin)
+      local _, st = runGit(req.root, "-c core.fileMode=false status --porcelain", req.isWin)
       statusOut = st
       local rOk, rel = runGit(req.root, "show FETCH_HEAD:release.txt", req.isWin)
       if rOk then remoteReleaseOut = rel end
@@ -136,6 +136,14 @@ while true do
         local cOk, cOut = checkoutFiles(req.root, req.files, req.isWin)
         ok = cOk
         if cOut and cOut ~= "" then out = out .. "\n" .. cOut end
+        if ok and req.advanceHead then
+          local ancOk = runGit(req.root, "merge-base --is-ancestor HEAD FETCH_HEAD", req.isWin)
+          if ancOk then
+            local rOk, rOut = runGit(req.root, "reset -q --mixed FETCH_HEAD", req.isWin)
+            if rOut and rOut ~= "" then out = out .. "\n" .. rOut end
+            if not rOk then ok = false end
+          end
+        end
       end
     else
       ok, out = runGit(req.root, req.gitArgs, req.isWin)
@@ -251,28 +259,19 @@ function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
     list[#list + 1] = { path = path, kind = kind, selected = true }
   end
 
-  -- Files in FETCH_HEAD that differ from or are missing in the running Monolith folder
+  -- Files in FETCH_HEAD that differ from or are missing in the running Monolith folder.
+  -- workMap (working tree vs FETCH_HEAD) is the ground truth: files that already match
+  -- FETCH_HEAD on disk are not re-flagged even if HEAD has not advanced yet.
   for path, wst in pairs(workMap) do
     local rst = remoteMap[path]
     if wst == "D" or rst == "A" then
       add(path, "missing")
+    elseif rst == "D" then
+      add(path, "deleted_remote")
     elseif rst == "M" and not dirtyMap[path] then
       add(path, "outdated")
     else
       add(path, "modified")
-    end
-  end
-
-  -- Files added on remote that weren't captured above
-  for path, rst in pairs(remoteMap) do
-    if not seen[path] then
-      if rst == "A" then
-        add(path, "missing")
-      elseif rst == "D" then
-        add(path, "deleted_remote")
-      elseif rst == "M" then
-        add(path, "outdated")
-      end
     end
   end
 
@@ -411,6 +410,7 @@ local function startGitJob(kind, gitArgs, opts)
       gitArgs = gitArgs,
       fetchRemote = opts.fetchRemote,
       installMode = opts.installMode,
+      advanceHead = opts.advanceHead,
       files = opts.files,
       repoUrl = Updater.REPO_URL,
       branch = Updater.BRANCH,
@@ -507,12 +507,17 @@ function Updater.pullAndRestart()
       if shell then shell.toast("No files selected to install.", 3, "warn") end
       return false
     end
-    if #selected == #diffFiles and not hasLocalDirty and behindCount > 0 then
+    local allSelected = (#selected == #diffFiles)
+    if allSelected and not hasLocalDirty and behindCount > 0 then
       addLog("> git pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH)
       return startGitJob("pull", "pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH, { installMode = "pull" })
     end
     addLog(("> Installing %d selected file(s) from %s..."):format(#selected, Updater.BRANCH))
-    return startGitJob("pull", "", { installMode = "checkout", files = selected })
+    return startGitJob("pull", "", { installMode = "checkout", files = selected, advanceHead = allSelected })
+  end
+  if hasLocalDirty and behindCount > 0 then
+    addLog("> Advancing HEAD to " .. Updater.BRANCH .. "...")
+    return startGitJob("pull", "", { installMode = "checkout", files = {}, advanceHead = true })
   end
   addLog("> git pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH)
   return startGitJob("pull", "pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH, { installMode = "pull" })

@@ -50,6 +50,7 @@ function sandbox.attach(opts)
     opts = opts or {}
     local host = opts.host or love
     local embedded = opts.host ~= nil
+    local alwaysSandbox = opts.alwaysSandbox == true
 
     local ui_state = require(ROOT .. ".src.ui_state")
     local menu_input = require(ROOT .. ".src.menu_input")
@@ -308,7 +309,14 @@ function sandbox.attach(opts)
             log("save folder: %s", dir)
             love.system.openURL("file://" .. dir)
         end,
-        hide = function() hidden = not hidden end,
+        hide = function()
+            if alwaysSandbox then
+                hidden = false
+                log("sandbox status is always on in the UI editor")
+            else
+                hidden = not hidden
+            end
+        end,
         edit = function() editor.toggle() end,
         shot = function() pendingShot = os.date("sandbox_%Y%m%d_%H%M%S.png") end,
     }
@@ -441,6 +449,8 @@ function sandbox.attach(opts)
 
     orig.draw = host.draw
     host.draw = function()
+        local outerCanvas = love.graphics.getCanvas and love.graphics.getCanvas() or nil
+        if overlay.setTargetCanvas then overlay.setTargetCanvas(outerCanvas) end
         editor.seenAll()
         if orig.draw then orig.draw() end
         if pendingShot then
@@ -454,6 +464,7 @@ function sandbox.attach(opts)
         -- game): an error in one is logged instead of taking the F1 panel down with it.
         local okE, errE = pcall(editor.draw)
         if not okE then push("[draw] editor: " .. tostring(errE)) print("[sandbox] editor.draw failed: " .. tostring(errE)) end
+        if alwaysSandbox then hidden = false end
         if not hidden then
             local okO, errO = pcall(function() overlay.draw(buildInfo()) end)
             if not okO then
@@ -462,7 +473,9 @@ function sandbox.attach(opts)
                 -- last resort: say so on screen, in plain state
                 pcall(function()
                     love.graphics.push("all")
-                    pcall(love.graphics.setCanvas)
+                    if love.graphics.getCanvas and love.graphics.getCanvas() ~= outerCanvas then
+                        pcall(love.graphics.setCanvas, outerCanvas)
+                    end
                     pcall(love.graphics.setShader)
                     pcall(love.graphics.origin)
                     love.graphics.setColor(1, 0.3, 0.3, 1)
