@@ -30,6 +30,7 @@ local reqId     = 0
 local pendingId = nil
 local ctxState  = Ollama.newState()
 local thread, reqCh, resCh
+local auditJob  = nil      -- { file, src, model, queue = {...}, idx = 1, entries = {} }
 
 -- Project files & chunk state
 local files         = {}
@@ -254,10 +255,83 @@ end
 ------------------------------------------------------------------- actions --
 
 local function clearContext()
+  auditJob = nil
   Ollama.clearContext(ctxState)
   lastResult = nil
   replyScroll = 0
   shell.toast("Context cleared", 1.5, "info")
+end
+
+local AUDIT_PROMPT = "Review this Lua function for bugs, nil-index risks, edge cases, or logic errors. Be concise; if it looks clean, say so."
+local AUDIT_BASE_SEC_PER_LINE = 0.65   -- cushioned ~0.65s/line baseline (e.g. ~150 lines ~ 1:40)
+
+local function nowSec()
+  return (love and love.timer and love.timer.getTime) and love.timer.getTime() or os.clock()
+end
+
+local function fmtDuration(secs)
+  local s = math.max(0, math.floor(secs + 0.5))
+  return ("%d:%02d"):format(math.floor(s / 60), s % 60)
+end
+
+local function dispatchAuditNext()
+  if not auditJob then return end
+  local c = auditJob.queue[auditJob.idx]
+  if not c then auditJob = nil; return end
+  busy = true
+  ctxState.cleared = false
+  pendingId = dispatch("askFunction", {
+    opts = {
+      src         = auditJob.src,
+      chunk       = c,
+      file        = auditJob.file,
+      instruction = AUDIT_PROMPT,
+    },
+  })
+end
+
+local function startAudit()
+  if not Project.hasProject() then
+    return shell.toast("Open a project first (Ctrl+Shift+O)", 3, "error")
+  end
+  if not cfg.model or cfg.model == "" or cfg.model == "none" then
+    return shell.toast("No model selected — ping Ollama (T) or set model (Shift+M)", 3.5, "error")
+  end
+  if busy or auditJob then
+    return shell.toast("Ollama is still running...", 2, "info")
+  end
+  local path = files[selFileIdx]
+  if not path or #chunks == 0 then
+    return shell.toast("Select a Lua file with functions first", 3, "error")
+  end
+
+  local queue, totalAuditLines = {}, 0
+  for i, c in ipairs(chunks) do
+    if c.name then
+      local r = chunkRange(i)
+      if r then
+        local lnCount = math.max(1, (r.line_end - r.line_start + 1))
+        totalAuditLines = totalAuditLines + lnCount
+        queue[#queue + 1] = {
+          name       = c.name,
+          line_start = r.line_start,
+          line_end   = r.line_end,
+          lines      = lnCount,
+        }
+      end
+    end
+  end
+  if #queue == 0 then
+    return shell.toast("No named functions found in " .. path, 3, "error")
+  end
+
+  replyScroll = 0
+  lastResult = { ok = true, reply = ("Auditing %s (1/%d: %s)..."):format(path, #queue, queue[1].name), model = cfg.model }
+  auditJob = {
+    file = path, src = fileSrc, model = cfg.model, queue = queue, idx = 1, entries = {},
+    startedAt = nowSec(), totalLines = totalAuditLines, doneLines = 0, estPerLine = AUDIT_BASE_SEC_PER_LINE,
+  }
+  dispatchAuditNext()
 end
 
 local function sendPrompt(overrideInstruction)
@@ -560,13 +634,55 @@ function AI.update()
       busy = false
       local res = msg.result
       Ollama.clearContext(ctxState)
-      lastResult = res
-      if res.ok then
-        connState = "online"
-        shell.toast("Response received (context cleared)", 2.5, "ok")
+      if auditJob then
+        local cur = auditJob.queue[auditJob.idx]
+        auditJob.entries[#auditJob.entries + 1] = {
+          name              = cur and cur.name or "function",
+          line_start        = cur and cur.line_start,
+          line_end          = cur and cur.line_end,
+          ok                = res.ok,
+          reply             = res.reply,
+          error             = res.error,
+          prompt_eval_count = res.prompt_eval_count,
+          eval_count        = res.eval_count,
+        }
+        if res.ok then connState = "online" else connState = "offline" end
+        auditJob.doneLines = auditJob.doneLines + (cur and cur.lines or 1)
+        local elapsed = math.max(0.1, nowSec() - (auditJob.startedAt or nowSec()))
+        auditJob.estPerLine = elapsed / math.max(1, auditJob.doneLines)
+        if auditJob.idx < #auditJob.queue then
+          auditJob.idx = auditJob.idx + 1
+          local nxt = auditJob.queue[auditJob.idx]
+          lastResult = {
+            ok    = true,
+            model = auditJob.model,
+            reply = ("Auditing %s (%d/%d: %s)..."):format(auditJob.file, auditJob.idx, #auditJob.queue, nxt.name),
+          }
+          dispatchAuditNext()
+        else
+          local job = auditJob
+          auditJob = nil
+          local outPath = Ollama.auditPath(job.file)
+          local report  = Ollama.formatAuditReport(job.file, job.model, job.entries)
+          local okW, werr = glue.writeFile(Project.name(), outPath, report)
+          lastResult = { ok = true, reply = report, model = job.model, cleared = true }
+          replyScroll = 0
+          if okW then
+            shell.toast(("Saved %s (%d functions in %s)"):format(outPath, #job.entries, fmtDuration(elapsed)), 4, "ok")
+            shell.callTool("code", "refreshExplorer")
+          else
+            shell.toast("Audit finished, but write failed: " .. tostring(werr), 5, "error")
+          end
+        end
       else
-        connState = "offline"
-        shell.toast(res.error or "Request failed", 4, "error")
+        lastResult = res
+        if res.ok then
+          connState = "online"
+          shell.toast("Response received (context cleared)", 2.5, "ok")
+        else
+          connState = "offline"
+          shell.toast(res.error or "Request failed", 4, "error")
+        end
       end
     end
   end
@@ -605,6 +721,7 @@ function AI.keypressed(key, _, isrepeat, mods)
   elseif key == "e" then sendPrompt("Explain concisely what this function does.")
   elseif key == "f" then sendPrompt("Fix any bugs and clean up this function.")
   elseif key == "c" then clearContext()
+  elseif key == "b" then startAudit()
   elseif key == "x" then clearChecks(); shell.toast("Cleared function checkboxes", 1.5)
   elseif key == "space" and #chunks > 0 then toggleChunk(selChunkIdx)
   elseif key == "a" then applyPatch()
@@ -636,11 +753,18 @@ local ACTIONS = {
   explain = function() sendPrompt("Explain concisely what this function does.") end,
   fix     = function() sendPrompt("Fix any bugs and clean up this function.") end,
   clear   = clearContext,
+  audit   = startAudit,
   apply   = applyPatch,
 }
 
 function AI.mousepressed(x, y, button)
   if button ~= 1 then return end
+  if auditJob then
+    for _, b in ipairs(buttons) do
+      if b.id == "clear" and hit(b, x, y) then clearContext(); return end
+    end
+    return
+  end
   promptFocus = hit(promptBox, x, y)
   if promptFocus then return end
 
@@ -866,10 +990,11 @@ function AI.draw(x, y, w, h)
   local ay = py + pbH + 8
   local abx = rightX
   local actionSpecs = {
-    { "send",    busy and "Sending..." or "Send  (Enter)", true },
+    { "send",    busy and not auditJob and "Sending..." or "Send  (Enter)", true },
     { "explain", "Explain  (E)", false },
     { "fix",     "Fix / Clean  (F)", false },
-    { "clear",   "Clear Context  (C)", false },
+    { "audit",   auditJob and ("Auditing " .. auditJob.idx .. "/" .. #auditJob.queue) or "Audit File  (B)", false },
+    { "clear",   auditJob and "Cancel  (C)" or "Clear Context  (C)", false },
   }
   if lastResult and lastResult.ok and lastResult.code then
     actionSpecs[#actionSpecs + 1] = { "apply", "Apply Patch  (A)", true }
@@ -936,6 +1061,69 @@ function AI.draw(x, y, w, h)
   end
   d.unclip()
   drawScrollbar(d, rightX, rvY, rightW, rvH, replyScroll, contentReplyH, C.dim)
+
+  -- Auditing modal overlay
+  if auditJob then
+    d.rect(x, y, w, h, { 0, 0, 0, 0.72 })
+    local curFn = auditJob.queue[auditJob.idx]
+    local title = ("Auditing...  (%d/%d: %s)"):format(
+      auditJob.idx, #auditJob.queue, curFn and curFn.name or "function"
+    )
+    local elapsed = math.max(0, nowSec() - (auditJob.startedAt or nowSec()))
+    local estPerLine = auditJob.estPerLine or AUDIT_BASE_SEC_PER_LINE
+    local totalL = math.max(1, auditJob.totalLines or 1)
+    local doneL  = math.min(totalL, auditJob.doneLines or 0)
+    local remSecs = math.max(0, (totalL - doneL) * estPerLine * 1.15)
+    local totSecs = totalL * estPerLine * 1.15
+    local timerTxt = ("Elapsed: %s   |   Est. left: ~%s   (est. total ~%s)"):format(
+      fmtDuration(elapsed), fmtDuration(remSecs), fmtDuration(totSecs)
+    )
+    local hintTxt = "Hint: sends your ollama agent your functions one by one and audits them, saving the feedback in a cozy file right next to what it just audited!"
+    local hint2Txt = "Sometimes this takes awhile, go grab a coffee while you wait."
+    local boxW = math.min(w - 48, math.max(440, glue.textWidth(title) + 88, glue.textWidth(timerTxt) + 64))
+    local wrapCols = math.floor((boxW - 44) / math.max(6, cw))
+    local hintLines = wrapText(hintTxt, wrapCols)
+    local hint2Lines = wrapText(hint2Txt, wrapCols)
+    local boxH = lh * (4.8 + #hintLines + #hint2Lines) + bh + 46
+    local bx0 = x + math.floor((w - boxW) * 0.5)
+    local by0 = y + math.floor((h - boxH) * 0.5)
+
+    d.rect(bx0, by0, boxW, boxH, C.panel)
+    d.frame(bx0, by0, boxW, boxH, C.accent, 1)
+    d.text(title, bx0 + math.floor((boxW - glue.textWidth(title)) * 0.5), by0 + 16, C.text)
+
+    -- Subtle progress bar under title (line-weighted)
+    local barW = boxW - 44
+    local barX = bx0 + 22
+    local barY = by0 + 18 + lh + 4
+    d.rect(barX, barY, barW, 4, C.bar)
+    local frac = math.max(0, math.min(1, doneL / totalL))
+    d.rect(barX, barY, math.floor(barW * frac), 4, C.accent)
+
+    local ty = barY + 12
+    d.text(timerTxt, bx0 + math.floor((boxW - glue.textWidth(timerTxt)) * 0.5), ty, C.accent)
+
+    local hy = ty + lh + 10
+    for _, hl in ipairs(hintLines) do
+      d.text(hl, bx0 + math.floor((boxW - glue.textWidth(hl)) * 0.5), hy, C.dim)
+      hy = hy + lh
+    end
+    hy = hy + 6
+    for _, hl in ipairs(hint2Lines) do
+      d.text(hl, bx0 + math.floor((boxW - glue.textWidth(hl)) * 0.5), hy, C.dim)
+      hy = hy + lh
+    end
+
+    local cLabel = "Cancel  (C)"
+    local cbw = glue.textWidth(cLabel) + 22
+    local cbx = bx0 + math.floor((boxW - cbw) * 0.5)
+    local cby = by0 + boxH - bh - 14
+    local hov = mx >= cbx and mx < cbx + cbw and my >= cby and my < cby + bh
+    d.rect(cbx, cby, cbw, bh, hov and C.sel or C.bar)
+    d.frame(cbx, cby, cbw, bh, C.divider, 1)
+    d.text(cLabel, cbx + 11, cby + 4, C.text)
+    buttons = { { id = "clear", x = cbx, y = cby, w = cbw, h = bh } }
+  end
 end
 
 return AI

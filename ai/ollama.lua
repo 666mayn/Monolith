@@ -327,4 +327,42 @@ function Ollama.applyPatch(src, range, newCode, filename)
   return nil, "syntax check failed: " .. tostring(serr)
 end
 
+--------------------------------------------------------------- file audit --
+
+function Ollama.auditPath(filePath)
+  local p = tostring(filePath or "script.lua"):gsub("\\", "/")
+  local stem = p:match("^(.*)%.[^/%.]+$") or p
+  return stem .. "-Audit.txt"
+end
+
+function Ollama.formatAuditReport(filePath, model, entries, timestamp)
+  local out = {
+    "Monolith AI File Audit: " .. tostring(filePath or "(unknown)"),
+    ("Model: %s  |  Functions: %d  |  Date: %s"):format(
+      tostring(model or "unknown"),
+      #(entries or {}),
+      tostring(timestamp or os.date("%Y-%m-%d %H:%M:%S"))
+    ),
+    "Context policy: single-function isolation (context cleared after every function)",
+    "",
+  }
+  for i, e in ipairs(entries or {}) do
+    out[#out + 1] = "================================================================"
+    out[#out + 1] = ("[%d/%d] %s (lines %s-%s)"):format(
+      i, #entries,
+      tostring(e.name or "function"),
+      tostring(e.line_start or "?"),
+      tostring(e.line_end or "?")
+    )
+    out[#out + 1] = "----------------------------------------------------------------"
+    if e.ok then
+      out[#out + 1] = tostring(e.reply or "")
+    else
+      out[#out + 1] = "ERROR: " .. tostring(e.error or "unknown error")
+    end
+    out[#out + 1] = ""
+  end
+  return table.concat(out, "\n")
+end
+
 return Ollama

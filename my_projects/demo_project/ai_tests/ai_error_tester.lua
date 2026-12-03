@@ -2,7 +2,7 @@
 -- Sandbox file for testing Monolith's AI Assistant (Alt+5) and Chunker.
 -- Not required by demo_project/main.lua, so the demo game still runs normally.
 -- Longer, realistic LOVE2D-style functions to test scrolling, 14B review quality,
--- single-function context isolation, and Apply Patch (A).
+-- single-function context isolation, Audit File (B), and Apply Patch (A).
 
 local Tester = {}
 
@@ -60,7 +60,7 @@ end
 --    b) Off-by-one loop `for k = 1, #inventory.slots + 1` reads past the end of `slots`.
 function Tester.process_wave_drops(drops, player, inventory, dt)
   local collected = 0
-  for i = #drops, 1, -1 do
+  for i = 1, #drops do
     local d = drops[i]
     d.ttl = (d.ttl or 10) - dt
     local dx = player.x - d.x
@@ -69,18 +69,13 @@ function Tester.process_wave_drops(drops, player, inventory, dt)
 
     if distSq <= (player.pickupRadius or 24) ^ 2 then
       local added = false
-      for k = 1, #inventory.slots do
+      for k = 1, #inventory.slots + 1 do
         local slot = inventory.slots[k]
         if slot.id == d.id and slot.count < (slot.maxStack or 99) then
           slot.count = slot.count + (d.amount or 1)
           added = true
           break
         end
-      end
-      if not added then
-        -- If no existing slot was found, add a new one
-        table.insert(inventory.slots, { id = d.id, count = d.amount or 1 })
-        added = true
       end
       if added then
         collected = collected + 1
@@ -102,7 +97,7 @@ function Tester.resolve_combat_hit(attacker, target, hit)
   local base = attacker.stats.attackPower
   local critMult = 1.0
   if hit.isCrit then
-    critMult = attacker.stats.critMultiplier or 1.0
+    critMult = attacker.stats.critMultiplier
   end
 
   local bonus = 0
@@ -114,17 +109,17 @@ function Tester.resolve_combat_hit(attacker, target, hit)
     end
   end
 
-  local armor = target.stats.armor or 0
+  local armor = target.stats.armor
   for _, buff in ipairs(target.buffs) do
     if buff.kind == "fortify" then
-      armor = armor + (buff.amount or 0)
+      armor = armor + buff.amount
     end
   end
 
   local raw = (base + bonus) * critMult
   local mitigation = 100 / (100 + armor)
   local finalDamage = math.floor(raw * mitigation)
-  target.stats.hp = math.max(0, (target.stats.hp or 0) - finalDamage)
+  target.stats.hp = math.max(0, target.stats.hp - finalDamage)
   return finalDamage
 end
 
@@ -140,18 +135,17 @@ function Tester.apply_status_effects(entity, dt)
 
     if fx.kind == "burn" then
       local dmg = (fx.dps or 5) * dt
-      entity.hp = math.max(0, entity.hp - dmg)
+      entity.hp = math.max(0, (entity.hp or 0) - dmg)
       netHpDelta = netHpDelta - dmg
     elseif fx.kind == "regen" then
       local heal = (fx.hps or 4) * dt
       local maxHp = entity.maxHp or 100
-      entity.hp = math.min(maxHp, entity.hp + heal)
+      entity.hp = math.min(maxHp, (entity.hp or 0) + heal)
       netHpDelta = netHpDelta + heal
     end
 
     if fx.remaining <= 0 then
       table.remove(entity.effects, i)
-    end
   end
 
   return netHpDelta

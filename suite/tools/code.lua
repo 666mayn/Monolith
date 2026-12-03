@@ -700,6 +700,7 @@ local MENUS = {
     { label = "Sound FX",           key = sfx.enabled and "On" or "Off", enabled = true, sub = soundItems },
     { label = "AI Assistant Themes", key = "", enabled = true, sub = opts.aiThemeItems },
     { label = "AI Line Function Limiter", key = tostring(opts.aiLineLimit()), enabled = true, sub = opts.aiLineLimitItems },
+    { label = "Typing Sounds",      key = opts.typingLabel(), enabled = true, sub = opts.typingItems },
   } end },
 }
 

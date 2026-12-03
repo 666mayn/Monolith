@@ -65,6 +65,7 @@ function Build.classify(rel)
   for _, p in ipairs(Build.DEV_PREFIXES) do
     if lower:sub(1, #p[1]) == p[1] then return false, p[2] end
   end
+  if lower:match("%-audit%.txt$") then return false, "AI Assistant audit report" end
   local name = rel:match("([^/]+)$")
   for seg in rel:gmatch("[^/]+") do
     if seg:sub(1, 1) == "." then return false, "hidden file / folder" end

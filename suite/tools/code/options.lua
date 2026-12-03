@@ -98,6 +98,7 @@ local function saveLook()
   local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "aitheme=" .. look.aiTheme,
                   "hints=" .. (glue.hintsOn() and "on" or "off"),
                   "waves=" .. WaveBG.level(), "sound=" .. (sfx.enabled and "on" or "off"),
+                  "typing=" .. sfx.typingMode,
                   "ailinelimit=" .. tostring(aiLineLimit) }
   if glue.fontChoice.suite then lines[#lines + 1] = "suitefont=" .. glue.fontChoice.suite end
   if glue.fontChoice.map then lines[#lines + 1] = "mapfont=" .. glue.fontChoice.map end
@@ -119,6 +120,7 @@ local function loadLook(reload)
   local hints, suiteFont, mapFont, fontSize = true, nil, nil, glue.DEFAULT_SIZE
   local waves = "subtle"
   local sound = true
+  local typing = "mechanical"
   aiLineLimit = 120
   if ok and text then
     for line in text:gmatch("[^\r\n]+") do
@@ -131,6 +133,7 @@ local function loadLook(reload)
       elseif k == "hints" then hints = (v ~= "off")
       elseif k == "waves" then waves = v
       elseif k == "sound" then sound = (v ~= "off")          -- anything unreadable = On
+      elseif k == "typing" then typing = v
       elseif k == "ailinelimit" then
         local n = tonumber(v)
         for _, lim in ipairs(AI_LIMITS) do if lim == n then aiLineLimit = n; break end end
@@ -156,6 +159,7 @@ local function loadLook(reload)
   FrameRate.restore(savedVSync, savedLimit)
   if not WaveBG.setLevel(waves) then WaveBG.setLevel("subtle") end
   sfx.enabled = sound
+  sfx.setTypingMode(typing)
   applyLook()
 end
 
@@ -365,11 +369,29 @@ local function aiThemeItems()
   return items
 end
 
+local function setTypingMode(id)
+  local m = sfx.setTypingMode(id)
+  saveLook()
+  sfx.play("typing")
+  shell.toast("Typing Sounds: " .. m.name, 2.5)
+end
+
+local function typingItems()
+  local items = {}
+  for _, m in ipairs(sfx.TYPING_MODES) do
+    local label = m.name .. (m.isDefault and "  (default)" or "")
+    items[#items + 1] = { label = label, key = sfx.typingMode == m.id and "current" or "", enabled = true,
+                          run = function() setTypingMode(m.id) end }
+  end
+  return items
+end
+
 return {
   load = loadLook, save = saveLook, look = function() return look end,
   codeItems = codeItems, themeItems = themeItems, mapThemeItems = mapThemeItems, aiThemeItems = aiThemeItems, fontSizeItems = fontSizeItems,
   hintItems = hintItems, waveItems = waveItems, vsyncItems = vsyncItems, frameLimitItems = frameLimitItems,
-  soundItems = soundItems, aiLineLimit = function() return aiLineLimit end, aiLineLimitItems = aiLineLimitItems,
+  soundItems = soundItems, typingItems = typingItems, typingLabel = function() return sfx.typingModeInfo().name end,
+  aiLineLimit = function() return aiLineLimit end, aiLineLimitItems = aiLineLimitItems,
   fontItems = fontItems,
 }
 end

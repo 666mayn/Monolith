@@ -5,9 +5,9 @@ local function eq(name, got, want)
   if got == want then passed = passed + 1 else failed = failed + 1; print(("FAIL %s: got %s want %s"):format(name, tostring(got), tostring(want))) end
 end
 
-local played, loaded = {}, {}
+local played, loaded, pitches = {}, {}, {}
 local present = {}
-for _, f in ipairs{ "typing_clicks", "backspacing_clicks", "filesave", "delete_close_error", "hintdismiss", "syntax_error_save" } do
+for _, f in ipairs{ "typing_clicks", "backspacing_clicks_popout", "filesave", "delete_close_error", "hintdismiss_popoutrehome", "syntax_error_save" } do
   present["assets/" .. f .. ".ogg"] = true
 end
 local function mkSource(path)
@@ -15,7 +15,7 @@ local function mkSource(path)
   function s:clone() return mkSource(path) end
   function s:stop() end
   function s:setVolume() end
-  function s:setPitch() end
+  function s:setPitch(p) pitches[path] = p end
   function s:play() played[#played + 1] = path end
   return s
 end
@@ -25,16 +25,26 @@ love = {
 }
 local sfx = require("suite.sfx")
 
-sfx.play("typing"); sfx.play("backspace"); sfx.play("save"); sfx.play("delete"); sfx.play("hint"); sfx.play("syntax")
-eq("six sounds played", #played, 6)
+sfx.play("typing"); sfx.play("backspace"); sfx.play("save"); sfx.play("delete"); sfx.play("hint"); sfx.play("syntax"); sfx.play("popout"); sfx.play("popoutrehome")
+eq("eight sounds played", #played, 8)
 eq("typing file", played[1], "assets/typing_clicks.ogg")
-eq("backspace file", played[2], "assets/backspacing_clicks.ogg")
+eq("backspace file", played[2], "assets/backspacing_clicks_popout.ogg")
 eq("save file", played[3], "assets/filesave.ogg")
 eq("delete file", played[4], "assets/delete_close_error.ogg")
-eq("hint file", played[5], "assets/hintdismiss.ogg")
+eq("hint file", played[5], "assets/hintdismiss_popoutrehome.ogg")
 eq("syntax file", played[6], "assets/syntax_error_save.ogg")
+eq("popout file", played[7], "assets/backspacing_clicks_popout.ogg")
+eq("popoutrehome file", played[8], "assets/hintdismiss_popoutrehome.ogg")
+eq("default typing pitch (mechanical)", pitches["assets/typing_clicks.ogg"], 2.00)
+eq("save pitch default", pitches["assets/filesave.ogg"], 1)
+
+sfx.setTypingMode("industrial"); sfx.play("typing")
+eq("industrial typing pitch", pitches["assets/typing_clicks.ogg"], 1.00)
+sfx.setTypingMode("typewriter"); sfx.play("typing")
+eq("typewriter typing pitch", pitches["assets/typing_clicks.ogg"], 0.65)
+sfx.setTypingMode("mechanical")
 sfx.play("typing")
-eq("loaded once, reused", #loaded, 6)
+eq("loaded once, reused", #loaded, 8)
 
 -- unknown name / disabled
 played = {}

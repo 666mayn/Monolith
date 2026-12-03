@@ -481,8 +481,10 @@ local function onChanged(id, status)
     if tool == active then callRaw(tool, "leave") end          -- the snapshot was taken before this; the tool is idle now
     Shell.toast(("Opening %s in its own window..."):format(tool.title), 3)
   elseif status == "windowed" then
+    sfx.play("popout")
     Shell.toast(("%s is in its own window"):format(tool.title), 2.5, "ok")
   elseif status == "docked" then
+    sfx.play("popoutrehome")
     if tool == active then
       tool.fault = nil
       layout()

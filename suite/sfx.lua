@@ -2,12 +2,14 @@
 -- Satisfaction sounds for the CODE and MAP tools only (the UI tool / ultimate_ui keeps its own sounds and
 -- never touches this file). The five short .ogg files live in assets/ in Monolith's own folder:
 --
---   typing      assets/typing_clicks.ogg        a character typed (code editor, and the prompts the Code/Map tools open)
---   backspace   assets/backspacing_clicks.ogg   backspace
---   save        assets/filesave.ogg             a file / map saved
---   syntax      assets/syntax_error_save.ogg    a file was saved but has a syntax error (instead of "save")
---   delete      assets/delete_close_error.ogg   something deleted, a tab closed, or an error toast
---   hint        assets/hintdismiss.ogg          the Map tool's "Got it" on its Start-here card
+--   typing       assets/typing_clicks.ogg                a character typed (code editor, and the prompts the Code/Map tools open)
+--   backspace    assets/backspacing_clicks_popout.ogg   backspace
+--   save         assets/filesave.ogg                    a file / map saved
+--   syntax       assets/syntax_error_save.ogg           a file was saved but has a syntax error (instead of "save")
+--   delete       assets/delete_close_error.ogg          something deleted, a tab closed, or an error toast
+--   hint         assets/hintdismiss_popoutrehome.ogg    the Map tool's "Got it" on its Start-here card
+--   popout       assets/backspacing_clicks_popout.ogg   a tool popped out into its own window
+--   popoutrehome assets/hintdismiss_popoutrehome.ogg    a popped-out tool docked back into the main window
 --
 --   sfx.play(name)        play one (does nothing if the file or the audio module is missing)
 --   sfx.wrap(shell)       a view of the shell whose toast() also plays "delete" for kind == "error"
@@ -16,16 +18,43 @@
 --
 -- Never raises: a missing file, no audio device or a mock `love` (the tests) just means silence.
 
-local sfx = { enabled = true, volume = 0.6 }
+local sfx = { enabled = true, volume = 0.6, typingMode = "mechanical" }
+
+sfx.TYPING_MODES = {
+  { id = "mechanical", name = "Mechanical", pitch = 2.00, gain = 0.72, isDefault = true },
+  { id = "industrial", name = "Industrial", pitch = 1.00, gain = 0.80 },
+  { id = "typewriter", name = "Typewriter", pitch = 0.65, gain = 0.80 },
+}
 
 local FILES = {
-  typing    = { path = "assets/typing_clicks.ogg",       voices = 1, gain = 0.8 },
-  backspace = { path = "assets/backspacing_clicks.ogg",  voices = 1, gain = 0.8 },
-  syntax    = { path = "assets/syntax_error_save.ogg",   voices = 2, gain = 1.0 },
-  save      = { path = "assets/filesave.ogg",            voices = 2, gain = 1.0 },
-  delete    = { path = "assets/delete_close_error.ogg",  voices = 2, gain = 1.0 },
-  hint      = { path = "assets/hintdismiss.ogg",         voices = 2, gain = 1.0 },
+  typing       = { path = "assets/typing_clicks.ogg",              voices = 1, gain = 0.72, pitch = 2.00 },
+  backspace    = { path = "assets/backspacing_clicks_popout.ogg",  voices = 1, gain = 0.8 },
+  syntax       = { path = "assets/syntax_error_save.ogg",          voices = 2, gain = 1.0 },
+  save         = { path = "assets/filesave.ogg",                   voices = 2, gain = 1.0 },
+  delete       = { path = "assets/delete_close_error.ogg",         voices = 2, gain = 1.0 },
+  hint         = { path = "assets/hintdismiss_popoutrehome.ogg",   voices = 2, gain = 1.0 },
+  popout       = { path = "assets/backspacing_clicks_popout.ogg",  voices = 2, gain = 1.0 },
+  popoutrehome = { path = "assets/hintdismiss_popoutrehome.ogg",   voices = 2, gain = 1.0 },
 }
+
+function sfx.setTypingMode(id)
+  local chosen = sfx.TYPING_MODES[1]
+  for _, m in ipairs(sfx.TYPING_MODES) do
+    if m.id == id then chosen = m; break end
+  end
+  sfx.typingMode = chosen.id
+  FILES.typing.pitch = chosen.pitch
+  FILES.typing.gain  = chosen.gain
+  return chosen
+end
+
+function sfx.typingModeInfo(id)
+  id = id or sfx.typingMode
+  for _, m in ipairs(sfx.TYPING_MODES) do
+    if m.id == id then return m end
+  end
+  return sfx.TYPING_MODES[1]
+end
 
 local pools = {}      -- name -> { sources = {...}, next = 1 } | false (could not load: do not retry)
 
@@ -59,6 +88,7 @@ function sfx.play(name)
   pcall(function()
     src:stop()
     src:setVolume(sfx.volume * (def.gain or 1))
+    src:setPitch(def.pitch or 1)
     src:play()
   end)
 end

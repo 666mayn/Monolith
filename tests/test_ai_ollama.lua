@@ -292,5 +292,21 @@ do
   eq("single function over limit still allowed", singleBig.ok, true)
 end
 
+------------------------------------------------------------------- file audit --
+do
+  eq("auditPath in subdir", Ollama.auditPath("scripts/player.lua"), "scripts/player-Audit.txt")
+  eq("auditPath at root", Ollama.auditPath("main.lua"), "main-Audit.txt")
+
+  local rep = Ollama.formatAuditReport("scripts/player.lua", "qwen2.5-coder:14b", {
+    { name = "Player.hit", line_start = 10, line_end = 15, ok = true, reply = "Looks clean." },
+    { name = "Player.die", line_start = 17, line_end = 22, ok = false, error = "timeout" },
+  }, "2026-12-03 01:20:00")
+  has("audit header has file", rep, "scripts/player.lua")
+  has("audit header has model", rep, "qwen2.5-coder:14b")
+  has("audit entry 1", rep, "[1/2] Player.hit (lines 10-15)")
+  has("audit entry 1 reply", rep, "Looks clean.")
+  has("audit entry 2 error", rep, "ERROR: timeout")
+end
+
 print(("test_ai_ollama: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

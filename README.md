@@ -107,7 +107,7 @@ Shown in the default Onyx theme. The Map tool follows the same six Suite themes 
 
 # Monolith v0.0.9-alpha
 
-**Where this version stands:** v0.0.9 builds on the v0.0.8 audit foundation with two major additions: the **AI Assistant** tool (`Alt+5`, a local HTTP Ollama single-function reviewer backed by `ai/chunker.lua`) and pure-Lua **EmmyLua / LÖVE2D** tooling inside `Code` (typed completion, live signature hints, and `F12` Go-to-Definition). The headless test suite passes (**29 test files, 0 failures** under LuaJIT).
+**Where this version stands:** v0.0.9 builds on the v0.0.8 audit+hot reload foundation with two major additions: the **AI Assistant** tool (`Alt+5`, a local HTTP Ollama single-function reviewer backed by `ai/chunker.lua`) and pure-Lua **EmmyLua / LÖVE2D** tooling inside `Code` (typed completion, live signature hints, and `F12` Go-to-Definition). The headless test suite passes (**29 test files, 0 failures** under LuaJIT).
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
