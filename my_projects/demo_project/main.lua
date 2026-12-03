@@ -42,6 +42,10 @@
 --
 -- ================================================================================
 
+-- Hot reload: while Monolith runs this game (F5), saving a .lua file swaps the new code in live.
+-- Does nothing outside Monolith. Keep this line first.
+pcall(require, "hotagent")
+
 local Game = require("game")
 
 -- Tour step 2: flip this to true and press F5 to see how Monolith reports a crash.

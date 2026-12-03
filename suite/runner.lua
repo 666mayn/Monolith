@@ -3,7 +3,7 @@
 -- Standalone: it knows nothing about projects or the editor; the caller validates the folder first.
 --
 -- CONTRACT
---   Runner.start(root, env) -> job | nil, err   env = { saveReal, isWindows, shellQuote } (see below)
+--   Runner.start(root, env) -> job | nil, err   env = { saveReal, isWindows, shellQuote, hot } (hot ~= false sets MONOLITH_HOT=1)
 --   Runner.stop(job, isWindows) -> bool         kills the game if a live pid is known
 --   Runner.readLog(job) -> text                 output since the last call (at most Runner.MAX_READ_BYTES); marks job.exited on the exit line
 --   Runner.loveExe() -> path                    the love executable this process runs under, or "love"
@@ -24,6 +24,7 @@ local RUN_LOG, RUN_PID = "run.log", "run.pid"
 -- screen stays open. stdbuf (Linux coreutils) turns the buffering off; elsewhere the game can do it itself
 -- with io.stdout:setvbuf("no") (see the README).
 local SH = [[#!/bin/sh
+if [ "$5" = "hot" ]; then MONOLITH_HOT=1; export MONOLITH_HOT; fi
 if command -v stdbuf >/dev/null 2>&1; then
   stdbuf -o0 -e0 "$1" "$2" > "$3" 2>&1 &
 else
@@ -35,9 +36,9 @@ wait $pid
 echo "[monolith] game exited (code $?)" >> "$3"
 ]]
 
-local BAT = "@echo off\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
+local BAT = "@echo off\r\nif \"%~4\"==\"hot\" set MONOLITH_HOT=1\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
 
-local PS1 = [[param($exe, $root, $log, $pidfile, $bat)
+local PS1 = [[param($exe, $root, $log, $pidfile, $bat, $hot)
 $p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"") -WindowStyle Hidden -PassThru
 Set-Content -Path $pidfile -Value $p.Id
 ]]
@@ -66,20 +67,22 @@ function Runner.start(root, env)
   os.remove(pidfile)
   local f = io.open(log, "wb"); if f then f:close() end
   local exe = Runner.loveExe()
+  -- hot reload (libs/hotagent.lua) is ON unless the caller passes env.hot = false: the game gets MONOLITH_HOT=1
+  local hot = (env.hot == false) and "cold" or "hot"
   if isWindows() then
     local bat, ps1 = saveReal("run.bat"), saveReal("run.ps1")
     local function put(path, text) local h = io.open(path, "wb"); if not h then return false end h:write(text); h:close(); return true end
     if not (put(bat, BAT) and put(ps1, PS1)) then return nil, "Cannot write the launcher scripts" end
     local w = function(p) return (p:gsub("/", "\\")) end
-    local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s"')
-      :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat))
+    local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s" -hot "%s"')
+      :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat), hot)
     pcall(os.execute, cmd)
   else
     local sh = saveReal("run.sh")
     local h = io.open(sh, "wb")
     if not h then return nil, "Cannot write the launcher script" end
     h:write(SH); h:close()
-    pcall(os.execute, ("sh %s %s %s %s %s >/dev/null 2>&1 &"):format(shellQuote(sh), shellQuote(exe), shellQuote(root), shellQuote(log), shellQuote(pidfile)))
+    pcall(os.execute, ("sh %s %s %s %s %s %s >/dev/null 2>&1 &"):format(shellQuote(sh), shellQuote(exe), shellQuote(root), shellQuote(log), shellQuote(pidfile), hot))
   end
   return { log = log, pid = pidfile, offset = 0, root = root }
 end

@@ -427,7 +427,30 @@ function glue.createProject(name)
   if not dir or not mkdirs(dir .. "/" .. name) or not glue.findProject(name) then
     return nil, "Could not create a folder in " .. tostring(dir)
   end
+  glue.seedProject(name)
   return name
+end
+
+-- Every new project starts hot-reload ready: libs/hotagent.lua copied in, and a main.lua that requires it first.
+-- Best effort (the project is already created; a failed seed only means no hot reload until it is added by hand).
+glue.HOT_MAIN = [[pcall(require, "hotagent")   -- live reload while you press F5 in Monolith (does nothing otherwise)
+
+function love.load()
+end
+
+function love.update(dt)
+end
+
+function love.draw()
+  love.graphics.print("Hello from " .. (love.filesystem.getIdentity() or "your game"), 20, 20)
+end
+]]
+function glue.seedProject(name)
+  pcall(function()
+    local agent = love.filesystem.read("libs/hotagent.lua")
+    if agent then glue.writeFile(name, "hotagent.lua", agent) end
+    if not glue.exists("main.lua", name) then glue.writeFile(name, "main.lua", glue.HOT_MAIN) end
+  end)
 end
 
 -- Open a project by name (nil closes it). Returns true, or nil + message.
@@ -840,11 +863,11 @@ local Runner = require("suite.runner")
 
 glue.loveExe = Runner.loveExe
 
-function glue.startGame(root)
+function glue.startGame(root, hot)
   local name, rel = glue.locate(root or "")
   if not name or rel ~= "" then return nil, "Only projects can be run" end
   if not glue.exists("main.lua", name) then return nil, name .. " has no main.lua yet" end
-  return Runner.start(root, { saveReal = saveReal, isWindows = isWindows, shellQuote = shellQuote })
+  return Runner.start(root, { saveReal = saveReal, isWindows = isWindows, shellQuote = shellQuote, hot = hot })
 end
 
 function glue.stopGame(job) return Runner.stop(job, isWindows) end

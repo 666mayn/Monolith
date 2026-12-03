@@ -509,7 +509,7 @@ end
 
 --------------------------------------------------------------------- run game --
 
-local run = { job = nil, running = false, stopping = 0, restart = false, announced = false, tail = 0 }
+local run = { hot = true, job = nil, running = false, stopping = 0, restart = false, announced = false, tail = 0 }
 
 local function runLine(text, kind) runC:add(text, kind or "info", nil, nil) end
 
@@ -528,7 +528,7 @@ local function startRun()
     return
   end
   for _, dd in ipairs(ws.docs) do reindex(dd) end
-  local job, err = glue.startGame(root)
+  local job, err = glue.startGame(root, run.hot)
   if not job then shell.toast("Cannot run: " .. tostring(err), 5, "error"); return end
   runC:clear()
   runC.root = root
@@ -659,6 +659,10 @@ local MENUS = {
     { label = "Run Project",       key = "F5",        enabled = true,         run = function() if run.running then runOrRestart() else startRun() end end },
     { label = "Restart",           key = "Ctrl+F5",   enabled = run.running,  run = runOrRestart },
     { label = "Stop",              key = "Shift+F5",  enabled = run.running,  run = function() stopRun() end },
+    { label = "Hot Reload",        key = run.hot and "On" or "Off", enabled = true, run = function()
+        run.hot = not run.hot
+        shell.toast("Hot reload " .. (run.hot and "on" or "off") .. (run.running and " (applies on the next run)" or ""), 2.5)
+      end },
     { label = "Show / Hide Panel", key = "Ctrl+`",    enabled = true,         run = togglePanel },
     { label = "Next Error / Result", key = "F8",      enabled = true,         run = function() stepJump(1) end },
     { label = "Build .love...",    key = "Alt+4",     enabled = true,         run = function() if shell.tool("build") then shell.switch("build") end end },
