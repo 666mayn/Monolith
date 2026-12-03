@@ -1,6 +1,6 @@
 # Monolith
 
-One LÖVE window, five tools: a code editor, a 2D map editor, a UI editor, a `.love` packer, and a local Ollama AI Assistant. Run with `love .` (LÖVE 11.5).
+One LÖVE window, six tools (plus pop-out Updater): a code editor, a 2D map editor, a UI editor, a `.love` packer, a local Ollama AI Assistant, and a Tool Installer. Run with `love .` (LÖVE 11.5).
 
 ## Contents
 
@@ -25,99 +25,81 @@ One LÖVE window, five tools: a code editor, a 2D map editor, a UI editor, a `.l
 
 ## Screenshots
 
-Click any image to view it full size.
+Click any image to view it full size. Shown in **end-to-end production order** from writing code to shipping and extending Monolith:
 
-### Latest: tools in their own windows, on the demo project
+### 1. Code Editor with Hot Reload (`1 Code`, `Alt+1`)
+Editing project files with live EmmyLua / LÖVE2D autocomplete, signature hints, `F12` Go-to-Definition, `TOOLS` Explorer access, and live hot reload (`F5`).
 
-Any tool can leave the main window and live in its own window on any monitor (see [Pop-out windows](#pop-out-windows-multi-monitor)). The three shots below are the demo project (`my_projects/demo_project/`) with **Code docked in the main window** and another tool popped out beside it. The faint contour lines behind the code are the Code tool's Background Waves.
+![Code editor with hot reload](reference_screenshots/codeeditorwithhotreload.png)
 
-**Map tool in its own window** while Code edits the level file it is drawing (`maps/demo_level.lua`)
+*(v0.0.8–0.0.9)*
 
-![Code tool editing demo_level.lua with the Map tool popped out into its own window](reference_screenshots/DemoLevelCode-MultiWindowFeature.png)
+### 2. 2D Map Editor (`2 Map`, `Alt+2`)
+Painting multi-layer tile maps and placing entities in `maps/*.lua` for the open project.
 
-*(v0.0.8)*
+![2D Map editor](reference_screenshots/mapeditor2dversion.png)
 
-**UI tool in its own window, Keybinds page** while Code edits the page that draws it (`ultimate_ui/ui/keyboard_menu.lua`)
+*(v0.0.8–0.0.9)*
 
-![Code tool editing keyboard_menu.lua with the UI tool popped out showing the Keyboard page](reference_screenshots/DemoKeybindsMenuCode-MultiWindowFeature.png)
+### 3. UI Editor with Hot Reload (`3 UI`, `Alt+3`)
+Live-editing and exporting `ultimate_ui` menus, keybinds, and HUDs straight into the project with hot reload.
 
-*(v0.0.8)*
+![UI editor with hot reload](reference_screenshots/uieditorwithhotreload.png)
 
-**UI tool in its own window, Settings page** while Code edits `ultimate_ui/ui/settings_menu.lua`
+*(v0.0.8–0.0.9)*
 
-![Code tool editing settings_menu.lua with the UI tool popped out showing the Settings page](reference_screenshots/DemoSettingsMenuCode-MultiWindowFeature.png)
+### 4. Local AI Ollama Tool — Running Audit (`5 AI Assistant`, `Alt+5`)
+*(0.0.9 New Feature)* — Selecting a single function (or line-limited group) via `ai/chunker.lua` and auditing it asynchronously in a background `love.thread` against your local Ollama instance.
 
-*(v0.0.8)*
+![AI Assistant running function audit](reference_screenshots/aiauditingollamatool_loadingaudit.png)
 
-*These are screenshots from a real LÖVE run of the pop-out feature. They were taken before the audit changes (see the [Development log](#development-log-v008)).*
+### 5. Local AI Ollama Tool — Finished Audit & Safe Patching (`5 AI Assistant`, `Alt+5`)
+*(0.0.9 New Feature)* — Audit complete with context cleared immediately after reply (`Context: 0 (cleared)`), ready for syntax-checked `Apply Patch` so you stay in control of your project.
 
-### Hot reload on, Windows and Linux
+![AI Assistant finished audit](reference_screenshots/aiauditingollamatool_finishedaudit.png)
 
-**Windows:** the demo project running from Code with hot reload on. The Console shows `[hot] hot reload is on (watching 45 files, ...)`.
+### 6. `.love` Packer (`4 Build`, `Alt+4`)
+Packaging the tested project into a clean `.love` archive with Monolith itself and dev/test folders (`tests/`, `ai_tests/`, `exports/`) excluded.
 
-![Monolith on Windows: demo project running with hot reload on, Console showing the hot reload line](reference_screenshots/windows_monolith_hot_reload_on.png)
+![Build tool .love packer](reference_screenshots/lovepackertool.png)
 
-*(0.0.8 New Feature)*
+*(v0.0.8–0.0.9)*
 
-**Linux:** the same run on Linux. The Console shows `[hot] hot reload is on (watching 44 files, ...)`.
+### 7. Curated & Community Tool Installer (`6 Tool Installer`, `Alt+6`)
+*(0.0.9 New Feature)* — Browsing `666mayn` (`[tested]`) and `awesome-love2d` (`[experimental]`), toggling verification tags, preventing double-installs with `[INSTALLED]`, and auto-building + wiring suites via `suite/tool_suite_template.lua` and `suite/tool_grabber.lua`.
 
-![Monolith on Linux: demo project running with hot reload on, Console showing the hot reload line](reference_screenshots/linux_monolith_hot_reload_on.png)
+![Tool Installer](reference_screenshots/toolinstaller.png)
 
-*(0.0.8 New Feature)*
+### 8. Monolith Updater Pop-Out (`MONOLITH > Updates` / `Open Updater`)
+*(0.0.9 New Feature)* — Launching the pop-out Monolith Updater directly from the Tool Installer, featuring coupled `release.txt` patch notes, running-folder file diffing, custom-build guard, `INSTALL & RESTART`, and opt-in Early Access (`shell` branch) for tinkerers.
 
-### Code tool
-
-**Editing a project file**
-
-![Code tool editing a project file](reference_screenshots/monolith_codesuite_codeedit_example.png)
-
-*(v0.0.6-0.0.7)*
-
-**Themes**
-
-| Onyx (default) | Midnight | Graphite |
-|:---:|:---:|:---:|
-| ![Code tool, Onyx (default) theme](reference_screenshots/monolith_codingsuite_onyx_default.png) | ![Code tool, Midnight theme](reference_screenshots/monolith_codingsuite_midnight.png) | ![Code tool, Graphite theme](reference_screenshots/monolith_codingsuite_graphite.png) |
-
-*(v0.0.6-0.0.7)*
-
-| Ember | Forest | Plum |
-|:---:|:---:|:---:|
-| ![Code tool, Ember theme](reference_screenshots/monolith_codingsuite_ember.png) | ![Code tool, Forest theme](reference_screenshots/monolith_codingsuite_forest.png) | ![Code tool, Plum theme](reference_screenshots/monolith_codingsuite_plum.png) |
-
-*(v0.0.6-0.0.7)*
-
-### Map tool
-
-Shown in the default Onyx theme. The Map tool follows the same six Suite themes as the Code tool (Options > Map Editor Themes).
-
-![Map tool, Onyx (default) theme](reference_screenshots/monolith_mapsuite_onyx_default.png)
-
-*(v0.0.6-0.0.7)*
-
-### UI tool
-
-| Main menu | Settings menu | Keybinds menu |
-|:---:|:---:|:---:|
-| ![UI tool, main menu](reference_screenshots/monolith_uisuite_mainmenu.png) | ![UI tool, settings menu](reference_screenshots/monolith_uisuite_settingsmenu.png) | ![UI tool, keybinds menu](reference_screenshots/monolith_uisuite_keybindsmenu.png) |
-
-*(v0.0.6-0.0.7)*
+![Tool Installer with Monolith Updater popped out](reference_screenshots/toolinstaller_monolithupdateropen.png)
 
 ---
 
 # Monolith v0.0.9-alpha
 
-**Where this version stands:** v0.0.9 builds on the v0.0.8 audit+hot reload foundation with two major additions: the **AI Assistant** tool (`Alt+5`, a local HTTP Ollama single-function reviewer backed by `ai/chunker.lua`) and pure-Lua **EmmyLua / LÖVE2D** tooling inside `Code` (typed completion, live signature hints, and `F12` Go-to-Definition). The headless test suite passes (**29 test files, 0 failures** under LuaJIT).
+**Where this version stands:** v0.0.9 builds on the v0.0.8 audit + hot reload foundation with:
+- **Local AI Ollama Tool (`Alt+5`):** A stateless, single-function reviewer (`ai/chunker.lua` + `suite/tools/ai.lua`) with syntax-checked patching and line limits so you stay in control of your project.
+- **Tool Installer, Auto-UI Suite Template & Lua Hook Wirer (`Alt+6`):** Pulls `666mayn` (`[tested]`) and `awesome-love2d` (`[experimental]`) listings, extracts clean library folders/files, auto-builds a Shell-compliant UI suite (`suite/tool_suite_template.lua`), and wires `Shell.register(...)` hooks (`suite/tool_grabber.lua`).
+- **Monolith Updater (`MONOLITH > Updates`):** Compares the running Monolith folder against `666mayn/Monolith`, reads coupled `release.txt` patch notes, prompts on custom builds, installs selected files or full updates, restarts cleanly via `suite/restarter.lua`, and includes an opt-in **Early Access (`shell` branch)** mode for tinkerers.
+- **Dev Mode & `tools/` Greenlisting:** `tools/` is accessible by default in the Code Explorer, while `Options > Dev Mode` gates `MONOLITH (DEV)` (`dev:` root access) for editing Monolith itself and integrating further tools.
+- **EmmyLua / LÖVE2D Tooling (`1 Code`):** Typed completion, live signature hints, and `F12` Go-to-Definition.
+
+The headless test suite passes (**32 test files, 0 failures** under LuaJIT).
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
-| **Code** | 1 | `code/` editor core + `suite/glue.lua` | Edit, save, tabs, lint, find & replace, project search, EmmyLua + LÖVE2D autocomplete/signatures/`F12`, run + console, file explorer sidebar, New Project |
+| **Code** | 1 | `code/` editor core + `suite/glue.lua` | Edit, save, tabs, lint, find & replace, project search, EmmyLua + LÖVE2D autocomplete/signatures/`F12`, run + console, file explorer sidebar (`TOOLS` + optional `MONOLITH (DEV)`), New Project |
 | **Map**  | 2 | Top-down **2D** voxel map editor (`map2d/`) | Self-contained 2D layer editor compatible with the `g3d-mapedit` v1 `maps/*.lua` format, entity placement & custom types, play-test walker (`F5`), export to `levels/` |
 | **UI**   | 3 | Full `ultimate_ui/` template & sandbox editor | Complete template demo, sandbox, `F1` help/state jump, **F11 edit mode**, `Ctrl+E` / `Ctrl+Shift+E` export (written straight into the open project, with a backup copy) |
 | **Build** | 4 | `.love` packer (`suite/build.lua`) | Packs the open project into a clean `<name>.love` using an allowlist; Monolith itself and dev/test folders (`tests/`, `ai_tests/`, `exports/`) are never included |
 | **AI Assistant** | 5 | Local HTTP Ollama hook (`ai/` + `suite/tools/ai.lua`) | Indexes functions with `ai/chunker.lua`, sends one function (or a line-limited checkbox selection) at a time in a background `love.thread`, clears context immediately after each reply, and syntax-checks patches (`Apply Patch`) |
+| **Tool Installer** | 6 | Curated & community installer (`suite/tools/tool_installer.lua`) | Browses `666mayn` (`[tested]`) & `awesome-love2d` (`[experimental]`), toggles tags, extracts library-only folders, auto-builds UI suites (`suite/tool_suite_template.lua`), wires hooks (`suite/tool_grabber.lua`), and scans `tools/` |
 
-Start in a specific tool with `love . --tool=code|map|ui|build|ai`. Everything needed is included in the repository folder.
+*(Plus **Updater**, pop-out only via `MONOLITH > Updates`.)*
+
+Start in a specific tool with `love . --tool=code|map|ui|build|ai|tool_installer`. Everything needed is included in the repository folder.
 
 Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicated fullscreen hotkey (`F11`, `F1`, and `Alt+Enter` are reserved for the active tool). Open Monolith settings via **MONOLITH** (top-right) or `Ctrl+,` to toggle Fullscreen, or launch with `love . --windowed`. The UI tool's `FULLSCREEN` setting mirrors the actual window state. Tool windows (below) never start fullscreen.
 
@@ -359,15 +341,15 @@ pcall(require, "hotagent")
 * **Off unless asked for:** without `MONOLITH_HOT=1`, a `--hot` argument (`love . --hot`), a global `HOTAGENT = true`, or a `require("hotagent").start()` call, the file does nothing at all (no hooks, no file watching). The line is safe to leave in a shipped game: the agent is not packed with it, so `pcall` simply fails and nothing happens.
 * **Needs** `debug.upvaluejoin`, which LuaJIT (what LÖVE ships) has. Without it the agent prints a note and stays off.
 
-### Hot reload on Windows and Linux
+### Hot reload in action
 
-![Monolith on Windows with hot reload on](reference_screenshots/windows_monolith_hot_reload_on.png)
+![Code editor with hot reload](reference_screenshots/codeeditorwithhotreload.png)
 
-*(0.0.8 New Feature)*
+*(v0.0.8–0.0.9)*
 
-![Monolith on Linux with hot reload on](reference_screenshots/linux_monolith_hot_reload_on.png)
+![UI editor with hot reload](reference_screenshots/uieditorwithhotreload.png)
 
-*(0.0.8 New Feature)*
+*(v0.0.8–0.0.9)*
 
 ### What happens when you save
 
@@ -538,9 +520,22 @@ Profile, 300 frames per measurement (KB allocated per frame | live KB after a fu
 * **Pure-Lua EmmyLua + LÖVE 11.x Index (`code/emmylua.lua`, `code/love_api.lua`, `code/complete.lua`):** Parses `---@class`, `---@field`, `---@param`, `---@return`, `---@type`, and doc comments, and infers LÖVE object types (`love.Image`, `love.Canvas`, `love.Font`, `love.Shader`, `love.Source`, `love.World`, `love.Body`, etc.) from constructors.
 * **Editor Integration (`suite/tools/code.lua`):** Typed autocomplete entries (`fld`/`fn`/`api` + signature details), live call-signature hints near the cursor, and **`F12`** (`Edit > Go to Definition`) across project files.
 
+### Tool Installer, Auto-UI Suite Template & Lua Hook Wirer (`6 Tool Installer`, `Alt+6`)
+* **Catalog & Tagging (`suite/tools/tool_installer.lua`):** Fetches `666mayn` repositories (tagged `[tested]`) and `awesome-love2d` listings (tagged `[experimental]` until verified), caches them locally (`suite/registry_cache.lua`), and provides search, filter tabs (`All`, `666mayn`, `awesome-love2d`, `Tested`, `Experimental`, `Installed`, `Manual`), clickable `[experimental]` ↔ `[tested]` tag toggles (`suite/tool_tags.lua`), non-clickable `[INSTALLED]` guards against double-installation, and an `Open Updater` quick link on `Monolith`.
+* **Auto-UI Suite Builder (`suite/tool_suite_template.lua`):** `Template.build` and `Template.scaffold` automatically wrap minimal Lua modules or functions into full Shell-contract-compliant Monolith suites with scissor clipping, `pcall` draw isolation, `status()`, and reserved-ID protection.
+* **Lua Hook Wirer & Smart Library Extraction (`suite/tool_grabber.lua`):** Syntax-checks and smoke-loads tools before registering them in `suite/installed_tools.lua` (auto-loaded by `main.lua`), supports idempotent `Shell.register(...)` wiring (`wireMain`/`unwireMain`), scans `tools/` for manual integrations, and extracts only clean library folders/files (e.g. `g3d/` from `groverburger/g3d`) while discarding demo/test/asset bloat (with an interactive picker fallback when ambiguous).
+
+### Monolith Updater (`MONOLITH > Updates`)
+* **Folder Diff & Custom-Build Guard (`suite/tools/updater.lua`, `release.txt`):** Compares the running Monolith folder against `666mayn/Monolith` (`missing`, `outdated`, `modified`, `deleted_remote`), reads coupled `release.txt` patch notes and toasts the current release version, asks *"Are you on a custom Monolith build?"* before touching files, and supports per-file checkbox installation plus a prominent `INSTALL & RESTART` button backed by `suite/restarter.lua`.
+* **Experimental Tinkerer Mode:** Opt-in `EARLY ACCESS UPDATER [DEV MODE - HIGHLY EXPERIMENTAL]` toggle pulls from the `shell` branch and replaces the release-version toast with an experimental-branch warning.
+
+### Dev Mode & `tools/` Greenlisting (`suite/glue.lua`, `suite/explorer.lua`, `suite/tools/code/options.lua`)
+* **`tools/` Default Access:** The `TOOLS` section in the Code Explorer is visible and writable by default for local utility scripts and manual tool integrations.
+* **Dev Mode (`Options > Dev Mode`):** Persisted toggle (`monolith_code_options.txt`) that unlocks the `MONOLITH (DEV)` (`dev:` root) Explorer section so tinkerers can inspect and edit Monolith's own files safely.
+
 ### Build & Tests
-* **Packer Exclusion (`suite/build.lua`):** Added `ai_tests/` to `Build.DEV_PREFIXES` so AI test fixtures (such as `my_projects/demo_project/ai_tests/ai_error_tester.lua`) are never packed into `.love` builds.
-* **New Test Suites:** `tests/test_ai_chunker.lua` (165 passed), `tests/test_ai_ollama.lua` (71 passed), and `tests/test_emmylua.lua` (20 passed); all 29 test suites pass (`0` failures).
+* **Packer Exclusion (`suite/build.lua`) & Gitignore:** Added `ai_tests/` to `Build.DEV_PREFIXES` so AI test fixtures are never packed into `.love` builds, and gitignored `suite/tools/installed/`, `suite/installed_tools.lua`, `suite/tool_tags.lua`, and `suite/registry_cache.lua` so installed tools never conflict with the Updater.
+* **New Test Suites:** `tests/test_ai_chunker.lua` (165 passed), `tests/test_ai_ollama.lua` (78 passed), `tests/test_emmylua.lua` (20 passed), `tests/test_dev_updater.lua` (55 passed), and `tests/test_tool_installer.lua` (45 passed); all 32 test suites pass (`0` failures).
 
 ## Development log (v0.0.8)
 
