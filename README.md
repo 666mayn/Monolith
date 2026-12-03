@@ -50,6 +50,20 @@ Any tool can leave the main window and live in its own window on any monitor (se
 
 *These are screenshots from a real LÖVE run of the pop-out feature. They were taken before the audit changes (see the [Development log](#development-log-v008)).*
 
+### Hot reload on, Windows and Linux
+
+**Windows:** the demo project running from Code with hot reload on. The Console shows `[hot] hot reload is on (watching 45 files, ...)`.
+
+![Monolith on Windows: demo project running with hot reload on, Console showing the hot reload line](reference_screenshots/windows_monolith_hot_reload_on.png)
+
+*(0.0.8 New Feature)*
+
+**Linux:** the same run on Linux. The Console shows `[hot] hot reload is on (watching 44 files, ...)`.
+
+![Monolith on Linux: demo project running with hot reload on, Console showing the hot reload line](reference_screenshots/linux_monolith_hot_reload_on.png)
+
+*(0.0.8 New Feature)*
+
 ### Code tool
 
 **Editing a project file**
@@ -342,6 +356,16 @@ pcall(require, "hotagent")
 * **Loaded from Monolith's `libs/`, confirmed on Windows:** the Run launcher puts Monolith's `libs/` folder on the game's `LUA_PATH` (Windows `.bat` and Linux/macOS `sh` alike). Live-confirmed on Windows in a real LÖVE window (`[hot] hot reload is on` in the Console); the Linux pass is part of the pre-merge testing.
 * **Off unless asked for:** without `MONOLITH_HOT=1`, a `--hot` argument (`love . --hot`), a global `HOTAGENT = true`, or a `require("hotagent").start()` call, the file does nothing at all (no hooks, no file watching). The line is safe to leave in a shipped game: the agent is not packed with it, so `pcall` simply fails and nothing happens.
 * **Needs** `debug.upvaluejoin`, which LuaJIT (what LÖVE ships) has. Without it the agent prints a note and stays off.
+
+### Hot reload on Windows and Linux
+
+![Monolith on Windows with hot reload on](reference_screenshots/windows_monolith_hot_reload_on.png)
+
+*(0.0.8 New Feature)*
+
+![Monolith on Linux with hot reload on](reference_screenshots/linux_monolith_hot_reload_on.png)
+
+*(0.0.8 New Feature)*
 
 ### What happens when you save
 
