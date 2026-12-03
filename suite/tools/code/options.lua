@@ -1,6 +1,6 @@
 -- suite/tools/code/options.lua
 -- The Code tool's Options: look (suite theme, map theme, code colors), fonts, hints, background waves,
--- VSync and Frame Limit, saved to / loaded from monolith_code_options.txt in LOVE's save folder.
+-- VSync, Frame Limit and Sound FX, saved to / loaded from monolith_code_options.txt in LOVE's save folder.
 -- Split out of suite/tools/code.lua (Monolith-Patch-2); the behaviour is unchanged.
 --
 -- CONTRACT
@@ -13,7 +13,9 @@
 --   o.save()             write the file and tell the other windows (shell.broadcast "settings")
 --   o.look()             the live look table { theme, mapTheme, colors }   (read-only for callers)
 --   o.codeItems / o.themeItems / o.mapThemeItems / o.fontSizeItems / o.hintItems / o.waveItems /
---   o.vsyncItems / o.frameLimitItems     menu rows for Options > ...      o.fontItems(slot)
+--   o.vsyncItems / o.frameLimitItems / o.soundItems     menu rows for Options > ...      o.fontItems(slot)
+-- Sound FX (Options > Sound FX > On / Off) only flips suite/sfx.lua's `enabled` flag, i.e. Monolith's own
+-- assets/*.ogg for the Code and Map tools. The UI tool and ultimate_ui/ keep their own sounds and never read it.
 -- Nothing here touches the editor, the workspace or any global.
 
 local glue = require("suite.glue")
@@ -22,6 +24,7 @@ local WaveBG = require("suite.wavebg")
 local themes = require("suite.themes")
 local MapTool = require("suite.tools.map")
 local FrameRate = require("suite.framerate")
+local sfx = require("suite.sfx")
 
 local Options = {}
 
@@ -91,7 +94,7 @@ end
 
 local function saveLook()
   local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "hints=" .. (glue.hintsOn() and "on" or "off"),
-                  "waves=" .. WaveBG.level() }
+                  "waves=" .. WaveBG.level(), "sound=" .. (sfx.enabled and "on" or "off") }
   if glue.fontChoice.suite then lines[#lines + 1] = "suitefont=" .. glue.fontChoice.suite end
   if glue.fontChoice.map then lines[#lines + 1] = "mapfont=" .. glue.fontChoice.map end
   if glue.fontSize ~= glue.DEFAULT_SIZE then lines[#lines + 1] = "fontsize=" .. glue.fontSize end
@@ -111,6 +114,7 @@ local function loadLook(reload)
   local savedVSync, savedLimit
   local hints, suiteFont, mapFont, fontSize = true, nil, nil, glue.DEFAULT_SIZE
   local waves = "subtle"
+  local sound = true
   if ok and text then
     for line in text:gmatch("[^\r\n]+") do
       local k, v = line:match("^([%w_.]+)=(.+)$")
@@ -120,6 +124,7 @@ local function loadLook(reload)
       elseif k == "maptheme" then look.mapTheme = themeById(v).id
       elseif k == "hints" then hints = (v ~= "off")
       elseif k == "waves" then waves = v
+      elseif k == "sound" then sound = (v ~= "off")          -- anything unreadable = On
       -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
       -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
       elseif k == "suitefont" then if v ~= "boldpixels" then suiteFont = v end
@@ -141,6 +146,7 @@ local function loadLook(reload)
   -- limit first, then VSync: anything unreadable becomes On / 60, never "unlimited"
   FrameRate.restore(savedVSync, savedLimit)
   if not WaveBG.setLevel(waves) then WaveBG.setLevel("subtle") end
+  sfx.enabled = sound
   applyLook()
 end
 
@@ -254,6 +260,22 @@ local function waveItems()
   return items
 end
 
+-- Options > Sound FX: On plays Monolith's own sounds (assets/*.ogg) in the Code and Map tools, Off silences them.
+-- The UI tool / ultimate_ui keep their own sounds and are not affected.
+local function setSound(on)
+  sfx.enabled = on and true or false
+  saveLook()
+  shell.toast(on and "Sound FX on" or "Sound FX off", 2)
+end
+
+local function soundItems()
+  local on = sfx.enabled
+  return {
+    { label = "On",  key = on and "current" or "",     enabled = true, run = function() setSound(true) end },
+    { label = "Off", key = (not on) and "current" or "", enabled = true, run = function() setSound(false) end },
+  }
+end
+
 -- Options > VSync: On = the display paces the window. Off = Monolith paces it to the Frame Limit below.
 local function setVSyncOption(on)
   local ok, why = FrameRate.setVSync(on)
@@ -310,6 +332,7 @@ return {
   load = loadLook, save = saveLook, look = function() return look end,
   codeItems = codeItems, themeItems = themeItems, mapThemeItems = mapThemeItems, fontSizeItems = fontSizeItems,
   hintItems = hintItems, waveItems = waveItems, vsyncItems = vsyncItems, frameLimitItems = frameLimitItems,
+  soundItems = soundItems,
   fontItems = fontItems,
 }
 end

@@ -224,6 +224,39 @@ eq("On again brings dismissed hints back", glue.hintAllowed("ui"), true)
 eq("... from page 1", uiState.page, 1)
 eq("... in the same state table the UI tool holds", glue.hintState("ui") == uiState, true)
 
+-- ======== Options > Sound FX (On / Off): Monolith's own assets/*.ogg in the Code + Map tools only ========
+do
+  local sfx = require("suite.sfx")
+  ok("Sound FX is On by default", sfx.enabled == true)
+  -- Options rows: ... Hints 7, VSync 8, (Frame Limit 9 is greyed while VSync is On and skipped), Background Waves 10, Sound FX 11
+  key("o", { alt = true }); for _ = 1, 9 do key("down") end; key("right"); key("down"); key("return")   -- Sound FX > Off
+  eq("Sound FX > Off silences sfx", sfx.enabled, false)
+  ok("sound=off persisted", saved():find("sound=off", 1, true) ~= nil)
+  local played = 0
+  local oldNew = love.audio
+  love.audio = { newSource = function() return { clone = function(self) return self end, stop = function() end, setVolume = function() end, play = function() played = played + 1 end } end }
+  sfx.play("save"); sfx.play("typing")
+  eq("Off: nothing plays", played, 0)
+  sfx.enabled = true; sfx.play("save")
+  love.audio = oldNew
+  sfx.enabled = false
+  Code.load(shell); frame()
+  eq("Off survives a restart", sfx.enabled, false)
+  key("o", { alt = true }); for _ = 1, 9 do key("down") end; key("right"); key("return")                 -- Sound FX > On
+  eq("Sound FX > On restores sfx", sfx.enabled, true)
+  ok("sound=on persisted", saved():find("sound=on", 1, true) ~= nil)
+  -- an unreadable value falls back to On
+  local f = assert(io.open(ROOT .. "/save/monolith_code_options.txt", "wb")); f:write("theme=onyx\nsound=banana\n"); f:close()
+  sfx.enabled = false
+  Code.load(shell); frame()
+  eq("junk sound= value becomes On", sfx.enabled, true)
+  f = assert(io.open(ROOT .. "/save/monolith_code_options.txt", "wb")); f:write("theme=onyx\nsound=off\n"); f:close()
+  Code.load(shell, true); frame()
+  eq("another window's sound=off is picked up on reload", sfx.enabled, false)
+  sfx.enabled = true
+  key("o", { alt = true }); key("escape")
+end
+
 -- the other menus still work
 key("f", { alt = true }); key("down"); key("escape")
 ok("File menu still opens / closes", true)

@@ -302,7 +302,7 @@ Top menus (**File**, **Edit**, **View**, **Run**, **Options**) can be clicked or
 * **Edit:** Find (`Ctrl+F`), Find Next (`F3`), Replace (`Ctrl+H`), Find in Files (`Ctrl+Shift+F`), Go to Line (`Ctrl+G`), Autocomplete (`Ctrl+Space`)
 * **View:** Explorer (`Ctrl+B`), Refresh Explorer, Show/Hide Panel
 * **Run:** Run Project (`F5`), Restart (`Ctrl+F5`), Stop (`Shift+F5`), Show/Hide Panel (``Ctrl+` ``), Next Error/Result (`F8`), Build .love... (`Alt+4`)
-* **Options (`Alt+O`):** Code Color, Suite Themes, Suite Font, Map Editor Font, Suite Font Size, Map Editor Themes, **Hints** (`On` / `Off`, persisted in `monolith_code_options.txt` as `hints=on|off`, while session **Got it** dismissals are not saved), **VSync** and **Frame Limit** (see above)
+* **Options (`Alt+O`):** Code Color, Suite Themes, Suite Font, Map Editor Font, Suite Font Size, Map Editor Themes, **Hints** (`On` / `Off`, persisted in `monolith_code_options.txt` as `hints=on|off`, while session **Got it** dismissals are not saved), **VSync** and **Frame Limit** (see above), **Background Waves**, **Sound FX** (`On` / `Off`, see [Sounds](#sounds-code-and-map-tools))
 
 Additional shortcuts include `Ctrl+P` (fuzzy file open in the open project), `Ctrl+W` (close tab; twice to discard unsaved changes), `Ctrl+E` (jump to `file:line` from an error on the clipboard), `Ctrl+PgUp/PgDn` (switch open files), `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (zoom), and dragging a file onto the window to open it (only files inside `my_projects/`). Files are read and written directly via `io.open` on the real project path, preserving CRLF line endings, and external changes are picked up about once a second.
 
@@ -324,7 +324,7 @@ Five short sounds in `assets/` (plus `hintdismiss.ogg`) give the Code and Map to
 | `delete_close_error.ogg` | a Code tab is closed, a Map entity or custom entity type is deleted, or either tool shows an error toast (including "unsaved changes" warnings and failed saves) |
 | `hintdismiss.ogg` | **Got it** is pressed on the Map tool's Start here card |
 
-Typing and backspace each use a single voice at normal pitch: every keystroke interrupts the previous click and restarts the sound from the beginning. A missing file or no audio device just means silence. There is no Options toggle yet; set `sfx.enabled = false` (or `sfx.volume`) in `suite/sfx.lua` to mute or change the level. An Options > Sound On/Off switch for the Code and Map tools is planned (see [Next up](#next-up-before-v008-ships)).
+Typing and backspace each use a single voice at normal pitch: every keystroke interrupts the previous click and restarts the sound from the beginning. A missing file or no audio device just means silence. **Code > Options > Sound FX > On / Off** (default On) mutes or restores all of the sounds above for the Code and Map tools (and the prompts they open). It is saved as `sound=on|off` in `monolith_code_options.txt`, shared with tool windows, and anything unreadable in the file becomes On. It only controls Monolith's own `assets/` sounds: the UI tool and `ultimate_ui/` keep their own sounds and are never affected. `sfx.volume` in `suite/sfx.lua` still sets the level.
 
 ## Typical workflow
 
@@ -335,7 +335,7 @@ Typing and backspace each use a single voice at normal pitch: every keystroke in
 
 ## Saving, building and running safely (v0.0.8 audit)
 
-What Patches 1 to 4 changed in behaviour you can see or rely on. Every item has a test in `tests/` (`test_patch1.lua` to `test_patch4.lua`, `test_build.lua`, `test_shell_popout.lua`); none has been run in a real LÖVE window yet.
+What Patches 1 to 4 changed in behaviour you can see or rely on. Every item has a test in `tests/` (`test_write_safety.lua`, `test_module_contracts.lua`, `test_memory_bounds.lua`, `test_edge_case_guards.lua`, `test_build.lua`, `test_shell_popout.lua`); none has been run in a real LÖVE window yet.
 
 | Area | Behaviour |
 |---|---|
@@ -375,14 +375,14 @@ Last full run (23 test files, **0 failed**):
 | `test_demo_project` | all pass (94) |
 | `test_framerate` | all pass (161) |
 | `test_code_framerate_menu` | all pass (57) |
-| `test_code_options` | all pass (92) |
+| `test_code_options` | all pass (101); includes Options > Sound FX |
 | `test_shell_popout` | all pass (35); shell-side pop-out gating, no process is started |
 | `test_popout` | all pass (132); uses real local sockets, so it needs LuaSocket |
 | `test_sfx` | all pass (17) |
-| `test_patch1` | all pass (69); atomic writes, path/folder guards, Save As state, build output folder, run-stop pid, workspace |
-| `test_patch2` | all pass (46); contracts of `suite/runner.lua` and `suite/tools/code/options.lua`, glue/code facades still delegate |
-| `test_patch3` | all pass (36); trimmed code behaves exactly like the old code, undo-text cap, open/close and project-switch memory flat, per-frame allocation ceilings |
-| `test_patch4` | all pass (132); the checks failed before their fixes |
+| `test_write_safety` | all pass (69); atomic writes, path/folder guards, Save As state, build output folder, run-stop pid, workspace |
+| `test_module_contracts` | all pass (46); contracts of `suite/runner.lua` and `suite/tools/code/options.lua`, glue/code facades still delegate |
+| `test_memory_bounds` | all pass (36); trimmed code behaves exactly like the old code, undo-text cap, open/close and project-switch memory flat, per-frame allocation ceilings |
+| `test_edge_case_guards` | all pass (132); the checks failed before their fixes |
 | `test_suite` | all pass (137); ported to the current project model |
 | `test_ui_tool` | all pass (24) |
 | `test_ui_tutorial` | all pass (41) |
@@ -424,7 +424,7 @@ v0.0.8 was built in four patches, in this order on purpose: **audit first, modul
 
 *Method:* audit before refactoring so bugs are not moved around by a file split. Guard file writes and workspace boundaries; trace state transitions and nil edge cases; add `assert` sanity checks around critical invariants; reproduce and log each bug before a tiny targeted fix.
 
-Fixed (each has a test in `tests/test_patch1.lua`, `test_build.lua` or `test_shell_popout.lua`):
+Fixed (each has a test in `tests/test_write_safety.lua`, `test_build.lua` or `test_shell_popout.lua`):
 
 * Writes are atomic (`glue.lua` `atomicWrite`): temp file → size check → rename, original kept on any failure. A save onto a **folder** fails safely (found by test: the first draft of the Windows rename fallback would have moved a folder aside).
 * Non-string bodies are refused with a message instead of throwing (`fs.write`, `writeFile`, `writeReal`, `Map.writeFile`).
@@ -445,7 +445,7 @@ Split out (first two slices):
 * `suite/runner.lua` (from the "run a game" part of `suite/glue.lua`): a standalone launcher. `Runner.start(root, env)` / `stop(job, isWindows)` / `readLog(job)` / `loveExe()`. It knows nothing about projects; `glue.startGame` still validates the project (locate + `main.lua`) and then delegates, so `glue.startGame` / `stopGame` / `readLog` / `loveExe` keep their old names and behaviour.
 * `suite/tools/code/options.lua` (from the options part of `suite/tools/code.lua`): `Options.new{ palette, shell = fn, relayout = fn }` → load / save / look + the Options menu row builders. It reads no editor state; the only global it touches is `love` (`love.filesystem` write / getInfo / read: three calls); the shell is looked up lazily so it can be built before `Code.load`. `code.lua` keeps the menu table and calls it.
 
-New test: `tests/test_patch2.lua` (46 checks: both contracts, exit-line / pid handling, facade validation, damaged options file, `env.relayout`, early save).
+New test: `tests/test_module_contracts.lua` (46 checks: both contracts, exit-line / pid handling, facade validation, damaged options file, `env.relayout`, early save).
 
 Deliberately **not** split (too many shared locals to cut without risk; revisit when a feature needs them): `suite/shell.lua` (tools list / active tool / popout are shared by almost every function), the rest of `suite/tools/code.lua` (menus, panel, find, run glue), `glue.lua` fonts + hints (state is read directly as `glue.fontSize` / `glue.fontChoice` / `glue.hints` by other files), and `code/buffer.lua`. Candidates for the next slice: `glue` exports/ listing, `code.lua` menu bar drawing, the shell settings dropdown.
 
@@ -455,11 +455,11 @@ Deliberately **not** split (too many shared locals to cut without risk; revisit 
 
 Findings **before** any change:
 
-* No leaks at idle: live memory after a full collect was flat in every tool over 900 frames. Opening/closing 300 files and 10 project switches stay flat too (`test_patch3`). Console is capped (2000 lines), the autocomplete project index is keyed by path.
+* No leaks at idle: live memory after a full collect was flat in every tool over 900 frames. Opening/closing 300 files and 10 project switches stay flat too (`test_memory_bounds`). Console is capped (2000 lines), the autocomplete project index is keyed by path.
 * Hot-loop churn (KB allocated per frame): Code idle 17.7 | Map idle 109.9 | Build idle 13.9 | typing a letter 272.
 * One unbounded thing: the undo history was capped by **count** only (5000 steps). 150 whole-file edits of a 95 KB file held 28 MB, so 5000 would have been about 900 MB.
 
-Changes (each kept behaviour identical; `test_patch3` compares against the replaced code):
+Changes (each kept behaviour identical; `test_memory_bounds` compares against the replaced code):
 
 * `code/complete.lua`: `Complete.matches` no longer builds a table or strings per candidate per keystroke (it was the 270 KB per keystroke). Scanned file texts are cached (last 8, bounded); a single open file's cached tables are used directly instead of copied.
 * `suite/glue.lua`: `textWidth` and `draw.text` take an ASCII fast path (no `gmatch` iterator / per-character strings); `draw.clip` reuses one scratch table.
@@ -475,13 +475,13 @@ Deliberately **not** done:
 * `Console:add` shifts up to 2000 entries per new line once full (CPU, not garbage); `table.move` would be faster but LuaJIT (LÖVE) has none.
 * UI and Build tools: remaining churn is small (9 / 6.5 KB per frame), left alone.
 
-Caveat: the per-frame ceilings in `test_patch3` (Code idle < 10 KB, typing < 60 KB) are loose guards sized for Lua 5.3; if a different Lua counts higher, loosen them rather than the code.
+Caveat: the per-frame ceilings in `test_memory_bounds` (Code idle < 10 KB, typing < 60 KB) are loose guards sized for Lua 5.3; if a different Lua counts higher, loosen them rather than the code.
 
 ### Patch 4: Audit follow-up (close what Patches 1 to 3 missed)
 
 *Rule:* fix only what the earlier audit reproduced, one tiny change per bug, each with a test that fails before and passes after. No new features or new splits.
 
-Fixed, each with a check in `tests/test_patch4.lua` (132 pass / 0 fail):
+Fixed, each with a check in `tests/test_edge_case_guards.lua` (132 pass / 0 fail):
 
 * `fs.write`: `type(text)` is checked first (project and `exports:` branches, CRLF files open). Before, the CRLF `gsub` ran before any type check, so nil / number / table bodies threw instead of being refused.
 * `glue.checkOutputDir`: `//`, `/./`, trailing `/.` and backslashes are collapsed on the folder **and** the Monolith root before comparing; `..` still refused. A sibling folder that only shares a prefix stays allowed.
@@ -581,7 +581,7 @@ Concrete near-term work:
 
 ## Next up (before v0.0.8 ships)
 
-* **Soundscape pass.** A bit of a redesign through some FL Studio sound work and compression, with the emphasis on *a bit*: the goal is not to annoy the user. That is also why a failsafe **Options > Sound > On / Off** for the Code editor and Map editor (and any tools wired to them) is part of the plan.
+* **Soundscape pass.** A bit of a redesign through some FL Studio sound work and compression, with the emphasis on *a bit*: the goal is not to annoy the user. That is also why the failsafe **Options > Sound FX > On / Off** for the Code editor and Map editor (and any tools wired to them) exists.
 * **Crisp feel and tight timings** so it feels good on any computer. Lightweight GPU, CPU and RAM footprint has been great in testing so far; the real test is a Windows session of an hour or more. v0.0.8's modularizations should also give LÖVE a better garbage-collection flow, and sfx response is already high in testing (`sfx.lua`).
 * **Compression.** Run lower bitrates for all sounds, including the packaged Ultimate UI sounds, and compress the reference screenshots so they do not eat the repo's size ceiling. I do not expect to approach even 100 MB, or really even 50 MB, but it is nearing 20 MB with images and such, so compression should help.
 

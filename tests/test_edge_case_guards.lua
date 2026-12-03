@@ -1,6 +1,6 @@
--- tests/test_patch4.lua : Monolith-Patch-4 (audit follow-up) -- one section per fix. Every check here FAILED against the
--- Patch-3 code and passes after its fix. Mocked LOVE over a real temp folder.
---   texlua tests/test_patch4.lua   (from the Monolith folder; Linux/macOS)
+-- tests/test_edge_case_guards.lua : one section per edge-case fix (v0.0.8 Patch 4 audit follow-up): non-string writes with CRLF files, output-folder
+-- normalising, whole-group undo trimming, Windows names, readLog and scan-cache caps. Every check FAILED before its fix.
+-- Mocked LOVE over a real temp folder.   texlua tests/test_edge_case_guards.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -8,7 +8,7 @@ local function eq(n, got, want)
 end
 local function ok(n, c) eq(n, not not c, true) end
 
-local ROOT = "/tmp/monolith_patch4_test"
+local ROOT = "/tmp/monolith_edge_case_guards_test"
 os.execute(("rm -rf %s && mkdir -p %s/my_projects/game %s/save %s/ultimate_ui/exports"):format(ROOT, ROOT, ROOT, ROOT))
 local function slurp(path) local f = io.open(path, "rb"); if not f then return nil end local s = f:read("a"); f:close(); return s end
 local function put(path, text) local f = assert(io.open(path, "wb")); f:write(text); f:close() end
@@ -92,7 +92,7 @@ allowed("my_projects with trailing slashes", ROOT .. "/my_projects/game//")
 allowed("a sibling that only shares the prefix", ROOT .. "_other/out")
 allowed("a sibling that only shares the prefix, doubled slash", ROOT .. "_other//./out")
 allowed("a longer sibling name", ROOT .. "suite")
-allowed("outside Monolith entirely", "/tmp//monolith_patch4_elsewhere/./out/")
+allowed("outside Monolith entirely", "/tmp//monolith_edge_case_guards_elsewhere/./out/")
 -- the Monolith root itself written sloppily
 SRC = ROOT .. "//"
 refused("root with trailing slashes (suite)", ROOT .. "/suite")
@@ -391,5 +391,5 @@ do
   SRC = src
 end
 
-print(("patch 4: %d passed, %d failed"):format(passed, failed))
+print(("edge case guards: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

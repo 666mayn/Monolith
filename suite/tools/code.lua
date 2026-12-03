@@ -19,10 +19,11 @@
 --   Ctrl+B  show / hide the Explorer (left sidebar: your project's files + the UI editor's exports/)
 --   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
 --   Menus (top-left, or Alt+F / Alt+E / Alt+V / Alt+R / Alt+O): File, Edit, View, Run, Options
---   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints, VSync, Frame Limit, Background Waves (see "options" below)
+--   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints, VSync, Frame Limit, Background Waves, Sound FX (see "options" below)
 --   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
 --
 -- Sounds (assets/*.ogg via suite/sfx.lua): typing, backspace, save, and tab close / error toasts.
+-- Options > Sound FX > On / Off mutes or restores them (Code and Map tools; ultimate_ui keeps its own sounds).
 --
 -- Run starts `love <project>` as its own process (see glue.startGame); the Console tab tails its output.
 -- A line like "main.lua:12: attempt to ..." is clickable. Case rule for find / replace / search:
@@ -628,6 +629,7 @@ local FrameRate = require("suite.framerate")
 local opts = Options.new{ palette = C, shell = function() return shell end, relayout = function() relayout() end }
 local loadLook, codeItems, themeItems, mapThemeItems, fontSizeItems = opts.load, opts.codeItems, opts.themeItems, opts.mapThemeItems, opts.fontSizeItems
 local hintItems, waveItems, vsyncItems, frameLimitItems, fontItems = opts.hintItems, opts.waveItems, opts.vsyncItems, opts.frameLimitItems, opts.fontItems
+local soundItems = opts.soundItems
 
 ----------------------------------------------------------------------- menus --
 
@@ -674,6 +676,7 @@ local MENUS = {
       enabled = FrameRate.limitSelectable(), sub = frameLimitItems,
       note = "Frame Limit needs VSync Off (Options > VSync > Off). It is " .. FrameRate.limit() .. " fps while you use VSync." },
     { label = "Background Waves",   key = (WaveBG.level():gsub("^%l", string.upper)), enabled = true, sub = waveItems },
+    { label = "Sound FX",           key = sfx.enabled and "On" or "Off", enabled = true, sub = soundItems },
   } end },
 }
 

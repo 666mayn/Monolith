@@ -1,5 +1,6 @@
--- tests/test_patch1.lua : Monolith-Patch-1 (bug audit) -- file-write safety, workspace boundaries, state edge cases.
--- Mocked LOVE over a real temp folder.   texlua tests/test_patch1.lua   (from the Monolith folder; Linux/macOS)
+-- tests/test_write_safety.lua : file-write safety, workspace boundaries and state edge cases (v0.0.8 Patch 1 audit):
+-- atomic writes, refused bad bodies, Save As state, build output folder, run/stop pid, quit guard.
+-- Mocked LOVE over a real temp folder.   texlua tests/test_write_safety.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -7,7 +8,7 @@ local function eq(n, got, want)
 end
 local function ok(n, c) eq(n, not not c, true) end
 
-local ROOT = "/tmp/monolith_patch1_test"
+local ROOT = "/tmp/monolith_write_safety_test"
 os.execute(("rm -rf %s && mkdir -p %s/my_projects/game %s/save %s/maps %s/levels"):format(ROOT, ROOT, ROOT, ROOT, ROOT))
 local function slurp(path) local f = io.open(path, "rb"); if not f then return nil end local s = f:read("a"); f:close(); return s end
 local function put(path, text) local f = assert(io.open(path, "wb")); f:write(text); f:close() end
@@ -100,12 +101,12 @@ eq("output dir: Monolith's own root refused", (glue.checkOutputDir(ROOT)), nil)
 eq("output dir: inside ultimate_ui refused", (glue.checkOutputDir(ROOT .. "/ultimate_ui/exports")), nil)
 eq("output dir: build/ allowed", glue.checkOutputDir(ROOT .. "/build/game"), true)
 eq("output dir: my_projects allowed", glue.checkOutputDir(ROOT .. "/my_projects/game/dist"), true)
-eq("output dir: outside Monolith allowed", glue.checkOutputDir("/tmp/monolith_patch1_elsewhere"), true)
+eq("output dir: outside Monolith allowed", glue.checkOutputDir("/tmp/monolith_write_safety_elsewhere"), true)
 eq("a sibling that merely shares the prefix is allowed", glue.checkOutputDir(ROOT .. "_other/out"), true)
 eq("writeReal refuses ..", (glue.writeReal("/tmp/x/../y.love", "z")), nil)
-eq("writeReal refuses a nil body", (glue.writeReal("/tmp/monolith_patch1_elsewhere/a.love", nil)), nil)
-ok("writeReal writes", glue.writeReal("/tmp/monolith_patch1_elsewhere/a.love", "zip"))
-eq("... the bytes", slurp("/tmp/monolith_patch1_elsewhere/a.love"), "zip")
+eq("writeReal refuses a nil body", (glue.writeReal("/tmp/monolith_write_safety_elsewhere/a.love", nil)), nil)
+ok("writeReal writes", glue.writeReal("/tmp/monolith_write_safety_elsewhere/a.love", "zip"))
+eq("... the bytes", slurp("/tmp/monolith_write_safety_elsewhere/a.love"), "zip")
 
 --------------------------------------------------------------------- run log --
 local logp, pidp = ROOT .. "/save/job.log", ROOT .. "/save/job.pid"

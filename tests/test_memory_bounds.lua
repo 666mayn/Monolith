@@ -1,6 +1,7 @@
--- tests/test_patch3.lua : Monolith-Patch-3 (garbage collection) -- the allocation trims behave EXACTLY like the code they replaced,
--- the new bounds hold, nothing is left behind after open/close cycles, and per-frame allocation stays under a ceiling.
--- Measuring tool for the numbers: tools/profile_gc.lua.   texlua tests/test_patch3.lua   (from the Monolith folder; Linux/macOS)
+-- tests/test_memory_bounds.lua : the allocation trims behave EXACTLY like the code they replaced (v0.0.8 Patch 3 garbage collection),
+-- the new bounds hold (undo text, scan cache), nothing is left behind after open/close cycles, and per-frame allocation stays under a ceiling.
+-- Measuring tool for the numbers: tools/profile_gc.lua.
+-- Mocked LOVE over a real temp folder.   texlua tests/test_memory_bounds.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -8,7 +9,7 @@ local function eq(n, got, want)
 end
 local function ok(n, c) eq(n, not not c, true) end
 
-local ROOT = "/tmp/monolith_patch3_test"
+local ROOT = "/tmp/monolith_memory_bounds_test"
 os.execute(("rm -rf %s && mkdir -p %s/my_projects/game %s/save"):format(ROOT, ROOT, ROOT))
 local function put(path, text) local f = assert(io.open(path, "wb")); f:write(text); f:close() end
 local function slurp(path) local f = io.open(path, "rb"); if not f then return nil end local s = f:read("a"); f:close(); return s end
@@ -230,5 +231,5 @@ local c = 0
 local typing = perFrame(function() c = c + 1; Code.textinput(string.char(97 + c % 26)); frame() end, 100)
 ok(("Code typing frame allocates little (%.2f KB, was ~272 before Patch-3)"):format(typing), typing < 60)
 
-print(("patch 3: %d passed, %d failed"):format(passed, failed))
+print(("memory bounds: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

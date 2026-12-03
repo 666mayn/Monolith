@@ -1,6 +1,6 @@
--- tests/test_patch2.lua : Monolith-Patch-2 (modularization) -- the contracts of the two extracted modules,
--- suite/runner.lua and suite/tools/code/options.lua, and that the facades in glue.lua / code.lua still delegate.
--- Mocked LOVE over a real temp folder.   texlua tests/test_patch2.lua   (from the Monolith folder; Linux/macOS)
+-- tests/test_module_contracts.lua : the contracts of the two extracted modules, suite/runner.lua and suite/tools/code/options.lua,
+-- and that the facades in glue.lua / code.lua still delegate (v0.0.8 Patch 2 modularization).
+-- Mocked LOVE over a real temp folder.   texlua tests/test_module_contracts.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -8,7 +8,7 @@ local function eq(n, got, want)
 end
 local function ok(n, c) eq(n, not not c, true) end
 
-local ROOT = "/tmp/monolith_patch2_test"
+local ROOT = "/tmp/monolith_module_contracts_test"
 os.execute(("rm -rf %s && mkdir -p %s/my_projects/game %s/save"):format(ROOT, ROOT, ROOT))
 local function put(path, text) local f = assert(io.open(path, "wb")); f:write(text); f:close() end
 local function slurp(path) local f = io.open(path, "rb"); if not f then return nil end local s = f:read("a"); f:close(); return s end
@@ -124,5 +124,5 @@ ok("font size change calls env.relayout", relays > n0)
 local early = Options.new{ palette = {}, shell = function() return nil end, relayout = function() end }
 ok("save before the shell exists is safe", pcall(early.save))
 
-print(("patch 2: %d passed, %d failed"):format(passed, failed))
+print(("module contracts: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
