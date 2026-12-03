@@ -210,14 +210,19 @@ function Complete.candidates(prefix, ctx, opts)
   local lp = prefix:lower()
   local found, out = {}, {}   -- found[name] = best entry
 
-  local function offer(name, kind, base, weight)
+  local function offer(name, kind, base, weight, detail, doc)
     if name == prefix then return end
     local m = matches(name, prefix, lp)
     if not m then return end
     local score = m * 1000 + base + math.min(weight or 0, 50)
     local e = found[name]
-    if e then if score > e.score then e.score, e.kind = score, kind end
-    else e = { text = name, kind = kind, score = score }; found[name] = e; out[#out + 1] = e end
+    if e then
+      if score > e.score then e.score, e.kind, e.detail, e.doc = score, kind, detail or e.detail, doc or e.doc
+      elseif detail and not e.detail then e.detail, e.doc = detail, doc end
+    else
+      e = { text = name, kind = kind, score = score, detail = detail, doc = doc }
+      found[name] = e; out[#out + 1] = e
+    end
   end
 
   -- live names/members of the open files; they are only READ below, so a single file's cached tables are used as they are
@@ -240,6 +245,10 @@ function Complete.candidates(prefix, ctx, opts)
   end
 
   if ctx then
+    if opts.emmy then
+      local typed = opts.emmyLib.membersFor(opts.emmy, opts.curSrc, opts.curLine, ctx)
+      for _, m in ipairs(typed) do offer(m.text, m.kind, 600, 10, m.detail, m.doc) end
+    end
     local api = apiMembers(ctx)
     if api then for _, w in ipairs(api) do offer(w, "api", 500, 0) end end
     local last = ctx:match("([%a_][%w_]*)$")
@@ -266,7 +275,9 @@ function Complete.candidates(prefix, ctx, opts)
     return a.text:lower() < b.text:lower()
   end)
   local res = {}
-  for i = 1, math.min(limit, #out) do res[i] = { text = out[i].text, kind = out[i].kind } end
+  for i = 1, math.min(limit, #out) do
+    res[i] = { text = out[i].text, kind = out[i].kind, detail = out[i].detail, doc = out[i].doc }
+  end
   return res
 end
 

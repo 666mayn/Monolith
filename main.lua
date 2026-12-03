@@ -18,6 +18,7 @@ Shell.register(require("suite.tools.code"))
 Shell.register(require("suite.tools.map"))
 Shell.register(require("suite.tools.ui"))
 Shell.register(require("suite.tools.build"))   -- Alt+4: pack the open project into a clean .love
+Shell.register(require("suite.tools.ai"))      -- Alt+5: local Ollama AI Assistant (one function at a time)
 
 function love.load(args)          Shell.load(args) end
 function love.update(dt)          Shell.update(dt) end

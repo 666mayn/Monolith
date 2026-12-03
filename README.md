@@ -1,19 +1,20 @@
 # Monolith
 
-One LÖVE window, four tools: a code editor, a 2D map editor, a UI editor and a `.love` packer. Run with `love .` (LÖVE 11.5).
+One LÖVE window, five tools: a code editor, a 2D map editor, a UI editor, a `.love` packer, and a local Ollama AI Assistant. Run with `love .` (LÖVE 11.5).
 
 ## Contents
 
 - [Screenshots](#screenshots)
-- [Monolith v0.0.8-alpha](#monolith-v008-alpha)
+- [Monolith v0.0.9-alpha](#monolith-v009-alpha)
 - [Platform support](#platform-support)
 - [Pop-out windows](#pop-out-windows-multi-monitor)
 - [Background Waves](#background-waves-code-only) and [VSync / Frame Limit](#vsync-and-frame-limit)
 - [Projects](#projects)
-- [Map tool](#map-tool-2d), [UI tool](#ui-tool-full-ultimate_ui-editor), [Build tool](#build-tool-love-packer), [Explorer](#explorer-code-tool-sidebar), [Code tool](#code-tool-features--shortcuts), [Hot reload](#hot-reload-running-games), [Sounds](#sounds-code-and-map-tools)
+- [Map tool](#map-tool-2d), [UI tool](#ui-tool-full-ultimate_ui-editor), [Build tool](#build-tool-love-packer), [AI Assistant](#ai-assistant-local-ollama-reviewer), [Explorer](#explorer-code-tool-sidebar), [Code tool](#code-tool-features--shortcuts), [Hot reload](#hot-reload-running-games), [Sounds](#sounds-code-and-map-tools)
 - [Typical workflow](#typical-workflow)
 - [Saving, building and running safely](#saving-building-and-running-safely-v008-audit)
 - [Tests and measuring](#tests-and-measuring)
+- [Development log (v0.0.9)](#development-log-v009)
 - [Development log (v0.0.8)](#development-log-v008)
 - [Status and known gaps](#status-and-known-gaps)
 - [Project layout](#project-layout)
@@ -104,18 +105,19 @@ Shown in the default Onyx theme. The Map tool follows the same six Suite themes 
 
 ---
 
-# Monolith v0.0.8-alpha
+# Monolith v0.0.9-alpha
 
-**Where this version stands:** v0.0.8 is an audit release with one headline addition: **live hot reload** for games you run from Code (see [Hot reload](#hot-reload-running-games)). The audit is a bug audit, a modularization pass, garbage-collection measuring, an audit follow-up, a Map crash fix and test-suite fixes. It makes saving, building and running safer and bounds memory use, and it adds no new tools. **v0.0.8 has been tested thoroughly in LÖVE and is very stable in testing.** On top of that, the headless test suite passes (26 test files, 0 failures, under both LuaJIT and Lua 5.3). The running app has also been tested live on Windows in a real LÖVE window. Features are tested on **Linux and Windows**, and a final Windows and Linux pass on v0.0.8 is approved to run before the merge (see [Platform support](#platform-support)); macOS is not officially supported yet. The few remaining unchecked corners are listed under [Status and known gaps](#status-and-known-gaps).
+**Where this version stands:** v0.0.9 builds on the v0.0.8 audit foundation with two major additions: the **AI Assistant** tool (`Alt+5`, a local HTTP Ollama single-function reviewer backed by `ai/chunker.lua`) and pure-Lua **EmmyLua / LÖVE2D** tooling inside `Code` (typed completion, live signature hints, and `F12` Go-to-Definition). The headless test suite passes (**29 test files, 0 failures** under LuaJIT).
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
-| **Code** | 1 | `code/` editor core + `suite/glue.lua` | Edit, save, tabs, lint, find & replace, project search, autocomplete, run + console, file explorer sidebar, New Project |
+| **Code** | 1 | `code/` editor core + `suite/glue.lua` | Edit, save, tabs, lint, find & replace, project search, EmmyLua + LÖVE2D autocomplete/signatures/`F12`, run + console, file explorer sidebar, New Project |
 | **Map**  | 2 | Top-down **2D** voxel map editor (`map2d/`) | Self-contained 2D layer editor compatible with the `g3d-mapedit` v1 `maps/*.lua` format, entity placement & custom types, play-test walker (`F5`), export to `levels/` |
 | **UI**   | 3 | Full `ultimate_ui/` template & sandbox editor | Complete template demo, sandbox, `F1` help/state jump, **F11 edit mode**, `Ctrl+E` / `Ctrl+Shift+E` export (written straight into the open project, with a backup copy) |
-| **Build** | 4 | `.love` packer (`suite/build.lua`) | Packs the open project into a clean `<name>.love` using an allowlist; Monolith itself is never included |
+| **Build** | 4 | `.love` packer (`suite/build.lua`) | Packs the open project into a clean `<name>.love` using an allowlist; Monolith itself and dev/test folders (`tests/`, `ai_tests/`, `exports/`) are never included |
+| **AI Assistant** | 5 | Local HTTP Ollama hook (`ai/` + `suite/tools/ai.lua`) | Indexes functions with `ai/chunker.lua`, sends one function (or a line-limited checkbox selection) at a time in a background `love.thread`, clears context immediately after each reply, and syntax-checks patches (`Apply Patch`) |
 
-Start in a specific tool with `love . --tool=code|map|ui|build`. Everything needed is included in the repository folder.
+Start in a specific tool with `love . --tool=code|map|ui|build|ai`. Everything needed is included in the repository folder.
 
 Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicated fullscreen hotkey (`F11`, `F1`, and `Alt+Enter` are reserved for the active tool). Open Monolith settings via **MONOLITH** (top-right) or `Ctrl+,` to toggle Fullscreen, or launch with `love . --windowed`. The UI tool's `FULLSCREEN` setting mirrors the actual window state. Tool windows (below) never start fullscreen.
 
@@ -524,6 +526,22 @@ Profile, 300 frames per measurement (KB allocated per frame | live KB after a fu
 
 **What the mock cannot show:** GPU cost (the shader and canvas of the wave background), LÖVE's own allocations, and real frame-time hitches. **No `collectgarbage` pause / step setting has been changed**, and none will be unless a real LÖVE session shows hitches (watch `collectgarbage("count")` and `dt`). In real testing so far Monolith has run smoothly, with no hitches that called for it.
 
+## Development log (v0.0.9)
+
+### AI Assistant (local Ollama reviewer, `Alt+5`)
+* **Function Chunker (`ai/chunker.lua`):** Pure-Lua scanner that indexes function boundaries (`function`, `local`, `assigned`, `field`, `anon`), maps compile/runtime errors via `Chunker.repair_range`, and splices patches back while preserving CRLF and trailing newlines.
+* **Stateless Local Ollama Hook (`ai/json.lua`, `ai/ollama.lua`, `suite/tools/ai_thread.lua`):** Connects to your local HTTP Ollama instance (default `http://127.0.0.1:11434`, model `none` until pinged with `T` or set with `M`/`Shift+M`) in a non-blocking `love.thread`. Sends one function—or a checkbox multi-selection—at a time and clears context immediately after each response (`Context: 0 (cleared)`).
+* **Safe Patching (`Apply Patch (A)`):** Extracts ` ```lua ` blocks, splices via `Chunker.splice`, and validates syntax (`loadstring`/`load`) before writing—allowing one-by-one repairs even when another function in the same file has an unrelated syntax error.
+* **Workflow & Styling (`suite/tools/ai.lua`, `suite/tools/code/options.lua`):** Implements `snapshot()`/`restore()` for `Alt+W` pop-out windows and `Alt+1` <-> `Alt+5` tab switches, shares `WaveBG` + `code/lexer.lua` syntax highlighting + line-number gutter, and adds `Options > AI Assistant Themes` and `Options > AI Line Function Limiter` (`60, 120, 160, 180, 250, 400, 600, 800, 2000`) to `1 Code`.
+
+### Code Editor EmmyLua & LÖVE2D Tools (`1 Code`)
+* **Pure-Lua EmmyLua + LÖVE 11.x Index (`code/emmylua.lua`, `code/love_api.lua`, `code/complete.lua`):** Parses `---@class`, `---@field`, `---@param`, `---@return`, `---@type`, and doc comments, and infers LÖVE object types (`love.Image`, `love.Canvas`, `love.Font`, `love.Shader`, `love.Source`, `love.World`, `love.Body`, etc.) from constructors.
+* **Editor Integration (`suite/tools/code.lua`):** Typed autocomplete entries (`fld`/`fn`/`api` + signature details), live call-signature hints near the cursor, and **`F12`** (`Edit > Go to Definition`) across project files.
+
+### Build & Tests
+* **Packer Exclusion (`suite/build.lua`):** Added `ai_tests/` to `Build.DEV_PREFIXES` so AI test fixtures (such as `my_projects/demo_project/ai_tests/ai_error_tester.lua`) are never packed into `.love` builds.
+* **New Test Suites:** `tests/test_ai_chunker.lua` (165 passed), `tests/test_ai_ollama.lua` (71 passed), and `tests/test_emmylua.lua` (20 passed); all 29 test suites pass (`0` failures).
+
 ## Development log (v0.0.8)
 
 v0.0.8 was built in five stages, in this order on purpose: **audit first, modularize second, measure garbage collection third, close what the first three missed, then verify it live on Windows and under LuaJIT.** The aim was to ship the audit, split and measure cleanly without losing shipping velocity: lock down invariants and boundaries first, split files along real seams rather than gutting working code, and measure memory behaviour before touching any GC setting. Throughout, the whole test suite was run before and after each change and compared against the baseline.
@@ -752,7 +770,7 @@ Implementation feels really good so far and the tools' design is becoming very e
 
 ## v0.2.0 aim
 
-* **Built-in Ollama support** for hooking local AI into Monolith.
+* **Built-in Ollama support** for hooking local AI into Monolith. --DONE!!! ITS SO COOL!! IM LOSING IT OVER HERE I DONT USUALLY LOSE IT!
 
 ## v0.3.0 and beyond
 

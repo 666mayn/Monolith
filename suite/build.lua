@@ -42,6 +42,7 @@ Build.DEV_PREFIXES = {
   { "exports/",             "UI editor exports (already installed in the project)" },
   { "tests/",               "tests" },
   { "test/",                "tests" },
+  { "ai_tests/",            "AI Assistant test fixtures" },
   { "build/",               "build output" },
   { "builds/",              "build output" },
   { "dist/",                "build output" },

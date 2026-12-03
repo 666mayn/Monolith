@@ -12,4 +12,5 @@ return {
   Console = require(BASE .. "console"),
   Search = require(BASE .. "search"),
   Complete = require(BASE .. "complete"),
+  EmmyLua = require(BASE .. "emmylua"),
 }

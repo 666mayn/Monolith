@@ -65,7 +65,9 @@ local PRESETS = {
 local SYNTAX_DEFAULT = {}                         -- the shipped code colors, captured once
 for _, t in ipairs(TOKENS) do SYNTAX_DEFAULT[t.id] = copyColor(View.theme[t.keys[1]]) end
 
-local look = { theme = "onyx", mapTheme = "onyx", colors = {} }   -- colors[tokenId] = { r, g, b, 1 } (only the customized ones)
+local look = { theme = "onyx", mapTheme = "onyx", aiTheme = "onyx", colors = {} }   -- colors[tokenId] = { r, g, b, 1 } (only the customized ones)
+local AI_LIMITS = { 60, 120, 160, 180, 250, 400, 600, 800, 2000 }
+local aiLineLimit = 120
 
 local themeById = themes.byId
 
@@ -93,8 +95,10 @@ local function applyLook()
 end
 
 local function saveLook()
-  local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "hints=" .. (glue.hintsOn() and "on" or "off"),
-                  "waves=" .. WaveBG.level(), "sound=" .. (sfx.enabled and "on" or "off") }
+  local lines = { "theme=" .. look.theme, "maptheme=" .. look.mapTheme, "aitheme=" .. look.aiTheme,
+                  "hints=" .. (glue.hintsOn() and "on" or "off"),
+                  "waves=" .. WaveBG.level(), "sound=" .. (sfx.enabled and "on" or "off"),
+                  "ailinelimit=" .. tostring(aiLineLimit) }
   if glue.fontChoice.suite then lines[#lines + 1] = "suitefont=" .. glue.fontChoice.suite end
   if glue.fontChoice.map then lines[#lines + 1] = "mapfont=" .. glue.fontChoice.map end
   if glue.fontSize ~= glue.DEFAULT_SIZE then lines[#lines + 1] = "fontsize=" .. glue.fontSize end
@@ -107,7 +111,7 @@ local function saveLook()
 end
 
 local function loadLook(reload)
-  look = { theme = "onyx", mapTheme = "onyx", colors = {} }
+  look = { theme = "onyx", mapTheme = "onyx", aiTheme = "onyx", colors = {} }
   local ok, text = pcall(function()
     if love.filesystem.getInfo(OPTIONS_PATH) then return love.filesystem.read(OPTIONS_PATH) end
   end)
@@ -115,6 +119,7 @@ local function loadLook(reload)
   local hints, suiteFont, mapFont, fontSize = true, nil, nil, glue.DEFAULT_SIZE
   local waves = "subtle"
   local sound = true
+  aiLineLimit = 120
   if ok and text then
     for line in text:gmatch("[^\r\n]+") do
       local k, v = line:match("^([%w_.]+)=(.+)$")
@@ -122,9 +127,13 @@ local function loadLook(reload)
       elseif k == "framelimit" then savedLimit = v
       elseif k == "theme" then look.theme = themeById(v).id
       elseif k == "maptheme" then look.mapTheme = themeById(v).id
+      elseif k == "aitheme" then look.aiTheme = themeById(v).id
       elseif k == "hints" then hints = (v ~= "off")
       elseif k == "waves" then waves = v
       elseif k == "sound" then sound = (v ~= "off")          -- anything unreadable = On
+      elseif k == "ailinelimit" then
+        local n = tonumber(v)
+        for _, lim in ipairs(AI_LIMITS) do if lim == n then aiLineLimit = n; break end end
       -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
       -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
       elseif k == "suitefont" then if v ~= "boldpixels" then suiteFont = v end
@@ -156,6 +165,10 @@ end
 
 local function setMapTheme(id)
   look.mapTheme = id; applyLook(); saveLook()
+end
+
+local function setAiTheme(id)
+  look.aiTheme = id; saveLook()
 end
 
 local function setFontSizePx(px)
@@ -328,11 +341,35 @@ local function fontSizeItems()
   return items
 end
 
+local function setAiLineLimit(n)
+  aiLineLimit = n
+  saveLook()
+  shell.toast("AI Line Function Limiter: " .. n .. " lines", 2.5)
+end
+
+local function aiLineLimitItems()
+  local items = {}
+  for _, n in ipairs(AI_LIMITS) do
+    local label = n .. " lines" .. (n == 120 and "  (default)" or "")
+    items[#items + 1] = { label = label, key = aiLineLimit == n and "current" or "", enabled = true,
+                          run = function() setAiLineLimit(n) end }
+  end
+  return items
+end
+
+local function aiThemeItems()
+  local items = {}
+  for _, t in ipairs(themes.list) do
+    items[#items + 1] = { label = t.name, key = look.aiTheme == t.id and "current" or "", enabled = true, run = function() setAiTheme(t.id) end }
+  end
+  return items
+end
+
 return {
   load = loadLook, save = saveLook, look = function() return look end,
-  codeItems = codeItems, themeItems = themeItems, mapThemeItems = mapThemeItems, fontSizeItems = fontSizeItems,
+  codeItems = codeItems, themeItems = themeItems, mapThemeItems = mapThemeItems, aiThemeItems = aiThemeItems, fontSizeItems = fontSizeItems,
   hintItems = hintItems, waveItems = waveItems, vsyncItems = vsyncItems, frameLimitItems = frameLimitItems,
-  soundItems = soundItems,
+  soundItems = soundItems, aiLineLimit = function() return aiLineLimit end, aiLineLimitItems = aiLineLimitItems,
   fontItems = fontItems,
 }
 end

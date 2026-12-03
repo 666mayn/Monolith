@@ -34,6 +34,7 @@ local code = require("code")
 local Console = code.Console
 local Search = code.Search
 local Complete = code.Complete
+local EmmyLua = code.EmmyLua
 local Explorer = require("suite.explorer")
 local sfx = require("suite.sfx")              -- satisfaction sounds (typing, backspace, save, close/delete/error)
 local WaveBG = require("suite.wavebg")        -- soft moving wave pattern behind the editor text (GPU, see wavebg.lua)
@@ -151,13 +152,18 @@ end
 ---------------------------------------------------------------- autocomplete --
 
 local index = Complete.newIndex()
+local emmyIndex = EmmyLua.newIndex()
 local indexQueue, indexPending = nil, true
 local ac = nil          -- { line, startCol, ctx, items, sel, live, touched } while the popup is open
 
 local function indexPendingAgain() indexPending = true end
 
 local function reindex(d)
-  if d and d.path and d.path:match("%.lua$") then index:set(d.path, d.buffer:getText()) end
+  if d and d.path and d.path:match("%.lua$") then
+    local txt = d.buffer:getText()
+    index:set(d.path, txt)
+    EmmyLua.set(emmyIndex, d.path, txt)
+  end
 end
 
 local function closeAC() ac = nil end
@@ -187,7 +193,11 @@ local function updateAC(force, typed)
   local want = force or #prefix >= 2 or (ctx and (prefix ~= "" or typed == "." or typed == ":"))
   if not want or not inCode(d) then closeAC(); return end
   local live = (ac and ac.line == b.cl and ac.live) or liveTexts()
-  local items = Complete.candidates(prefix, ctx, { index = index, live = live, limit = 40 })
+  local curSrc = d.buffer:getText()
+  local items = Complete.candidates(prefix, ctx, {
+    index = index, live = live, limit = 40,
+    emmy = emmyIndex, emmyLib = EmmyLua, curSrc = curSrc, curLine = b.cl,
+  })
   if #items == 0 then closeAC(); return end
   local sel = 1
   if ac and ac.line == b.cl and ac.startCol == startCol then
@@ -225,7 +235,7 @@ local function stepIndex()
     local p = table.remove(indexQueue)
     if not p then indexQueue = nil; return end
     local text = glue.fs.read(p)
-    if text then index:set(p, text) end
+    if text then index:set(p, text); EmmyLua.set(emmyIndex, p, text) end
   end
 end
 
@@ -648,6 +658,13 @@ local MENUS = {
     { label = "Replace...",        key = "Ctrl+H",       enabled = has(), run = openReplace },
     { label = "Find in Files...",  key = "Ctrl+Shift+F", enabled = true,  run = searchProject },
     { label = "Go to Line...",     key = "Ctrl+G",       enabled = has(), run = gotoLine },
+    { label = "Go to Definition",  key = "F12",          enabled = has(), run = function()
+      local d = doc(); if not d then return end
+      local b = d.buffer
+      local def = EmmyLua.definitionAt(emmyIndex, b:getText(), b.lines[b.cl], b.cl, b.cc)
+      if def and def.file then jumpTo(def.file, def.line)
+      else shell.toast("No definition found", 1.5) end
+    end },
     { label = "Autocomplete",      key = "Ctrl+Space",   enabled = has(), run = function() updateAC(true) end },
   } end },
   { name = "View", key = "v", items = function() return {
@@ -681,6 +698,8 @@ local MENUS = {
       note = "Frame Limit needs VSync Off (Options > VSync > Off). It is " .. FrameRate.limit() .. " fps while you use VSync." },
     { label = "Background Waves",   key = (WaveBG.level():gsub("^%l", string.upper)), enabled = true, sub = waveItems },
     { label = "Sound FX",           key = sfx.enabled and "On" or "Off", enabled = true, sub = soundItems },
+    { label = "AI Assistant Themes", key = "", enabled = true, sub = opts.aiThemeItems },
+    { label = "AI Line Function Limiter", key = tostring(opts.aiLineLimit()), enabled = true, sub = opts.aiLineLimitItems },
   } end },
 }
 
@@ -842,6 +861,7 @@ local function resetProjectState()
   menu.open = false
   ac = nil
   index = Complete.newIndex()
+  emmyIndex = EmmyLua.newIndex()
   indexQueue, indexPending = nil, true
   runC:clear(); searchC:clear()
   runC.root, searchC.root = glue.projectRoot(), glue.projectRoot()
@@ -1009,7 +1029,7 @@ local function drawPanel(d, x, y, w)
   end
 end
 
-local KIND_TAG = { api = "api", keyword = "kw", ["local"] = "", member = "", project = "" }
+local KIND_TAG = { api = "api", keyword = "kw", field = "fld", method = "fn", ["local"] = "", member = "", project = "" }
 
 local function drawAC(d)
   if not ac then return end
@@ -1022,8 +1042,11 @@ local function drawAC(d)
   local widest = 0
   for i = first, first + rows - 1 do
     local it = ac.items[i]
-    widest = math.max(widest, #it.text + (KIND_TAG[it.kind] ~= "" and (#KIND_TAG[it.kind] + 3) or 0))
+    local tag = KIND_TAG[it.kind] or ""
+    local extra = it.detail and (#it.detail + 2) or 0
+    widest = math.max(widest, #it.text + extra + (tag ~= "" and (#tag + 3) or 0))
   end
+  widest = math.min(widest, 72)
   local pw, ph = widest * cw + 20, rows * lh + 4
   local px, py = v:xOf(ac.line, ac.startCol), v:yOf(ac.line) + lh
   if py + ph > v.y + v.h then py = v:yOf(ac.line) - ph end     -- no room below: open upwards
@@ -1036,10 +1059,40 @@ local function drawAC(d)
     local ry = py + 2 + (r - 1) * lh
     if i == ac.sel then d.rect(px, ry, pw, lh, C.menuSel) end
     d.text(it.text, px + 8, ry, C.text)
-    local tag = KIND_TAG[it.kind]
-    if tag ~= "" then d.text(tag, px + pw - 8 - #tag * cw, ry, C.dim) end
+    local tag = KIND_TAG[it.kind] or ""
+    local rightW = tag ~= "" and (#tag * cw) or 0
+    if tag ~= "" then d.text(tag, px + pw - 8 - rightW, ry, C.dim) end
+    if it.detail and it.detail ~= "" then
+      local maxD = math.max(0, math.floor((pw - 24 - (#it.text * cw) - rightW) / cw))
+      if maxD >= 4 then
+        local det = #it.detail > maxD and (it.detail:sub(1, maxD - 2) .. "..") or it.detail
+        d.text(det, px + pw - 14 - rightW - #det * cw, ry, C.dim)
+      end
+    end
   end
   ac.rect = { px, py, pw, ph, lh }
+end
+
+local function drawSignatureHint(d)
+  local cur = doc()
+  if not cur or menu.open then return end
+  local b, v, host = cur.buffer, cur.view, glue.host
+  local sig = EmmyLua.signatureAt(emmyIndex, b:getText(), b.lines[b.cl], b.cl, b.cc)
+  if not sig then return end
+  local lh, cw = host.lineHeight, host.charWidth
+  local header = sig.name .. (sig.sig or "()") .. (sig.ret and ("  ->  " .. sig.ret) or "")
+  local docLine = sig.doc and (#sig.doc > 90 and (sig.doc:sub(1, 87) .. "...") or sig.doc) or nil
+  local maxLen = math.max(#header, docLine and #docLine or 0)
+  local pw = maxLen * cw + 16
+  local ph = (docLine and 2 or 1) * lh + 8
+  local px = math.max(v.x, math.min(v:xOf(b.cl, b.cc), v.x + v.w - v:scrollbarWidth() - pw))
+  local py = v:yOf(b.cl) - ph - 2
+  if py < v.y then py = v:yOf(b.cl) + lh + 2 end
+  if ac and ac.rect and py < ac.rect[2] + ac.rect[4] and py + ph > ac.rect[2] then return end
+  d.rect(px - 1, py - 1, pw + 2, ph + 2, C.line)
+  d.rect(px, py, pw, ph, C.menu)
+  d.text(header, px + 8, py + 4, C.text)
+  if docLine then d.text(docLine, px + 8, py + 4 + lh, C.dim) end
 end
 
 function Code.draw(x, y, w, h)
@@ -1094,6 +1147,7 @@ function Code.draw(x, y, w, h)
   end
 
   drawPanel(d, x, y + h - panelH(), w)
+  drawSignatureHint(d)
   drawAC(d)
   drawMenuDrop(d, y, th)      -- last: the dropdown sits on top of everything
 end
@@ -1168,6 +1222,16 @@ function Code.keypressed(key, sc, isrepeat, mods)
     return
   end
   if key == "f8" and not isrepeat then stepJump(mods.shift and -1 or 1); return end
+  if key == "f12" and not isrepeat then
+    local d = doc()
+    if d then
+      local b = d.buffer
+      local def = EmmyLua.definitionAt(emmyIndex, b:getText(), b.lines[b.cl], b.cl, b.cc)
+      if def and def.file then jumpTo(def.file, def.line)
+      else shell.toast("No definition found", 1.5) end
+    end
+    return
+  end
 
   if mods.ctrl and not mods.alt then
     if key == "p" and not isrepeat then quickOpen(); return
