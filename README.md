@@ -5,7 +5,7 @@ One LÖVE window, four tools: a code editor, a 2D map editor, a UI editor and a 
 ## Contents
 
 - [Screenshots](#screenshots)
-- [Monolith v0.0.8-alpha (Patch 4)](#monolith-v008-alpha-patch-4)
+- [Monolith v0.0.8-alpha (Patch 5)](#monolith-v008-alpha-patch-5)
 - [Platform support](#platform-support)
 - [Pop-out windows](#pop-out-windows-multi-monitor)
 - [Background Waves](#background-waves-code-only) and [VSync / Frame Limit](#vsync-and-frame-limit)
@@ -90,9 +90,9 @@ Shown in the default Onyx theme. The Map tool follows the same six Suite themes 
 
 ---
 
-# Monolith v0.0.8-alpha (Patch 4)
+# Monolith v0.0.8-alpha (Patch 5)
 
-**Where this version stands:** v0.0.8 is an audit release (Patch 1 bug audit, Patch 2 modularization, Patch 3 garbage-collection measuring, Patch 4 audit follow-up). It makes saving, building and running safer and bounds memory use, and it adds no new tools. **v0.0.8 has been tested thoroughly in LÖVE and is very stable in testing.** On top of that, the headless test suite passes (23 test files, 0 failures). Features are tested on **Linux and Windows**; macOS is not officially supported yet (see [Platform support](#platform-support)). The few remaining unchecked corners are listed under [Status and known gaps](#status-and-known-gaps).
+**Where this version stands:** v0.0.8 is an audit release (Patch 1 bug audit, Patch 2 modularization, Patch 3 garbage-collection measuring, Patch 4 audit follow-up, Patch 5 live Windows testing, a Map crash fix and test-suite fixes). It makes saving, building and running safer and bounds memory use, and it adds no new tools. **v0.0.8 has been tested thoroughly in LÖVE and is very stable in testing.** On top of that, the headless test suite passes (24 test files, 0 failures, under both LuaJIT and Lua 5.3). The running app has also been tested live on Windows in a real LÖVE window. Features are tested on **Linux and Windows**; macOS is not officially supported yet (see [Platform support](#platform-support)). The few remaining unchecked corners are listed under [Status and known gaps](#status-and-known-gaps).
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
@@ -110,7 +110,7 @@ Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicate
 | Platform | v0.0.8 status |
 |---|---|
 | **Linux** | Supported. Features are tested. |
-| **Windows** | Supported. Features are tested. |
+| **Windows** | Supported. Features are tested, including live testing of the running app. |
 | **macOS** | **Not officially supported yet.** It may run, but it is untested (`Cmd` is treated as `Ctrl`) and bugs there are not being chased for now. Official macOS support is planned for beyond v0.1.0, and may land around v0.1.3 (a goal, not a promise; see [Dev scope ideas](#dev-scope-ideas-exploratory)). |
 
 ## Pop-out windows (multi-monitor)
@@ -371,12 +371,17 @@ What Patches 1 to 4 changed in behaviour you can see or rely on. Every item has 
 Plain Lua, no LÖVE needed: every test runs against a mock `love` and a real temp folder. From the Monolith folder (Linux / macOS; the tests use `/tmp` and `ls`):
 
 ```text
-for f in tests/test_*.lua; do echo "== $f"; luajit "$f" | tail -3; done
+./tests/run_all.sh            # every test: one PASS / FAIL line each, a summary, exit code 1 if anything failed
+./tests/run_all.sh memory     # only tests whose file name contains "memory" (several words allowed)
+./tests/run_all.sh -v         # also print every test's full output
+LUA=texlua ./tests/run_all.sh # pick the interpreter (default: luajit, then texlua, then lua)
 ```
 
-Any Lua 5.1 to 5.4 interpreter works (`texlua tests/test_<name>.lua` also works). **Patch 4's results below were produced with Lua 5.3**, not LuaJIT, which is what LÖVE runs. `tests/test_popout.lua` and `tests/test_shell_popout.lua` need the `socket` (LuaSocket) library. `test_demo_project.lua` prints a few "startup check could not run" warnings because the mock `love` lacks `filesystem.remove`, `getVersion` and `isFused`; those are expected, not failures, as are the trapped-fault tracebacks that `test_shell_popout` prints on purpose.
+`tests/run_all.sh` counts a test as failed on a non-zero exit, on any line starting with `FAIL`, or on `N FAILED` (a few older tests only print their result). A single test also runs on its own: `luajit tests/test_<n>.lua`.
 
-Last full run (23 test files, **0 failed**):
+The suite passes under **LuaJIT 2.1** (what LÖVE runs) and under Lua 5.3 (`texlua`) with identical counts. Stock `luajit` has no `utf8` library (LÖVE provides one), so the tests that need it load `tests/utf8_shim.lua`, a pure-Lua stand-in that only applies when no real `utf8` exists. `tests/test_popout.lua` and `tests/test_shell_popout.lua` use real local sockets, so they need the `socket` (LuaSocket) library for the interpreter you run them with: `sudo apt install lua-socket` on Debian / Ubuntu (LuaJIT finds it with no extra setup), or `luarocks --lua-version 5.1 install luasocket --local` elsewhere. `test_demo_project.lua` prints a few "startup check could not run" warnings because the mock `love` lacks `filesystem.remove`, `getVersion` and `isFused`; those are expected, not failures, as are the trapped-fault tracebacks that `test_shell_popout` prints on purpose.
+
+Last full run (24 test files, **0 failed**, LuaJIT 2.1 and Lua 5.3):
 
 | Suite | Result |
 |---|---|
@@ -390,7 +395,7 @@ Last full run (23 test files, **0 failed**):
 | `test_sfx` | all pass (17) |
 | `test_write_safety` | all pass (69); atomic writes, path/folder guards, Save As state, build output folder, run-stop pid, workspace |
 | `test_module_contracts` | all pass (46); contracts of `suite/runner.lua` and `suite/tools/code/options.lua`, glue/code facades still delegate |
-| `test_memory_bounds` | all pass (36); trimmed code behaves exactly like the old code, undo-text cap, open/close and project-switch memory flat, per-frame allocation ceilings |
+| `test_memory_bounds` | all pass (36); trimmed code behaves exactly like the old code, undo-text cap, open/close and project-switch memory flat, per-frame allocation ceilings; under LuaJIT the real Code tool allocates about 2.6 KB per idle frame and 8.5 KB per typed letter (ceilings 10 / 60) |
 | `test_edge_case_guards` | all pass (132); the checks failed before their fixes |
 | `test_suite` | all pass (137); ported to the current project model |
 | `test_ui_tool` | all pass (24) |
@@ -427,7 +432,7 @@ Patch 4 profile, 300 frames per measurement (KB allocated per frame | live KB af
 
 ## Development log (v0.0.8 patches)
 
-v0.0.8 was built in four patches, in this order on purpose: **audit first, modularize second, measure garbage collection third, then close what the first three missed.** The aim was to ship the audit, split and measure cleanly without losing shipping velocity: lock down invariants and boundaries first, split files along real seams rather than gutting working code, and measure memory behaviour before touching any GC setting. Throughout, the whole test suite was run before and after each change and compared against the baseline.
+v0.0.8 was built in five patches, in this order on purpose: **audit first, modularize second, measure garbage collection third, close what the first three missed, then verify it live on Windows and under LuaJIT.** The aim was to ship the audit, split and measure cleanly without losing shipping velocity: lock down invariants and boundaries first, split files along real seams rather than gutting working code, and measure memory behaviour before touching any GC setting. Throughout, the whole test suite was run before and after each change and compared against the baseline.
 
 ### Patch 1: Bug audit (lock down boundaries and data first)
 
@@ -484,7 +489,7 @@ Deliberately **not** done:
 * `Console:add` shifts up to 2000 entries per new line once full (CPU, not garbage); `table.move` would be faster but LuaJIT (LÖVE) has none.
 * UI and Build tools: remaining churn is small (9 / 6.5 KB per frame), left alone.
 
-Caveat: the per-frame ceilings in `test_memory_bounds` (Code idle < 10 KB, typing < 60 KB) are loose guards sized for Lua 5.3; if a different Lua counts higher, loosen them rather than the code.
+Caveat: the per-frame ceilings in `test_memory_bounds` (Code idle < 10 KB, typing < 60 KB) are loose guards. They were sized under Lua 5.3 and re-checked under LuaJIT in Patch 5, where the real code stays well inside them (see Patch 5).
 
 ### Patch 4: Audit follow-up (close what Patches 1 to 3 missed)
 
@@ -504,11 +509,25 @@ Fixed, each with a check in `tests/test_edge_case_guards.lua` (132 pass / 0 fail
 
 **Patch 4 is done.** The headless suite passes, and Patches 1 to 4 have since been tested thoroughly in a real LÖVE window, where v0.0.8 runs very stable.
 
+### Patch 5: Live Windows testing, a Map crash fix and test-suite fixes
+
+*Rule:* same as Patch 4: only what was reproduced, one small change per bug.
+
+* **Live testing on Windows:** the running app was tested live on Windows in a real LÖVE window, alongside the existing Linux testing.
+* **Map tool:** fixed a crash (a one-line fix).
+* **Test suite under LuaJIT:** the suite had only been run on Lua 5.3. Running it under real LuaJIT (what LÖVE uses) turned up problems in the tests themselves, not in the app, so no app code changed:
+  * `tests/test_edge_case_guards.lua`, `test_write_safety.lua`, `test_build.lua` and `test_ui_editor.lua` failed on `module 'utf8' not found`, because stock LuaJIT has no `utf8` library. New `tests/utf8_shim.lua` (pure Lua; used only when no real `utf8` exists) fixes it, and is also registered for the code under test.
+  * `tests/test_memory_bounds.lua` reported Code idle at 61.8 KB per frame and typing at 61.4 KB per frame. About 50 KB of that was the test's own mock, whose `setScissor` built a new `{ ... }` table on every clip call. The mock now reuses one table, and the real code measures about 2.6 KB idle and 8.5 KB typing (ceilings 10 / 60).
+  * The "open/close 300 files: live memory is flat" check failed (+580 to +814 KB), but there is no leak: LuaJIT keeps compiled traces on the GC heap, so memory climbs for about 30 cycles and then flattens (about +5 KB per 100 cycles). The warm-up now runs until the heap settles, and the check judges the quietest of up to 4 windows, since a real leak grows in every window and a late JIT compile only lands in one.
+  * `tests/test_code_options.lua` used `table.unpack`, which stock LuaJIT lacks; it now uses `(unpack or table.unpack)`.
+* **One command for the whole suite:** `tests/run_all.sh` (see [Tests and measuring](#tests-and-measuring)).
+* **Result:** 24 test files, 0 failed, under LuaJIT 2.1 and Lua 5.3.
+
 ## Status and known gaps
 
 **Small corners not yet confirmed (v0.0.8 itself is very stable in testing):**
 
-* Hardware-dependent behaviour on other machines: wave background GPU cost on weak GPUs, and a long (hour-plus) Windows session.
+* Hardware-dependent behaviour on other machines: wave background GPU cost on weak GPUs. (Live testing of the running app on Windows has been done; see Patch 5.)
 * The wave background's real GPU cost.
 
 **Platforms:**
@@ -521,7 +540,7 @@ Fixed, each with a check in `tests/test_edge_case_guards.lua` (132 pass / 0 fail
 
 **Testing and performance:**
 
-* The automated test results and memory profile come from Lua 5.3 and a mock `love`, not LuaJIT in a real window. Sizes will differ under LuaJIT; where the churn is should not. Real-window testing of v0.0.8 has shown it running well.
+* The memory profile numbers come from Lua 5.3 and a mock `love`, not a real window. The test suite itself also passes under LuaJIT 2.1 (Patch 5), where per-frame sizes differ a little but the churn is in the same places. Real-window testing of v0.0.8, including live testing on Windows, has shown it running well.
 * The Map tool still allocates about 31 KB per frame while idle (its hit-test tables are rebuilt each frame), the largest steady churn measured. A game that spams roughly 1 MB of output costs about 360 KB per frame while it does. Neither has shown a problem yet because there is no real frame-time data.
 * `Console` shifts up to 2000 entries for every new line once it is full (CPU, not garbage).
 
@@ -564,7 +583,7 @@ my_projects/        your projects (one folder each)
 maps/  levels/      Monolith's own maps and exported levels (the no-project fallback)
 exports/            sample UI-editor exports shipped with the repository
 reference_screenshots/  the images used by this README
-tests/              headless test files (mock LÖVE); see Tests and measuring
+tests/              headless test files (mock LÖVE) + run_all.sh (runs them all) + utf8_shim.lua (utf8 stand-in for plain luajit); see Tests and measuring
 tools/profile_gc.lua  measuring tool (not a test): KB allocated per frame per tool, live memory over a long run, top allocation sites, plus the Patch-4 runs: `lua tools/profile_gc.lua 300 [where] [nowave]`
 build/              default .love output (git-ignored)
 ```
@@ -589,7 +608,7 @@ Concrete near-term work:
 ## Next up (before v0.0.8 ships)
 
 * **Soundscape pass.** A bit of a redesign through some FL Studio sound work and compression, with the emphasis on *a bit*: the goal is not to annoy the user. That is also why the failsafe **Options > Sound FX > On / Off** for the Code editor and Map editor (and any tools wired to them) exists.
-* **Crisp feel and tight timings** so it feels good on any computer. Lightweight GPU, CPU and RAM footprint has been great in testing so far; the real test is a Windows session of an hour or more. v0.0.8's modularizations should also give LÖVE a better garbage-collection flow, and sfx response is already high in testing (`sfx.lua`).
+* **Crisp feel and tight timings** so it feels good on any computer. Lightweight GPU, CPU and RAM footprint has been great in testing so far, including live testing on Windows. v0.0.8's modularizations should also give LÖVE a better garbage-collection flow, and sfx response is already high in testing (`sfx.lua`).
 * **Compression.** Run lower bitrates for all sounds, including the packaged Ultimate UI sounds, and compress the reference screenshots so they do not eat the repo's size ceiling. I do not expect to approach even 100 MB, or really even 50 MB, but it is nearing 20 MB with images and such, so compression should help.
 
 Implementation feels really good so far and the tools' design is becoming very efficient to use.

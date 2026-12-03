@@ -1,0 +1,25 @@
+WARN: THESE TESTS WILL NOT RUN ON A WINDOWS BUILD, DO NOT ATTEMPT
+THEY ARE DESIGNED FOR LINUX
+
+chmod +x tests/run_all.sh
+
+then 
+
+./tests/run_all.sh
+
+or
+
+bash tests/run_all.sh
+
+works from anywhere
+
+WARN: use this command if you are on Fedora Linux if you'd like to run the tests yourself (user)
+
+sudo dnf install luarocks gcc make luajit-devel
+luarocks --lua-version 5.1 install luasocket --local LUA_INCDIR=/usr/include/luajit-2.1
+eval "$(luarocks --lua-version 5.1 path)"
+luajit -e 'print(require("socket")._VERSION)'
+
+Use these commands if you are on another linux distro Debian/Ubuntu
+
+sudo apt install lua-socket && luajit -e 'print(require("socket")._VERSION)'
