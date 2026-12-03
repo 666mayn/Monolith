@@ -64,16 +64,40 @@ local function quoteArg(s, isWin)
   if isWin then return '"' .. s:gsub('"', '\\"') .. '"' end
   return "'" .. s:gsub("'", "'\\''") .. "'"
 end
-local function runGit(root, gitArgs, isWin)
-  local q = quoteArg(root, isWin)
-  local cmd = "git -C " .. q .. " " .. gitArgs .. " 2>&1"
+local function runGit(root, gitArgs, isWin, gitDir)
+  local prefix
+  if gitDir then
+    prefix = "git --git-dir=" .. quoteArg(gitDir, isWin) .. " --work-tree=" .. quoteArg(root, isWin)
+  else
+    prefix = "git -C " .. quoteArg(root, isWin)
+  end
+  local cmd = prefix .. " " .. gitArgs .. " 2>&1"
   local f = io.popen(cmd)
   if not f then return false, "failed to run git" end
   local out = f:read("*a") or ""
   local ok = f:close()
   return (ok == true or ok == 0), out
 end
-local function checkoutFiles(root, files, isWin)
+local function ensureGitDir(gitDir, isWin)
+  if not gitDir then return true end
+  local f = io.open(gitDir .. "/HEAD", "r")
+  if f then f:close(); return true end
+  if isWin then
+    os.execute('mkdir "' .. gitDir:gsub("/", "\\") .. '" 2>nul')
+  else
+    os.execute("mkdir -p " .. quoteArg(gitDir, false))
+  end
+  local ok, out = (function()
+    local cmd = "git --git-dir=" .. quoteArg(gitDir, isWin) .. " init -q 2>&1"
+    local p = io.popen(cmd)
+    if not p then return false, "failed to run git init" end
+    local s = p:read("*a") or ""
+    local r = p:close()
+    return (r == true or r == 0), s
+  end)()
+  return ok, out
+end
+local function checkoutFiles(root, files, isWin, gitDir)
   local logs = {}
   local batch = {}
   local function flush()
@@ -82,14 +106,14 @@ local function checkoutFiles(root, files, isWin)
     for _, p in ipairs(batch) do
       args = args .. " " .. quoteArg(p, isWin)
     end
-    local ok, out = runGit(root, args, isWin)
+    local ok, out = runGit(root, args, isWin, gitDir)
     if out and out ~= "" then logs[#logs + 1] = out end
     batch = {}
     return ok
   end
   for _, item in ipairs(files or {}) do
     if item.kind == "deleted_remote" then
-      local ok, out = runGit(root, "rm -f -- " .. quoteArg(item.path, isWin), isWin)
+      local ok, out = runGit(root, "rm -f -- " .. quoteArg(item.path, isWin), isWin, gitDir)
       if out and out ~= "" then logs[#logs + 1] = out end
       if not ok then
         local full = root .. "/" .. item.path
@@ -111,45 +135,63 @@ while true do
   local ok, out = true, ""
   local remoteDiffOut, workDiffOut, statusOut, remoteReleaseOut
   local remoteOk, remoteOut, countOut
-  if req.kind == "check" then
-    ok, out = runGit(req.root, req.gitArgs, req.isWin)
+  if req.gitDir then
+    local initOk, initOut = ensureGitDir(req.gitDir, req.isWin)
+    if not initOk then ok = false; out = initOut or "git init failed" end
+  end
+  if ok and req.kind == "check" then
+    ok, out = runGit(req.root, req.gitArgs, req.isWin, req.gitDir)
     if ok and req.fetchRemote then
-      remoteOk, remoteOut = runGit(req.root, "rev-parse --short FETCH_HEAD", req.isWin)
-      local _, cOut = runGit(req.root, "rev-list --count HEAD..FETCH_HEAD", req.isWin)
-      countOut = tonumber((cOut or ""):match("(%d+)")) or 0
-      local _, rd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status HEAD..FETCH_HEAD", req.isWin)
-      remoteDiffOut = rd
-      local _, wd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status FETCH_HEAD", req.isWin)
-      workDiffOut = wd
-      local _, st = runGit(req.root, "-c core.fileMode=false status --porcelain", req.isWin)
-      statusOut = st
-      local rOk, rel = runGit(req.root, "show FETCH_HEAD:release.txt", req.isWin)
+      remoteOk, remoteOut = runGit(req.root, "rev-parse --short FETCH_HEAD", req.isWin, req.gitDir)
+      local hasHead = runGit(req.root, "rev-parse --verify -q HEAD", req.isWin, req.gitDir)
+      if hasHead then
+        local _, cOut = runGit(req.root, "rev-list --count HEAD..FETCH_HEAD", req.isWin, req.gitDir)
+        countOut = tonumber((cOut or ""):match("(%d+)")) or 0
+        local _, rd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status HEAD..FETCH_HEAD", req.isWin, req.gitDir)
+        remoteDiffOut = rd
+      else
+        countOut = 0
+        remoteDiffOut = ""
+      end
+      if req.noGit then
+        runGit(req.root, "add -A", req.isWin, req.gitDir)
+        local _, wd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status --diff-filter=MD FETCH_HEAD", req.isWin, req.gitDir)
+        workDiffOut = wd
+        statusOut = ""
+      else
+        local _, wd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status FETCH_HEAD", req.isWin, req.gitDir)
+        workDiffOut = wd
+        local _, st = runGit(req.root, "-c core.fileMode=false status --porcelain", req.isWin, req.gitDir)
+        statusOut = st
+      end
+      local rOk, rel = runGit(req.root, "show FETCH_HEAD:release.txt", req.isWin, req.gitDir)
       if rOk then remoteReleaseOut = rel end
     end
-  elseif req.kind == "pull" then
+  elseif ok and req.kind == "pull" then
     if req.installMode == "checkout" then
-      local fOk, fOut = runGit(req.root, "fetch " .. req.repoUrl .. " " .. req.branch, req.isWin)
+      local fOk, fOut = runGit(req.root, "fetch " .. req.repoUrl .. " " .. req.branch, req.isWin, req.gitDir)
       if fOut and fOut ~= "" then out = fOut end
       if not fOk then
         ok = false
       else
-        local cOk, cOut = checkoutFiles(req.root, req.files, req.isWin)
+        local cOk, cOut = checkoutFiles(req.root, req.files, req.isWin, req.gitDir)
         ok = cOk
         if cOut and cOut ~= "" then out = out .. "\n" .. cOut end
         if ok and req.advanceHead then
-          local ancOk = runGit(req.root, "merge-base --is-ancestor HEAD FETCH_HEAD", req.isWin)
-          if ancOk then
-            local rOk, rOut = runGit(req.root, "reset -q --mixed FETCH_HEAD", req.isWin)
+          local hasHead = runGit(req.root, "rev-parse --verify -q HEAD", req.isWin, req.gitDir)
+          local canReset = not hasHead or runGit(req.root, "merge-base --is-ancestor HEAD FETCH_HEAD", req.isWin, req.gitDir)
+          if canReset then
+            local rOk, rOut = runGit(req.root, "reset -q --mixed FETCH_HEAD", req.isWin, req.gitDir)
             if rOut and rOut ~= "" then out = out .. "\n" .. rOut end
             if not rOk then ok = false end
           end
         end
       end
     else
-      ok, out = runGit(req.root, req.gitArgs, req.isWin)
+      ok, out = runGit(req.root, req.gitArgs, req.isWin, req.gitDir)
     end
   end
-  local headOk, headOut = runGit(req.root, "rev-parse --short HEAD", req.isWin)
+  local headOk, headOut = runGit(req.root, "rev-parse --short HEAD", req.isWin, req.gitDir)
   resCh:push({
     id = req.id,
     kind = req.kind,
@@ -383,6 +425,14 @@ function Updater.getState()
   }
 end
 
+local function updaterGitDir()
+  if love and love.filesystem and love.filesystem.getSaveDirectory then
+    local save = love.filesystem.getSaveDirectory()
+    if save and save ~= "" then return save .. "/updater_git" end
+  end
+  return nil
+end
+
 local function startGitJob(kind, gitArgs, opts)
   opts = opts or {}
   if activeJob then
@@ -390,7 +440,9 @@ local function startGitJob(kind, gitArgs, opts)
     return false
   end
   local root = repoRoot()
-  if not root or not hasGitRepo(root) then
+  local hasGit = root and hasGitRepo(root)
+  local gitDir = (root and not hasGit) and updaterGitDir() or nil
+  if not root or (not hasGit and not gitDir) then
     state = "error"
     statusMsg = "No .git repository found in Monolith folder."
     addLog("Error: " .. statusMsg)
@@ -407,6 +459,8 @@ local function startGitJob(kind, gitArgs, opts)
       id = nextReqId,
       kind = kind,
       root = root,
+      gitDir = gitDir,
+      noGit = not hasGit,
       gitArgs = gitArgs,
       fetchRemote = opts.fetchRemote,
       installMode = opts.installMode,
@@ -508,7 +562,8 @@ function Updater.pullAndRestart()
       return false
     end
     local allSelected = (#selected == #diffFiles)
-    if allSelected and not hasLocalDirty and behindCount > 0 then
+    local root = repoRoot()
+    if root and hasGitRepo(root) and allSelected and not hasLocalDirty and behindCount > 0 then
       addLog("> git pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH)
       return startGitJob("pull", "pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH, { installMode = "pull" })
     end

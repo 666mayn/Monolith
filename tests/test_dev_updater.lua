@@ -219,6 +219,96 @@ Updater.setEarlyAccess(true, true)
 Updater.draw(0, 0, 780, 560)
 Updater.setEarlyAccess(false, true)
 
+-- 10. Non-git Monolith folder: check & install against main and shell branches
+do
+  local remoteRepo = "/tmp/monolith_dev_updater_remote"
+  os.execute(("rm -rf %s && mkdir -p %s/suite"):format(remoteRepo, remoteRepo))
+  local function rput(rel, text) local f = assert(io.open(remoteRepo .. "/" .. rel, "wb")); f:write(text); f:close() end
+  rput("main.lua", "-- updated from main\n")
+  rput("release.txt", "v0.0.9-main\n- Main release\n")
+  rput("suite/shell.lua", "-- shell\n")
+  os.execute(("cd %s && git init -q -b main && git config user.email t@t && git config user.name t && git add . && git commit -q -m main"):format(remoteRepo))
+  os.execute(("cd %s && git checkout -q -b shell"):format(remoteRepo))
+  rput("release.txt", "v0.0.10-shell\n- Shell experimental\n")
+  rput("suite/shell.lua", "-- experimental shell\n")
+  os.execute(("cd %s && git add . && git commit -q -m shell"):format(remoteRepo))
+
+  local origUrl = Updater.REPO_URL
+  Updater.REPO_URL = remoteRepo
+
+  local function makeChan()
+    local q = {}
+    return {
+      push = function(_, v) q[#q + 1] = v end,
+      pop = function() return table.remove(q, 1) end,
+      demand = function() return table.remove(q, 1) end,
+    }
+  end
+  love.thread = {
+    newChannel = makeChan,
+    newThread = function(code)
+      local fn = assert(load(code))
+      return {
+        start = function(_, reqCh, resCh)
+          local origDemand = reqCh.demand
+          reqCh._fn = fn
+          reqCh._res = resCh
+          reqCh.demand = function(self)
+            local v = origDemand(self)
+            if v == nil then return { stop = true } end
+            return v
+          end
+        end,
+      }
+    end,
+  }
+  -- Override thread:start via love.thread.newChannel/newThread so push triggers execution synchronously
+  local lastReq, lastRes
+  love.thread.newThread = function(code)
+    local fn = assert(load(code))
+    return {
+      start = function(_, reqCh, resCh)
+        lastReq, lastRes = reqCh, resCh
+        local origPush = reqCh.push
+        reqCh.push = function(self, v)
+          origPush(self, v)
+          if not v.stop then
+            origPush(self, { stop = true })
+            fn(reqCh, resCh)
+          end
+        end
+      end,
+    }
+  end
+
+  Updater.setEarlyAccess(false, true)
+  eq("nogit: check main starts without error", Updater.check(), true)
+  Updater.update(0.016)
+  local stMain = Updater.getState()
+  eq("nogit: main state is available", stMain.state, "available")
+  eq("nogit: main remoteRelease parsed", stMain.remoteRelease and stMain.remoteRelease.version, "v0.0.9-main")
+
+  Updater.setEarlyAccess(true, true)
+  eq("nogit: check shell starts without error", Updater.check(), true)
+  Updater.update(0.016)
+  local stShell = Updater.getState()
+  eq("nogit: shell branch used", stShell.branch, "shell")
+  eq("nogit: shell state is available", stShell.state, "available")
+  eq("nogit: shell remoteRelease parsed", stShell.remoteRelease and stShell.remoteRelease.version, "v0.0.10-shell")
+
+  Updater.answerCustomBuild(false)
+  Updater.pullAndRestart()
+  Updater.update(0.016)
+  local fShell = assert(io.open(ROOT .. "/suite/shell.lua", "rb"))
+  local gotShell = fShell:read("*a"); fShell:close()
+  eq("nogit: installed suite/shell.lua from shell branch", gotShell, "-- experimental shell\n")
+
+  love.thread = nil
+  Updater.REPO_URL = origUrl
+  Updater.setEarlyAccess(false, true)
+  os.execute(("rm -rf %s"):format(remoteRepo))
+end
+
 os.execute(("rm -rf %s"):format(ROOT))
 print(("test_dev_updater: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
