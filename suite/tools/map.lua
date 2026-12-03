@@ -16,13 +16,16 @@ local Map = { id = "map", title = "Map" }
 
 -- Options > Map Editor Font: while any Map function runs, text is measured / drawn with the map font slot
 -- (glue.lua); the rest of the suite keeps the Suite Font. Always switches back, even on an error.
+local unpack = unpack or table.unpack   -- LuaJIT / 5.1 vs 5.2+ (Windows LOVE has no table.pack / table.unpack)
+local function pack2(...) return { n = select("#", ...), ... } end
+
 local function inMapFont(fn)
   return function(...)
     local prev = glue.useFont("map")
-    local r = table.pack(pcall(fn, ...))
+    local r = pack2(pcall(fn, ...))
     glue.useFont(prev)
     if not r[1] then error(r[2], 0) end
-    return table.unpack(r, 2, r.n)
+    return unpack(r, 2, r.n)
   end
 end
 
