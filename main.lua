@@ -17,8 +17,11 @@ love.run = FrameRate.run
 Shell.register(require("suite.tools.code"))
 Shell.register(require("suite.tools.map"))
 Shell.register(require("suite.tools.ui"))
-Shell.register(require("suite.tools.build"))   -- Alt+4: pack the open project into a clean .love
-Shell.register(require("suite.tools.ai"))      -- Alt+5: local Ollama AI Assistant (one function at a time)
+Shell.register(require("suite.tools.build"))   -- pack the open project into a clean .love
+Shell.register(require("suite.tools.ai"))      -- local Ollama AI Assistant (one function at a time)
+Shell.register(require("suite.tools.updater")) -- pop-out only (MONOLITH > Updates)
+Shell.register(require("suite.tools.tool_installer")) -- curated & community tool installer tab
+require("suite.tool_grabber").registerAll(Shell) -- auto-wire curated & manual tools
 
 function love.load(args)          Shell.load(args) end
 function love.update(dt)          Shell.update(dt) end

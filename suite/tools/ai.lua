@@ -111,18 +111,24 @@ end
 
 local SKIP_DIRS = { [".git"] = true, build = true, exports = true }
 
-local function scanLuaFiles(dir, out)
-  local dirs, fileList = glue.listFolder(dir)
+local function isVirtualPath(path)
+  return type(path) == "string" and (path:match("^tools:") ~= nil or path:match("^dev:") ~= nil)
+end
+
+local function scanLuaFiles(dir, out, listFn, prefix)
+  listFn = listFn or glue.listFolder
+  prefix = prefix or ""
+  local dirs, fileList = listFn(dir)
   for _, name in ipairs(dirs or {}) do
     if not name:match("^%.") and not SKIP_DIRS[name] then
       local rel = (dir == "" or dir == nil) and name or (dir .. "/" .. name)
-      scanLuaFiles(rel, out)
+      scanLuaFiles(rel, out, listFn, prefix)
     end
   end
   for _, name in ipairs(fileList or {}) do
     if not name:match("^%.") and name:match("%.lua$") then
       local rel = (dir == "" or dir == nil) and name or (dir .. "/" .. name)
-      out[#out + 1] = rel
+      out[#out + 1] = prefix .. rel
     end
   end
 end
@@ -140,7 +146,7 @@ local function loadSelectedFile(keepSelection)
 
   local path = files[selFileIdx]
   if not path then return end
-  fileSrc = glue.readProjectBytes(path) or ""
+  fileSrc = (isVirtualPath(path) and glue.fs.read(path) or glue.readProjectBytes(path)) or ""
   chunks, problems = Chunker.index(fileSrc)
 
   -- Clamp any kept checkedChunks to the new chunk list
@@ -172,11 +178,17 @@ local function rescanProject(keepSelection, desiredPath, desiredChunkName, desir
   local prevPath = desiredPath or files[selFileIdx]
   files = {}
   if not keepSelection then fileScroll = 0 end
-  if not Project.hasProject() then
+  if Project.hasProject() then
+    scanLuaFiles("", files, glue.listFolder, "")
+  end
+  scanLuaFiles("", files, glue.listTools, "tools:")
+  if glue.isDevMode() then
+    scanLuaFiles("", files, glue.listDev, "dev:")
+  end
+  if #files == 0 then
     fileSrc, chunks, problems = "", {}, {}
     return
   end
-  scanLuaFiles("", files)
   table.sort(files)
   selFileIdx = 1
   if prevPath then
@@ -291,7 +303,8 @@ local function dispatchAuditNext()
 end
 
 local function startAudit()
-  if not Project.hasProject() then
+  local path = files[selFileIdx]
+  if not Project.hasProject() and not isVirtualPath(path) then
     return shell.toast("Open a project first (Ctrl+Shift+O)", 3, "error")
   end
   if not cfg.model or cfg.model == "" or cfg.model == "none" then
@@ -300,7 +313,6 @@ local function startAudit()
   if busy or auditJob then
     return shell.toast("Ollama is still running...", 2, "info")
   end
-  local path = files[selFileIdx]
   if not path or #chunks == 0 then
     return shell.toast("Select a Lua file with functions first", 3, "error")
   end
@@ -335,7 +347,8 @@ local function startAudit()
 end
 
 local function sendPrompt(overrideInstruction)
-  if not Project.hasProject() then
+  local path = files[selFileIdx]
+  if not Project.hasProject() and not isVirtualPath(path) then
     return shell.toast("Open a project first (Ctrl+Shift+O)", 3, "error")
   end
   if not cfg.model or cfg.model == "" or cfg.model == "none" then
@@ -389,7 +402,12 @@ local function applyPatch()
     return shell.toast("Patch rejected: " .. tostring(err), 5, "error")
   end
 
-  local ok, werr = glue.writeFile(Project.name(), path, patched)
+  local ok, werr
+  if isVirtualPath(path) then
+    ok, werr = glue.fs.write(path, patched)
+  else
+    ok, werr = glue.writeFile(Project.name(), path, patched)
+  end
   if not ok then
     return shell.toast("Write failed: " .. tostring(werr), 5, "error")
   end
@@ -541,6 +559,7 @@ end
 
 function AI.reloadOptions()
   loadSuiteOptions()
+  rescanProject(true)
 end
 
 function AI.enter()
@@ -664,7 +683,12 @@ function AI.update()
           auditJob = nil
           local outPath = Ollama.auditPath(job.file)
           local report  = Ollama.formatAuditReport(job.file, job.model, job.entries)
-          local okW, werr = glue.writeFile(Project.name(), outPath, report)
+          local okW, werr
+          if isVirtualPath(job.file) then
+            okW, werr = glue.fs.write(outPath, report)
+          else
+            okW, werr = glue.writeFile(Project.name(), outPath, report)
+          end
           lastResult = { ok = true, reply = report, model = job.model, cleared = true }
           replyScroll = 0
           if okW then
@@ -831,7 +855,7 @@ function AI.draw(x, y, w, h)
   end
   cy = cy + bh + 10
 
-  if not Project.hasProject() then
+  if not Project.hasProject() and #files == 0 then
     d.text("No project open. Press Ctrl+Shift+O to open a project.", cx, cy, C.warn)
     return
   end

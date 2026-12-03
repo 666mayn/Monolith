@@ -728,23 +728,55 @@ local function refuse() return nil, projectName_ and "That file is outside the o
 -- tool's explorer. (With a project open the UI editor ALSO writes each export straight into the project, see
 -- suite/project.lua and suite/tools/ui.lua; this folder is the safety copy.) They are addressed as
 -- "exports:<path>" -- the colon can never appear in a project path (safeRel refuses it), so the two can not be confused.
+-- Similarly, "tools:<path>" addresses <Monolith folder>/tools/ (always enabled) and "dev:<path>" addresses
+-- Monolith's own codebase when Dev Mode is enabled (Options > Dev Mode > On).
 glue.EXPORTS = "ultimate_ui/exports"
+glue.TOOLS = "tools"
+glue.devMode = false
 
-function glue.exportsDir()
+function glue.isDevMode() return glue.devMode == true end
+function glue.setDevMode(on) glue.devMode = on and true or false end
+
+local function sourceSubdir(sub)
   local src = love.filesystem.getSource()
   if not src then return nil end
-  return slashes(src):gsub("/+$", "") .. "/" .. glue.EXPORTS
+  local base = slashes(src):gsub("/+$", "")
+  return sub ~= "" and (base .. "/" .. sub) or base
 end
 
-local function exportsRel(path)
-  local r = type(path) == "string" and path:match("^exports:(.+)$")
+function glue.exportsDir() return sourceSubdir(glue.EXPORTS) end
+function glue.toolsDir() return sourceSubdir(glue.TOOLS) end
+
+local function prefixedRel(path, prefix)
+  local r = type(path) == "string" and path:match("^" .. prefix .. ":(.+)$")
   return r and safeRel(r) or nil
 end
-glue.exportsRel = exportsRel
-function glue.exportPath(rel) return "exports:" .. rel end
 
--- merged view on purpose: the editor falls back to the save folder when it cannot write next to main.lua
-local function exInfo(rel) return love.filesystem.getInfo(glue.EXPORTS .. (rel ~= "" and ("/" .. rel) or "")) end
+local function exportsRel(path) return prefixedRel(path, "exports") end
+local function toolsRel(path) return prefixedRel(path, "tools") end
+local function devRel(path) return glue.devMode and prefixedRel(path, "dev") or nil end
+
+glue.exportsRel = exportsRel
+glue.toolsRel = toolsRel
+glue.devRel = devRel
+function glue.exportPath(rel) return "exports:" .. rel end
+function glue.toolPath(rel) return "tools:" .. rel end
+function glue.devPath(rel) return "dev:" .. rel end
+
+local function virtualTarget(path)
+  local ex = exportsRel(path)
+  if ex then return { vdir = glue.EXPORTS, dir = glue.exportsDir(), rel = ex, err = "no exports folder" } end
+  local tl = toolsRel(path)
+  if tl then return { vdir = glue.TOOLS, dir = glue.toolsDir(), rel = tl, err = "no tools folder" } end
+  local dv = devRel(path)
+  if dv then return { vdir = "", dir = glue.editorRoot(), rel = dv, err = "no Monolith folder" } end
+  return nil
+end
+
+local function vJoin(base, rel)
+  if base == "" then return rel end
+  return rel ~= "" and (base .. "/" .. rel) or base
+end
 
 -- Opening reads, splits, lints and lexes the whole text, so a huge .csv / .json / .txt would freeze or exhaust memory.
 glue.MAX_OPEN_BYTES = 8 * 1024 * 1024
@@ -755,12 +787,13 @@ local function tooBig(i, path)
 end
 
 function fs.read(path)
-  local ex = exportsRel(path)
-  if ex then
-    local i = exInfo(ex)
+  local vt = virtualTarget(path)
+  if vt then
+    local vp = vJoin(vt.vdir, vt.rel)
+    local i = love.filesystem.getInfo(vp)
     if not i or i.type ~= "file" then return nil, "cannot read " .. path end
     do local nb, why = tooBig(i, path); if why then return nb, why end end
-    local text, err = love.filesystem.read(glue.EXPORTS .. "/" .. ex)
+    local text, err = love.filesystem.read(vp)
     if type(text) ~= "string" then return nil, tostring(err or ("cannot read " .. path)) end
     crlf[path] = text:find("\r\n", 1, true) ~= nil or nil
     return text
@@ -780,12 +813,11 @@ end
 function fs.write(path, text)
   -- Check the body BEFORE the CRLF gsub below, which would throw on nil / number / table
   if type(text) ~= "string" then return nil, "nothing to write (expected text, got " .. type(text) .. ")" end
-  local ex = exportsRel(path)
-  if ex then
+  local vt = virtualTarget(path)
+  if vt then
     if crlf[path] then text = text:gsub("\r?\n", "\r\n") end
-    local dir = glue.exportsDir()
-    if not dir then return nil, "no exports folder" end
-    return writeUnder(dir, ex, text)
+    if not vt.dir then return nil, vt.err end
+    return writeUnder(vt.dir, vt.rel, text)
   end
   local rel = glue.relPath(path)
   if not rel then return refuse() end
@@ -794,9 +826,9 @@ function fs.write(path, text)
 end
 
 function fs.mtime(path)
-  local ex = exportsRel(path)
-  if ex then
-    local i = exInfo(ex)
+  local vt = virtualTarget(path)
+  if vt then
+    local i = love.filesystem.getInfo(vJoin(vt.vdir, vt.rel))
     return i and i.modtime and (i.modtime .. ":" .. tostring(i.size or "")) or nil
   end
   local rel = glue.relPath(path)
@@ -823,22 +855,38 @@ function glue.listFolder(rel)
   return dirs, files
 end
 
--- one folder of exports/ ("" = the root): dirs, files (names only). Empty when there is no exports/ yet.
-function glue.listExports(rel)
+local function listVirtualDir(base, rel, skipRoot)
   local dirs, files = {}, {}
   rel = slashes(rel or ""):gsub("/+$", "")
   if rel ~= "" then
     rel = safeRel(rel)
     if not rel then return dirs, files end
   end
-  local i = exInfo(rel)
-  if not i or i.type ~= "directory" then return dirs, files end
-  local dir = glue.EXPORTS .. (rel ~= "" and ("/" .. rel) or "")
+  local dir = vJoin(base, rel)
+  if dir ~= "" then
+    local i = love.filesystem.getInfo(dir)
+    if not i or i.type ~= "directory" then return dirs, files end
+  end
   for _, name in ipairs(love.filesystem.getDirectoryItems(dir)) do
-    local ni = love.filesystem.getInfo(dir .. "/" .. name)
-    if ni and ni.type == "directory" then dirs[#dirs + 1] = name elseif ni then files[#files + 1] = name end
+    if not (rel == "" and skipRoot and skipRoot[name]) then
+      local ni = love.filesystem.getInfo(vJoin(dir, name))
+      if ni and ni.type == "directory" then dirs[#dirs + 1] = name elseif ni then files[#files + 1] = name end
+    end
   end
   return dirs, files
+end
+
+-- one folder of exports/ ("" = the root): dirs, files (names only). Empty when there is no exports/ yet.
+function glue.listExports(rel) return listVirtualDir(glue.EXPORTS, rel) end
+
+-- one folder of tools/ ("" = the root): dirs, files (names only). Always available by default.
+function glue.listTools(rel) return listVirtualDir(glue.TOOLS, rel) end
+
+-- one folder of Monolith's own root ("" = the root): dirs, files (names only). Only populated when Dev Mode is on.
+local DEV_SKIP_ROOT = { my_projects = true, tools = true }
+function glue.listDev(rel)
+  if not glue.devMode then return {}, {} end
+  return listVirtualDir("", rel, DEV_SKIP_ROOT)
 end
 
 local MAX_DEPTH = 10

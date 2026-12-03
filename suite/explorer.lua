@@ -43,10 +43,17 @@ local function lower(a, b) return a:lower() < b:lower() end
 local function shownDir(name) return name:sub(1, 1) ~= "." and not glue.SKIP_DIRS[name] end
 local function shownFile(name) return name:sub(1, 1) ~= "." or name == ".gitignore" end
 
--- kind "p" (the open project) or "x" (exports/); rel = folder inside it ("" = root)
+-- kind: "p" (open project), "x" (exports/), "t" (tools/), "d" (Monolith dev root)
+local ROOTS = {
+  p = { list = function(rel) return glue.listFolder(rel) end,  path = function(sub) return sub end },
+  x = { list = function(rel) return glue.listExports(rel) end, path = function(sub) return glue.exportPath(sub) end },
+  t = { list = function(rel) return glue.listTools(rel) end,   path = function(sub) return glue.toolPath(sub) end },
+  d = { list = function(rel) return glue.listDev(rel) end,     path = function(sub) return glue.devPath(sub) end },
+}
+
 local function walk(self, rows, kind, rel, depth)
-  local dirs, files
-  if kind == "p" then dirs, files = glue.listFolder(rel) else dirs, files = glue.listExports(rel) end
+  local root = ROOTS[kind]
+  local dirs, files = root.list(rel)
   table.sort(dirs, lower); table.sort(files, lower)
   for _, name in ipairs(dirs) do
     if #rows >= MAX_ROWS then return end
@@ -64,7 +71,7 @@ local function walk(self, rows, kind, rel, depth)
       local sub = rel == "" and name or (rel .. "/" .. name)
       rows[#rows + 1] = {
         kind = "file", depth = depth, label = name, text = glue.isTextFile(name),
-        path = kind == "p" and sub or glue.exportPath(sub), ext = (name:match("%.([%w_]+)$") or ""):lower(),
+        path = root.path(sub), ext = (name:match("%.([%w_]+)$") or ""):lower(),
       }
     end
   end
@@ -72,18 +79,21 @@ end
 
 local function note(rows, depth, text) rows[#rows + 1] = { kind = "note", depth = depth, label = text } end
 
+local function addSection(self, rows, key, label, kind, emptyText)
+  local isOpen = not self.folded[key]
+  rows[#rows + 1] = { kind = "section", key = key, label = label, open = isOpen }
+  if isOpen then
+    local before = #rows
+    walk(self, rows, kind, "", 1)
+    if #rows == before and emptyText then note(rows, 1, emptyText) end
+  end
+end
+
 function Explorer:refresh()
   local rows = {}
   -- the open project, or the list of projects when none is open
   if glue.hasProject() then
-    local key = "s:p"
-    local isOpen = not self.folded[key]
-    rows[#rows + 1] = { kind = "section", key = key, label = glue.projectName():upper(), open = isOpen }
-    if isOpen then
-      local before = #rows
-      walk(self, rows, "p", "", 1)
-      if #rows == before then note(rows, 1, "empty - Ctrl+N, then Save As") end
-    end
+    addSection(self, rows, "s:p", glue.projectName():upper(), "p", "empty - Ctrl+N, then Save As")
   else
     local key = "s:projects"
     local isOpen = not self.folded[key]
@@ -95,15 +105,12 @@ function Explorer:refresh()
     end
   end
   -- what the UI editor exported
-  do
-    local key = "s:x"
-    local isOpen = not self.folded[key]
-    rows[#rows + 1] = { kind = "section", key = key, label = "EXPORTS (UI EDITOR)", open = isOpen }
-    if isOpen then
-      local before = #rows
-      walk(self, rows, "x", "", 1)
-      if #rows == before then note(rows, 1, "nothing yet - Ctrl+E in the UI editor") end
-    end
+  addSection(self, rows, "s:x", "EXPORTS (UI EDITOR)", "x", "nothing yet - Ctrl+E in the UI editor")
+  -- user's custom tools/ bin (always available by default)
+  addSection(self, rows, "s:t", "TOOLS", "t", "empty - custom tools in tools/")
+  -- Monolith's own codebase (only when Options > Dev Mode > On)
+  if glue.isDevMode() then
+    addSection(self, rows, "s:d", "MONOLITH (DEV)", "d")
   end
   self.rows = rows
   self:clampScroll()

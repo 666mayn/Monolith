@@ -99,7 +99,8 @@ local function saveLook()
                   "hints=" .. (glue.hintsOn() and "on" or "off"),
                   "waves=" .. WaveBG.level(), "sound=" .. (sfx.enabled and "on" or "off"),
                   "typing=" .. sfx.typingMode,
-                  "ailinelimit=" .. tostring(aiLineLimit) }
+                  "ailinelimit=" .. tostring(aiLineLimit),
+                  "devmode=" .. (glue.isDevMode() and "on" or "off") }
   if glue.fontChoice.suite then lines[#lines + 1] = "suitefont=" .. glue.fontChoice.suite end
   if glue.fontChoice.map then lines[#lines + 1] = "mapfont=" .. glue.fontChoice.map end
   if glue.fontSize ~= glue.DEFAULT_SIZE then lines[#lines + 1] = "fontsize=" .. glue.fontSize end
@@ -121,6 +122,7 @@ local function loadLook(reload)
   local waves = "subtle"
   local sound = true
   local typing = "mechanical"
+  local devMode = false
   aiLineLimit = 120
   if ok and text then
     for line in text:gmatch("[^\r\n]+") do
@@ -134,6 +136,7 @@ local function loadLook(reload)
       elseif k == "waves" then waves = v
       elseif k == "sound" then sound = (v ~= "off")          -- anything unreadable = On
       elseif k == "typing" then typing = v
+      elseif k == "devmode" then devMode = (v == "on")
       elseif k == "ailinelimit" then
         local n = tonumber(v)
         for _, lim in ipairs(AI_LIMITS) do if lim == n then aiLineLimit = n; break end end
@@ -160,7 +163,9 @@ local function loadLook(reload)
   if not WaveBG.setLevel(waves) then WaveBG.setLevel("subtle") end
   sfx.enabled = sound
   sfx.setTypingMode(typing)
+  glue.setDevMode(devMode)
   applyLook()
+  if reload and env.refreshExplorer then env.refreshExplorer() end
 end
 
 local function setTheme(id)
@@ -386,12 +391,28 @@ local function typingItems()
   return items
 end
 
+local function setDevMode(on)
+  glue.setDevMode(on)
+  saveLook()
+  if env.refreshExplorer then env.refreshExplorer() end
+  shell.toast(on and "Dev Mode on (Monolith codebase greenlisted)" or "Dev Mode off", 2.5)
+end
+
+local function devModeItems()
+  local on = glue.isDevMode()
+  return {
+    { label = "On",  key = on and "current" or "",       enabled = true, run = function() setDevMode(true) end },
+    { label = "Off", key = (not on) and "current" or "", enabled = true, run = function() setDevMode(false) end },
+  }
+end
+
 return {
   load = loadLook, save = saveLook, look = function() return look end,
   codeItems = codeItems, themeItems = themeItems, mapThemeItems = mapThemeItems, aiThemeItems = aiThemeItems, fontSizeItems = fontSizeItems,
   hintItems = hintItems, waveItems = waveItems, vsyncItems = vsyncItems, frameLimitItems = frameLimitItems,
   soundItems = soundItems, typingItems = typingItems, typingLabel = function() return sfx.typingModeInfo().name end,
   aiLineLimit = function() return aiLineLimit end, aiLineLimitItems = aiLineLimitItems,
+  devModeItems = devModeItems,
   fontItems = fontItems,
 }
 end

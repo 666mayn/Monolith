@@ -1,0 +1,4 @@
+v0.0.8-alpha-dev
+- Live hot reload for games run from Code (F5) with state kept (Run > Hot Reload)
+- Pop-out windows so any tool can run in its own window on any monitor
+- Stability improvements & bug fixes: safer saving, building/running, bounded memory, Map crash fix

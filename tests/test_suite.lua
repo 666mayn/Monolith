@@ -230,13 +230,15 @@ do
   ok("shell: all loaded", events[1] == "a:load" and events[2] == "boom:load")
 
   key("2", { alt = true })
-  eq("shell: alt+2 switches", Shell.active().id, "boom")
+  eq("shell: alt+2 does not switch", Shell.active().id, "a")
+  Shell.switch("boom")
+  eq("shell: switch to boom", Shell.active().id, "boom")
   ok("shell: leave then enter", (function() for i, e in ipairs(events) do if e == "a:leave" then return events[i + 1] == "boom:enter" end end end)())
 
   Shell.draw()
   ok("shell: crash in draw is trapped", Shell.active().fault ~= nil)
   Shell.draw()                                    -- second frame must not throw either
-  key("1", { alt = true })
+  Shell.switch("a")
   eq("shell: back to a", Shell.active().id, "a")
   eq("shell: fault cleared on leave", boom.fault, nil)
 

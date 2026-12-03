@@ -636,7 +636,8 @@ local View = code.View
 View.underlay = function(x, y, w, h) WaveBG.draw(x, y, w, h, C.line) end
 local Options = require("suite.tools.code.options")
 local FrameRate = require("suite.framerate")
-local opts = Options.new{ palette = C, shell = function() return shell end, relayout = function() relayout() end }
+local opts = Options.new{ palette = C, shell = function() return shell end, relayout = function() relayout() end,
+                          refreshExplorer = function() if explorer then explorer:refresh() end end }
 local loadLook, codeItems, themeItems, mapThemeItems, fontSizeItems = opts.load, opts.codeItems, opts.themeItems, opts.mapThemeItems, opts.fontSizeItems
 local hintItems, waveItems, vsyncItems, frameLimitItems, fontItems = opts.hintItems, opts.waveItems, opts.vsyncItems, opts.frameLimitItems, opts.fontItems
 local soundItems = opts.soundItems
@@ -682,7 +683,7 @@ local MENUS = {
       end },
     { label = "Show / Hide Panel", key = "Ctrl+`",    enabled = true,         run = togglePanel },
     { label = "Next Error / Result", key = "F8",      enabled = true,         run = function() stepJump(1) end },
-    { label = "Build .love...",    key = "Alt+4",     enabled = true,         run = function() if shell.tool("build") then shell.switch("build") end end },
+    { label = "Build .love...",    key = "",          enabled = true,         run = function() if shell.tool("build") then shell.switch("build") end end },
   } end },
   { name = "Options", key = "o", items = function() return {
     { label = "Code Color",         key = "", enabled = true, sub = codeItems },
@@ -701,6 +702,7 @@ local MENUS = {
     { label = "AI Assistant Themes", key = "", enabled = true, sub = opts.aiThemeItems },
     { label = "AI Line Function Limiter", key = tostring(opts.aiLineLimit()), enabled = true, sub = opts.aiLineLimitItems },
     { label = "Typing Sounds",      key = opts.typingLabel(), enabled = true, sub = opts.typingItems },
+    { label = "Dev Mode",           key = glue.isDevMode() and "On" or "Off", enabled = true, sub = opts.devModeItems },
   } end },
 }
 

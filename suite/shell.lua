@@ -41,7 +41,7 @@
 --   shell.windowed(id) -> bool              is the tool in its own window right now?
 --   shell.back()  leaves the tool; in a tool window it brings the tool back to the main window instead.
 --
--- SHELL KEYS   Alt+1..9  switch tool      Ctrl+Shift+O  open a project
+-- SHELL KEYS   Ctrl+Shift+O      open a project
 --              Ctrl+,            Monolith settings (same as clicking MONOLITH, top right)
 --              Alt+W             pop the active tool out into its own window / bring it back (also: the little window
 --                                icon on each tool tab, middle-click a tab, or the Monolith settings menu).
@@ -354,6 +354,7 @@ end
 function Shell.switch(id)
   local tool = byId[id]
   if not tool or tool == active then return false end
+  if tool.popoutOnly and not isChild() then return false end
   if isChild() and id ~= popout:ownTool() then
     -- a tool window only ever shows its own tool: ask the main window to show the other one
     popout:requestSwitch(id)
@@ -371,7 +372,7 @@ function Shell.switch(id)
   updateTitle()
   layout()
   call(tool, "enter", Shell)
-  Shell.toast(("%s   (Alt+1..%d switches tool)"):format(tool.title, #tools), 2)
+  Shell.toast(tool.title, 1.5)
   return true
 end
 
@@ -611,6 +612,12 @@ Shell.settingsRows = {
     value = function() return (popout and popout.autorestore) and "ON" or "OFF" end,
     toggle = function() if popout then popout:setAutorestore(not popout.autorestore) end end,
     hidden = function() return popout == nil or isChild() end },
+  { label = "Updates",
+    value = function() return away(byId["updater"]) and "open" or "666mayn/Monolith" end,
+    toggle = function()
+      if away(byId["updater"]) then popout:focus("updater") else Shell.popOut("updater") end
+    end,
+    action = true, hidden = function() return popout == nil or isChild() or byId["updater"] == nil end },
 }
 
 local function rowLabel(row) if type(row.label) == "function" then return row.label() end return row.label end
@@ -788,27 +795,33 @@ local function drawBars(d, w, h)
   iconRects, iconHover = {}, nil
   local child = isChild()
   local canIcon = popout ~= nil and (child or popout.canPopOut)
-  for i, tool in ipairs(tools) do
-    local label = tabLabel(i, tool)
-    local showIcon = canIcon and (not child or tool.id == popout:ownTool())
-    local tw = glue.textWidth(label) + 20 + (showIcon and (ICON + 6) or 0)
-    local isAway = away(tool)
+  local tabIdx = 0
+  for _, tool in ipairs(tools) do
     local mine = child and tool.id == popout:ownTool()
-    if tool == active then d.rect(x, 4, tw, bh - 4, T.barActive) end
-    local textCol = tool == active and T.text or T.dim
-    d.text(label, x + 10, 4 + (bh - 4 - host.lineHeight) / 2, textCol)
-    if showIcon then
-      local r = { x + tw - ICON - 6, 4 + math.floor((bh - 4 - ICON) / 2), ICON, ICON }
-      iconRects[tool.id] = r
-      local hot = inRect(r, mx, my)
-      if hot then
-        d.rect(r[1] - 3, r[2] - 3, ICON + 6, ICON + 6, T.selected)
-        iconHover = tool.id
+    if tool.popoutOnly and not mine then
+      tool.tabX, tool.tabW = nil, nil
+    else
+      tabIdx = tabIdx + 1
+      local label = tabLabel(tabIdx, tool)
+      local showIcon = canIcon and (not child or tool.id == popout:ownTool())
+      local tw = glue.textWidth(label) + 20 + (showIcon and (ICON + 6) or 0)
+      local isAway = away(tool)
+      if tool == active then d.rect(x, 4, tw, bh - 4, T.barActive) end
+      local textCol = tool == active and T.text or T.dim
+      d.text(label, x + 10, 4 + (bh - 4 - host.lineHeight) / 2, textCol)
+      if showIcon then
+        local r = { x + tw - ICON - 6, 4 + math.floor((bh - 4 - ICON) / 2), ICON, ICON }
+        iconRects[tool.id] = r
+        local hot = inRect(r, mx, my)
+        if hot then
+          d.rect(r[1] - 3, r[2] - 3, ICON + 6, ICON + 6, T.selected)
+          iconHover = tool.id
+        end
+        drawWindowIcon(d, r[1], r[2], isAway or mine, (hot or isAway or mine) and T.caret or textCol)
       end
-      drawWindowIcon(d, r[1], r[2], isAway or mine, (hot or isAway or mine) and T.caret or textCol)
+      tool.tabX, tool.tabW = x, tw
+      x = x + tw + 4
     end
-    tool.tabX, tool.tabW = x, tw
-    x = x + tw + 4
   end
   -- close button in the very corner, MONOLITH to its left
   local cw = math.floor(bh * 1.5)
@@ -996,8 +1009,6 @@ function Shell.keypressed(key, sc, isrepeat)
   end
   if mods.alt and not mods.ctrl and not isrepeat then
     if key == "w" then Shell.toggleWindow(); return end        -- pop the active tool out / bring it back
-    local n = tonumber(key:match("^%d$")) or tonumber(key:match("^kp(%d)$"))
-    if n and tools[n] then Shell.switch(tools[n].id); return end
   end
   if active then call(active, "keypressed", key, sc, isrepeat, mods) end
 end

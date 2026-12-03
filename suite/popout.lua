@@ -228,6 +228,9 @@ end
 -- a tool window asks the main window to show a tool
 function Popout:requestSwitch(id) if self.store then self.store:emit("switch", { tool = id }) end end
 
+-- a tool window asks the main window to quit the entire Monolith app (e.g. Updater applying a restart)
+function Popout:requestHostQuit() if self.store then self.store:emit("quit_host", {}) end end
+
 local function wire(self)
   local me = self:me()
   self.store:listen("call", function(d, from)
@@ -237,6 +240,9 @@ local function wire(self)
   if self.role == "host" then
     self.store:listen("switch", function(d, from)
       if from ~= me and type(d) == "table" and type(d.tool) == "string" and self.cb.switch then safe(self.cb.switch, d.tool) end
+    end)
+    self.store:listen("quit_host", function(_, from)
+      if from ~= me and self.cb.requestQuit then safe(self.cb.requestQuit, true) end
     end)
   end
 end
@@ -373,7 +379,10 @@ function Popout:touch() self.dirtyAt = self.dirtyAt or self.socket.gettime() end
 function Popout:save()
   if self.role ~= "host" then return end
   local data = { version = 1, geometry = self.geometry, popped = {}, autorestore = self.autorestore }
-  for id, st in pairs(self.state) do if AWAY[st.status] then data.popped[id] = true end end
+  for id, st in pairs(self.state) do
+    local tool = findTool(self, id)
+    if AWAY[st.status] and not (tool and tool.popoutOnly) then data.popped[id] = true end
+  end
   local encoded = serial.encode(data)
   if encoded then pcall(self.love.filesystem.write, self.file, encoded) end
   self.dirtyAt = nil
