@@ -4,6 +4,7 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function ok(name, cond) if cond then passed = passed + 1 else failed = failed + 1; print("FAIL  " .. name) end end
 
+local mouseIn = true
 local now, W, H = 0, 800, 600
 local drawn, resized, updated, blits, canvasesMade = 0, {}, 0, {}, 0
 local current
@@ -21,6 +22,7 @@ love = {
   },
   draw = function() drawn = drawn + 1 end,
   update = function() updated = updated + 1 end,
+  window = { hasMouseFocus = function() return mouseIn end },
   resize = function(w, h) resized[#resized + 1] = { w, h } end,
 }
 local F = require("suite.resizefreeze")
@@ -46,6 +48,17 @@ ok("window shows the stretched snapshot", #blits == 31 and blits[31].sx > 1 and 
 ok("no new canvas per resize frame", canvasesMade == 1)
 ok("update keeps running", updated == 30)
 
+-- edge held still with the pointer on the border (outside the window): events stop but the drag has not
+mouseIn = false
+now = now + F.SETTLE + 0.3
+love.update(0.016); love.draw()
+ok("held still outside the window: still frozen", #resized == 1 and drawn == 1)
+now = now + 0.5
+love.update(0.016)
+ok("still frozen before HOLD runs out", #resized == 1)
+-- drag moves again, then is released with the pointer back over the window
+now = now + 0.1; W, H = W + 10, H + 10; love.resize(W, H); love.update(0.016)
+mouseIn = true
 -- drag stops: after SETTLE the app gets ONE resize with the final size, then draws again at that size
 now = now + F.SETTLE + 0.01
 love.update(0.016)
@@ -55,6 +68,14 @@ ok("app draws again", drawn == 2)
 ok("snapshot rebuilt at the new size", canvasesMade == 2 and (blits[#blits].sx or 1) == 1)
 love.update(0.016)
 ok("no repeat resize", #resized == 2)
+
+-- pointer stuck outside (released outside the window): the HOLD cap ends the freeze
+mouseIn = false
+now = now + 0.1; W, H = W + 10, H + 10; love.resize(W, H); love.update(0.016); love.draw()
+now = now + F.HOLD - 0.1; love.update(0.016)
+ok("frozen until HOLD", #resized == 2)
+now = now + 0.2; love.update(0.016)
+ok("released by the HOLD cap", #resized == 3 and resized[3][1] == W)
 
 print(("resize freeze: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
