@@ -332,14 +332,14 @@ It is done by `libs/hotagent.lua`, a single file with no dependencies that lives
 ### Turning it on
 
 * **From Monolith:** `F5` (Run Project) starts the game with the environment variable `MONOLITH_HOT=1`, which is what wakes the agent. **Run > Hot Reload On / Off** (default **On**) controls this; a change applies on the next run.
-* **New projects** (`Ctrl+Shift+N`) are seeded with a copy of `hotagent.lua` and a `main.lua` whose first line is `pcall(require, "hotagent")`. The demo project has it too.
-* **Your own project:** copy `libs/hotagent.lua` into the project root (so `require("hotagent")` finds it) and make this the **first line** of `main.lua`, before anything else is required:
+* **The agent stays in Monolith.** `hotagent.lua` is never copied into a project, so it cannot be edited, moved or deleted by accident. Run points the game at Monolith's own `libs/` folder through the `LUA_PATH` environment variable, so `require("hotagent")` finds it there. **New projects** (`Ctrl+Shift+N`) get a `main.lua` whose first line is `pcall(require, "hotagent")`; the demo project has that line too.
+* **Your own project:** nothing to copy. Make this the **first line** of `main.lua`, before anything else is required:
 
 ```lua
 pcall(require, "hotagent")
 ```
 
-* **Off unless asked for:** without `MONOLITH_HOT=1`, a `--hot` argument (`love . --hot`), a global `HOTAGENT = true`, or a `require("hotagent").start()` call, the file does nothing at all (no hooks, no file watching). It is safe to leave in a shipped game.
+* **Off unless asked for:** without `MONOLITH_HOT=1`, a `--hot` argument (`love . --hot`), a global `HOTAGENT = true`, or a `require("hotagent").start()` call, the file does nothing at all (no hooks, no file watching). The line is safe to leave in a shipped game: the agent is not packed with it, so `pcall` simply fails and nothing happens.
 * **Needs** `debug.upvaluejoin`, which LuaJIT (what LÖVE ships) has. Without it the agent prints a note and stays off.
 
 ### What happens when you save
@@ -594,7 +594,7 @@ Fixed, each with a check in `tests/test_edge_case_guards.lua` (132 pass / 0 fail
 
 ### Hot reload (new in v0.0.8, not part of the audit)
 
-`libs/hotagent.lua` (one file, no dependencies) and `tests/test_hotagent.lua` (79 checks). Code's **Run > Hot Reload** toggle (default On) and the launcher change are small: the runner sets `MONOLITH_HOT=1` for the game it starts, and every new project is seeded with a copy of the agent and a `main.lua` that requires it first. How it works, and where it stops, is under [Hot reload](#hot-reload-running-games).
+`libs/hotagent.lua` (one file, no dependencies) and `tests/test_hotagent.lua` (79 checks). Code's **Run > Hot Reload** toggle (default On) and the launcher change are small: the runner sets `MONOLITH_HOT=1` for the game it starts, and every new project gets a `main.lua` that requires the agent first (the agent itself stays in Monolith's `libs/`). How it works, and where it stops, is under [Hot reload](#hot-reload-running-games).
 
 ## Status and known gaps
 
@@ -660,7 +660,7 @@ suite/tools/code/   pieces of the Code tool split out of code.lua: options.lua (
 code/               pure Lua Buffer, Lexer, Errors, View, Workspace, Console, Search, Complete
 map2d/              2D map editor (editor.lua) + map core (map, history, entities, surfaces, routes, raycast)
 libs/multidisplay/  multi-display library (dock, layout, sync, spawn); licence in licenses/LICENSE-multidisplay
-libs/hotagent.lua   live hot reloader that runs inside the game being run (see Hot reload); a copy is seeded into each new project
+libs/hotagent.lua   live hot reloader that runs inside the game being run (see Hot reload); it stays in Monolith and is never copied into a project
 ultimate_ui/        UI template + sandbox (`FULLSCREEN` defaults ON and supports `other_settings.syncFullscreen`); exports/ holds backup copies
 assets/             Monolith's own sound effects (see Sounds)
 my_projects/        your projects (one folder each)

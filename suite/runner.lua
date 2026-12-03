@@ -3,7 +3,8 @@
 -- Standalone: it knows nothing about projects or the editor; the caller validates the folder first.
 --
 -- CONTRACT
---   Runner.start(root, env) -> job | nil, err   env = { saveReal, isWindows, shellQuote, hot } (hot ~= false sets MONOLITH_HOT=1)
+--   Runner.start(root, env) -> job | nil, err   env = { saveReal, isWindows, shellQuote, hot, agentDir } (hot ~= false sets MONOLITH_HOT=1 and, with agentDir,
+--                                                 LUA_PATH so the game finds hotagent.lua in Monolith's own folder)
 --   Runner.stop(job, isWindows) -> bool         kills the game if a live pid is known
 --   Runner.readLog(job) -> text                 output since the last call (at most Runner.MAX_READ_BYTES); marks job.exited on the exit line
 --   Runner.loveExe() -> path                    the love executable this process runs under, or "love"
@@ -24,7 +25,11 @@ local RUN_LOG, RUN_PID = "run.log", "run.pid"
 -- screen stays open. stdbuf (Linux coreutils) turns the buffering off; elsewhere the game can do it itself
 -- with io.stdout:setvbuf("no") (see the README).
 local SH = [[#!/bin/sh
-if [ "$5" = "hot" ]; then MONOLITH_HOT=1; export MONOLITH_HOT; fi
+if [ "$5" = "hot" ]; then
+  MONOLITH_HOT=1; export MONOLITH_HOT
+  # hotagent.lua lives in Monolith (the shell), never in the project: the game finds it through LUA_PATH
+  if [ -n "$6" ]; then LUA_PATH="$6/?.lua;;"; export LUA_PATH; fi
+fi
 if command -v stdbuf >/dev/null 2>&1; then
   stdbuf -o0 -e0 "$1" "$2" > "$3" 2>&1 &
 else
@@ -36,9 +41,9 @@ wait $pid
 echo "[monolith] game exited (code $?)" >> "$3"
 ]]
 
-local BAT = "@echo off\r\nif \"%~4\"==\"hot\" set MONOLITH_HOT=1\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
+local BAT = "@echo off\r\nif \"%~4\"==\"hot\" set MONOLITH_HOT=1\r\nif \"%~4\"==\"hot\" if not \"%~5\"==\"\" set \"LUA_PATH=%~5\\?.lua;;\"\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
 
-local PS1 = [[param($exe, $root, $log, $pidfile, $bat, $hot)
+local PS1 = [[param($exe, $root, $log, $pidfile, $bat, $hot, $agent)
 $p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"", "`"$hot`"") -WindowStyle Hidden -PassThru
 Set-Content -Path $pidfile -Value $p.Id
 ]]
@@ -69,20 +74,21 @@ function Runner.start(root, env)
   local exe = Runner.loveExe()
   -- hot reload (libs/hotagent.lua) is ON unless the caller passes env.hot = false: the game gets MONOLITH_HOT=1
   local hot = (env.hot == false) and "cold" or "hot"
+  local agentDir = env.agentDir or ""   -- real path of the folder holding hotagent.lua (Monolith's libs/)
   if isWindows() then
     local bat, ps1 = saveReal("run.bat"), saveReal("run.ps1")
     local function put(path, text) local h = io.open(path, "wb"); if not h then return false end h:write(text); h:close(); return true end
     if not (put(bat, BAT) and put(ps1, PS1)) then return nil, "Cannot write the launcher scripts" end
     local w = function(p) return (p:gsub("/", "\\")) end
     local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s" -hot "%s"')
-      :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat), hot)
+      :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat), hot, w(agentDir))
     pcall(os.execute, cmd)
   else
     local sh = saveReal("run.sh")
     local h = io.open(sh, "wb")
     if not h then return nil, "Cannot write the launcher script" end
     h:write(SH); h:close()
-    pcall(os.execute, ("sh %s %s %s %s %s %s >/dev/null 2>&1 &"):format(shellQuote(sh), shellQuote(exe), shellQuote(root), shellQuote(log), shellQuote(pidfile), hot))
+    pcall(os.execute, ("sh %s %s %s %s %s %s %s >/dev/null 2>&1 &"):format(shellQuote(sh), shellQuote(exe), shellQuote(root), shellQuote(log), shellQuote(pidfile), hot, shellQuote(agentDir)))
   end
   return { log = log, pid = pidfile, offset = 0, root = root }
 end
