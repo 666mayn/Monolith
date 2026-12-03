@@ -9,7 +9,8 @@ local Probe = {}
 
 function Probe.install()
   if os.getenv("MONOLITH_PROFILE") ~= "1" then return end
-  local timer, gfx = love.timer, love.graphics
+  local gfx = love.graphics
+  local timer = { getTime = function() return (love.timer.getRealTime or love.timer.getTime)() end }
   local sum, mx = { resize = 0, update = 0, draw = 0, present = 0 }, { resize = 0, update = 0, draw = 0, present = 0 }
   local frames, resizes, lastLine = 0, 0, timer.getTime()
   local resized = false

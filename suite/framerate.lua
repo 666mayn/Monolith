@@ -33,6 +33,8 @@ local host = {}                   -- injected for tests: clock, sleep (default: 
 
 local function clock()
   if host.clock then return host.clock() end
+  -- REAL time: the shell clock (resizefreeze.lua) stands still while a resize drag is frozen
+  if love and love.timer and love.timer.getRealTime then return love.timer.getRealTime() end
   if love and love.timer and love.timer.getTime then return love.timer.getTime() end
   return os.clock()
 end

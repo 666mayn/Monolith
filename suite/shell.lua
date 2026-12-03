@@ -686,7 +686,8 @@ function Shell.load(args)
   if popout then popout:restoreWindows() end
 end
 
-function Shell.update(dt)
+-- what must keep running even when no tool does: toast / quit timers and the bridge to the other windows
+local function shellTick(dt)
   if toast.left > 0 then toast.left = toast.left - dt end
   if quitArmed > 0 then quitArmed = quitArmed - dt end
   if popout then
@@ -696,10 +697,17 @@ function Shell.update(dt)
       if isChild() then forceQuit = true; love.event.quit() end
     end
   end
+end
+
+function Shell.update(dt)
+  shellTick(dt)
   if childBoot then childBoot.since = childBoot.since + dt; return end
   syncFlags(dt)
   if active then call(active, "update", dt) end
 end
+
+-- A frame while the window is being resized (suite/resizefreeze.lua): tools are frozen, only the shell ticks.
+function Shell.updateFrozen(dt) shellTick(dt) end
 
 function Shell.resize(w, h)
   layout()
