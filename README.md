@@ -49,17 +49,17 @@ Live-editing and exporting `ultimate_ui` menus, keybinds, and HUDs straight into
 *(v0.0.8–0.0.9)*
 
 ### 4. Local AI Ollama Tool — Running Audit (`5 AI Assistant`, `Alt+5`)
-*(0.0.9 New Feature)* — Selecting a single function (or line-limited group) via `ai/chunker.lua` and auditing it asynchronously in a background `love.thread` against your local Ollama instance.
+*(0.0.9 New Feature)* — Select a file, sends it function by function to your Ollama agent, neatly tucks a text file with "-Audit" with each individual audit result available for you, function by function.
 
 ![AI Assistant running function audit](reference_screenshots/aiauditingollamatool_loadingaudit.png)
 
 ### 5. Local AI Ollama Tool — Finished Audit & Safe Patching (`5 AI Assistant`, `Alt+5`)
-*(0.0.9 New Feature)* — Audit complete with context cleared immediately after reply (`Context: 0 (cleared)`), ready for syntax-checked `Apply Patch` so you stay in control of your project.
+*(0.0.9 New Feature)* — Audit complete with context cleared immediately after reply, ready for syntax-checked `Apply Patch` so you stay in control of your project... even then, you are safe to check it's work and decide to file>save your file or file>save as if you'd like to name it a work in progress or a review marked file... ALL neatly inside my_projects/ in Monolith root.
 
 ![AI Assistant finished audit](reference_screenshots/aiauditingollamatool_finishedaudit.png)
 
 ### 6. `.love` Packer (`4 Build`, `Alt+4`)
-Packaging the tested project into a clean `.love` archive with Monolith itself and dev/test folders (`tests/`, `ai_tests/`, `exports/`) excluded.
+Packaging the tested project into a clean `.love` archive... Monolith itself and demo/tester folders are obviously excluded from packing, it only packs your current project!
 
 ![Build tool .love packer](reference_screenshots/lovepackertool.png)
 
