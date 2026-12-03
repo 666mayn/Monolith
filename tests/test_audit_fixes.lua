@@ -1,4 +1,4 @@
--- tests/test_audit_fixes.lua : regression tests for the audit patches (map file guards, launcher, module names).
+-- tests/test_audit_fixes.lua : regression tests for the audit fixes (map file guards, launcher, module names).
 -- Run from the project root:   texlua tests/test_audit_fixes.lua     (or luajit / lua)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0

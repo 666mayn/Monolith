@@ -1,10 +1,10 @@
--- tools/profile_gc.lua : Monolith-Patch-3 measuring tool (NOT a test).  lua tools/profile_gc.lua [frames]   (from the Monolith folder)
+-- tools/profile_gc.lua : memory measuring tool (NOT a test).  lua tools/profile_gc.lua [frames]   (from the Monolith folder)
 -- Runs each tool's real update+draw loop against a no-allocation mock LOVE and reports, per tool:
 --   KB allocated per frame (collector stopped, so every byte counts) and live KB after a full collect
 --   before/after a long run (a steady climb = something is held on to).
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local FRAMES = tonumber(arg and arg[1]) or 300
-local NOWAVE = arg and arg[3] == "nowave"      -- Patch-3 setup: no shader, wave background off
+local NOWAVE = arg and arg[3] == "nowave"      -- setup: no shader, wave background off
 local SAVE = "/tmp/monolith_profile_save"; os.execute("rm -rf " .. SAVE .. " && mkdir -p " .. SAVE)
 local function noop() end
 local function isDir(p) local r = os.execute(("[ -d '%s' ]"):format(p)); return r == true or r == 0 end
@@ -136,14 +136,14 @@ do
 end
 
 
------------------------------------------------------------------------------------------------- Patch-4 runs --
--- What Patch 3 could not measure: the wave background ON (Lua side only: the mock has no GPU, so shader/canvas cost is
+------------------------------------------------------------------------------------------------ extra runs --
+-- What the first runs could not measure: the wave background ON (Lua side only: the mock has no GPU, so shader/canvas cost is
 -- NOT in these numbers), pop-out open/close, a game running with console output, and a triggered error.
 local function silently(fn, ...) local rp = print; print = noop; local ok, a, b = pcall(fn, ...); print = rp; if not ok then error(a, 0) end return a, b end
 local WaveBG = require("suite.wavebg")
 local savedLevel = WaveBG.level()
 
-print("\n-- Patch-4: wave background (" .. (NOWAVE and "OFF: nowave" or "ON") .. ")")
+print("\n-- wave background (" .. (NOWAVE and "OFF: nowave" or "ON") .. ")")
 if not NOWAVE then
   WaveBG.setLevel("medium")
   Shell.switch("code")
@@ -161,7 +161,7 @@ end
 
 -- pop-out: the launch is faked (no second process), so this is the host side of open -> (window never arrives) -> cancel,
 -- plus the snapshot every pop-out takes. canPopOut needs LuaSocket and a writable save folder.
-print("\n-- Patch-4: pop-out open / close")
+print("\n-- pop-out open / close")
 do
   local po = Shell.popout()
   if not (po and po.canPopOut) then
@@ -187,7 +187,7 @@ do
 end
 
 -- a running game with console output: a fake `love` that prints a lot, then exits (so the exit line is read too)
-print("\n-- Patch-4: running game with console output")
+print("\n-- running game with console output")
 local FAKE = "/tmp/monolith_profile_fake_love.sh"
 local function fakeLove(body) local f = assert(io.open(FAKE, "wb")); f:write("#!/bin/sh\n" .. body .. "\n"); f:close(); os.execute("chmod +x " .. FAKE) end
 local Code = require("suite.tools.code")
@@ -209,7 +209,7 @@ runningGame("game: 3000 console lines",
 runningGame("game: spam (20000 lines, ~1 MB)",
   'i=0; while [ $i -lt 20000 ]; do echo "spam line number $i ........................................"; i=$((i+1)); done', 120)
 
-print("\n-- Patch-4: triggered errors")
+print("\n-- triggered errors")
 for _ = 1, 20 do   -- the game crashes with a traceback; the console shows file:line
   fakeLove("echo 'Error'; echo 'main.lua:2: boom'; echo 'stack traceback:'; echo \"\\t[C]: in function 'error'\"; exit 3")
   arg = { [-1] = FAKE, [0] = "." }
@@ -245,7 +245,7 @@ do
 end
 
 -- the long run: every tool, typing, wave ON, many frames; live memory before and after
-print("\n-- Patch-4: long soak (all four tools, typing, wave " .. (NOWAVE and "off" or "on") .. ")")
+print("\n-- long soak (all four tools, typing, wave " .. (NOWAVE and "off" or "on") .. ")")
 do
   local N = FRAMES * 10
   Shell.switch("code"); for _ = 1, 30 do frame() end

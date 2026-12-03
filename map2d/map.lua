@@ -510,7 +510,7 @@ local function ensureDir(full)
   pcall(os.execute, win and ('mkdir "' .. dir:gsub("/", "\\") .. '" >nul 2>nul') or ('mkdir -p "' .. dir .. '"'))
 end
 
--- Patch-4: the plain (no Map.io) fallbacks used to open the real file with "wb", which empties it before the new text is
+-- The plain (no Map.io) fallbacks used to open the real file with "wb", which empties it before the new text is
 -- written. Same idea as the editor's atomic save: write a sibling temp file, check its size, then rename it over the target.
 -- The target is left alone on any failure, and a FOLDER at the target is never moved aside.
 -- Returns true | false, err, opened  (opened = the temp file could be created, i.e. the folder is writable at all).

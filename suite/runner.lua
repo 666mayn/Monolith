@@ -1,5 +1,5 @@
 -- suite/runner.lua
--- Starts, stops and tails a LOVE game as its own process. Split out of suite/glue.lua (Monolith-Patch-2).
+-- Starts, stops and tails a LOVE game as its own process. Split out of suite/glue.lua .
 -- Standalone: it knows nothing about projects or the editor; the caller validates the folder first.
 --
 -- CONTRACT
@@ -105,7 +105,7 @@ function Runner.stop(job, isWindows)
   return true
 end
 
--- Patch-4: at most this many bytes come back per poll, so a game that spams its output can never become one giant string.
+-- At most this many bytes come back per poll, so a game that spams its output can never become one giant string.
 -- The rest is read by the next polls (job.offset only advances by what was returned).
 Runner.MAX_READ_BYTES = 64 * 1024
 local EXIT_MARK = "[monolith] game exited"

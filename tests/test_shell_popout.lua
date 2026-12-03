@@ -128,7 +128,7 @@ Shell.broadcast("ping", { n = 1 })       -- only OTHER windows hear it: must not
 eq("a window does not hear its own broadcast", got, nil)
 ok("callTool on a docked tool with no remote method does not raise", pcall(Shell.callTool, "code", "open", "x"))
 
--- ------------------------------------------------------------------ a crashed tool keeps its unsaved flag (Patch-1) --
+-- ------------------------------------------------------------------ a crashed tool keeps its unsaved flag --
 do
   local crash = false
   local t = Shell.tool("code")

@@ -213,7 +213,7 @@ function Buffer:_gid(kind, text)
   return self.groupCounter
 end
 
--- Patch-4: keep the undo history inside its caps (5000 steps, UNDO_MAX_BYTES of text) by dropping the OLDEST WHOLE GROUP at a
+-- Keep the undo history inside its caps (5000 steps, UNDO_MAX_BYTES of text) by dropping the OLDEST WHOLE GROUP at a
 -- time. Dropping single entries could cut a grouped edit in half, so one Ctrl+Z would revert only part of it. The newest group
 -- is never dropped (so the last edit is always undoable, even when that one group alone is over a cap).
 Buffer.UNDO_MAX_STEPS = 5000

@@ -1,5 +1,5 @@
 -- tests/test_module_contracts.lua : the contracts of the two extracted modules, suite/runner.lua and suite/tools/code/options.lua,
--- and that the facades in glue.lua / code.lua still delegate (v0.0.8 Patch 2 modularization).
+-- and that the facades in glue.lua / code.lua still delegate (v0.0.8 modularization).
 -- Mocked LOVE over a real temp folder.   texlua tests/test_module_contracts.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0

@@ -1,4 +1,4 @@
--- tests/test_edge_case_guards.lua : one section per edge-case fix (v0.0.8 Patch 4 audit follow-up): non-string writes with CRLF files, output-folder
+-- tests/test_edge_case_guards.lua : one section per edge-case fix (v0.0.8 audit follow-up): non-string writes with CRLF files, output-folder
 -- normalising, whole-group undo trimming, Windows names, readLog and scan-cache caps. Every check FAILED before its fix.
 -- Mocked LOVE over a real temp folder.   texlua tests/test_edge_case_guards.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path

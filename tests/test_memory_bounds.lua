@@ -1,4 +1,4 @@
--- tests/test_memory_bounds.lua : the allocation trims behave EXACTLY like the code they replaced (v0.0.8 Patch 3 garbage collection),
+-- tests/test_memory_bounds.lua : the allocation trims behave EXACTLY like the code they replaced (v0.0.8 garbage collection),
 -- the new bounds hold (undo text, scan cache), nothing is left behind after open/close cycles, and per-frame allocation stays under a ceiling.
 -- Measuring tool for the numbers: tools/profile_gc.lua.
 -- Mocked LOVE over a real temp folder.   texlua tests/test_memory_bounds.lua   (from the Monolith folder; Linux/macOS)
@@ -50,7 +50,7 @@ love = {
 
 ---------------------------------------------------------------------------- Complete.matches == the old implementation
 local Complete = require("code.complete")
--- reference: the implementation Patch-3 replaced, verbatim
+-- reference: the implementation the trim replaced, verbatim
 local function oldMatches(name, prefix, lp)
   if prefix == "" then return 0 end
   if name:sub(1, #prefix) == prefix then return 3 end
@@ -243,10 +243,10 @@ local function perFrame(fn, n)
 end
 Code.open(ROOT .. "/my_projects/game/main.lua")
 local idle = perFrame(frame, 200)
-ok(("Code idle frame allocates little (%.2f KB, was ~17.7 before Patch-3)"):format(idle), idle < 10)
+ok(("Code idle frame allocates little (%.2f KB, was ~17.7 before the trim)"):format(idle), idle < 10)
 local c = 0
 local typing = perFrame(function() c = c + 1; Code.textinput(string.char(97 + c % 26)); frame() end, 100)
-ok(("Code typing frame allocates little (%.2f KB, was ~272 before Patch-3)"):format(typing), typing < 60)
+ok(("Code typing frame allocates little (%.2f KB, was ~272 before the trim)"):format(typing), typing < 60)
 
 print(("memory bounds: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -143,7 +143,7 @@ function Index:remove(path) self.files[path] = nil end
 function Index:count() local n = 0 for _ in pairs(self.files) do n = n + 1 end return n end
 
 -- Candidates -------------------------------------------------------------------------------
--- Allocation-free (Patch-3): this runs once per candidate name on every keystroke, so it creates no strings or tables.
+-- Allocation-free: this runs once per candidate name on every keystroke, so it creates no strings or tables.
 local byte = string.byte
 local function lowerByte(b) if b >= 65 and b <= 90 then return b + 32 end return b end
 local function isUpper(b) return b >= 65 and b <= 90 end
@@ -180,7 +180,7 @@ local function matches(name, prefix, lp)
 end
 
 -- The last few scanned texts, so a file that did not change since the previous keystroke is not scanned again.
--- Bounded twice (Patch-4): 8 entries AND SCAN_CACHE_MAX_BYTES of cached text in total (oldest dropped first), so a few
+-- Bounded twice: 8 entries AND SCAN_CACHE_MAX_BYTES of cached text in total (oldest dropped first), so a few
 -- huge files can never be kept alive. A single text over the byte cap is scanned but not cached at all.
 local scanCache, SCAN_CACHE_MAX, scanBytes = {}, 8, 0
 Complete.SCAN_CACHE_MAX_BYTES = 2 * 1024 * 1024

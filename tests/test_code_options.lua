@@ -107,7 +107,7 @@ local x = 0
 for _, n in ipairs({ "File", "Edit", "View", "Run" }) do x = x + glue.textWidth(n) + 20 end
 Code.mousepressed(x + 5, 3, 1, 1); frame()
 Code.mousepressed(x + 5, th + 2 + rowH + rowH / 2, 1, 1); frame()          -- Suite Themes row: opens flyout
--- the dropdown is as wide as its widest row (label + key text), exactly as drawMenuDrop works it out (Patch-4: was a hard-coded label)
+-- the dropdown is as wide as its widest row (label + key text), exactly as drawMenuDrop works it out (was a hard-coded label)
 local dw1 = 0
 for _, it in ipairs(Code.menuItems("Options")) do
   local kt = it.key .. (it.sub and (it.key ~= "" and "  >" or ">") or "")
@@ -305,7 +305,7 @@ do
   eq("... and restored on reload", glue.fontSize, 12)
   eq("one size serves the Map editor too (same glue size)", glue.fontSize, 12)
   key("o", { alt = true }); for _ = 1, 4 do key("down") end; key("right")
-  local defaultAt                                                                  -- Patch-4: the default is glue.DEFAULT_SIZE (14), not a fixed row
+  local defaultAt                                                                  -- The default is glue.DEFAULT_SIZE (14), not a fixed row
   for i, px in ipairs(glue.FONT_SIZES) do if px == glue.DEFAULT_SIZE then defaultAt = i end end
   ok("the default size is one of the offered sizes", defaultAt ~= nil)
   for _ = 1, defaultAt - 1 do key("down") end; key("return")                      -- the entry that equals the default

@@ -1,7 +1,7 @@
 -- suite/tools/code/options.lua
 -- The Code tool's Options: look (suite theme, map theme, code colors), fonts, hints, background waves,
 -- VSync, Frame Limit and Sound FX, saved to / loaded from monolith_code_options.txt in LOVE's save folder.
--- Split out of suite/tools/code.lua (Monolith-Patch-2); the behaviour is unchanged.
+-- Split out of suite/tools/code.lua ; the behaviour is unchanged.
 --
 -- CONTRACT
 --   Options.new(env) -> o      env = {

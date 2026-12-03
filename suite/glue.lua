@@ -337,7 +337,7 @@ end
 -- names Windows refuses (or worse, maps to a device) whatever the extension: con, nul, com1, con.txt ...
 local RESERVED = { con = 1, prn = 1, aux = 1, nul = 1 }
 for i = 1, 9 do RESERVED["com" .. i], RESERVED["lpt" .. i] = 1, 1 end
--- Patch-4: the console devices, and COM/LPT with a superscript digit (UTF-8 for 1 2 3: C2 B9, C2 B2, C2 B3).
+-- The console devices, and COM/LPT with a superscript digit (UTF-8 for 1 2 3: C2 B9, C2 B2, C2 B3).
 -- Paper test only: not yet checked on a real Windows machine.
 RESERVED["conin$"], RESERVED["conout$"] = 1, 1
 for _, sup in ipairs({ "\194\185", "\194\178", "\194\179" }) do RESERVED["com" .. sup], RESERVED["lpt" .. sup] = 1, 1 end
@@ -611,7 +611,7 @@ function glue.writeReal(path, bytes)
   return atomicWrite(path, bytes)
 end
 
--- Patch-4: "/root//suite", "/root/./suite", "/root/suite/." and backslash spellings all mean the same folder, so they
+-- "/root//suite", "/root/./suite", "/root/suite/." and backslash spellings all mean the same folder, so they
 -- are collapsed (compare-only: the caller keeps the path as typed) before the Monolith-folder rule looks at the prefix.
 local function collapsePath(p)
   p = slashes(p):gsub("/+", "/")
@@ -778,7 +778,7 @@ function fs.read(path)
 end
 
 function fs.write(path, text)
-  -- Patch-4: check the body BEFORE the CRLF gsub below, which would throw on nil / number / table
+  -- Check the body BEFORE the CRLF gsub below, which would throw on nil / number / table
   if type(text) ~= "string" then return nil, "nothing to write (expected text, got " .. type(text) .. ")" end
   local ex = exportsRel(path)
   if ex then

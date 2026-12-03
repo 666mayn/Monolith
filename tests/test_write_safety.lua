@@ -1,4 +1,4 @@
--- tests/test_write_safety.lua : file-write safety, workspace boundaries and state edge cases (v0.0.8 Patch 1 audit):
+-- tests/test_write_safety.lua : file-write safety, workspace boundaries and state edge cases (v0.0.8 audit):
 -- atomic writes, refused bad bodies, Save As state, build output folder, run/stop pid, quit guard.
 -- Mocked LOVE over a real temp folder.   texlua tests/test_write_safety.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
