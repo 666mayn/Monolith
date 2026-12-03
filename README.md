@@ -339,6 +339,7 @@ It is done by `libs/hotagent.lua`, a single file with no dependencies that lives
 pcall(require, "hotagent")
 ```
 
+* **Loaded from Monolith's `libs/`, confirmed on Windows:** the Run launcher puts Monolith's `libs/` folder on the game's `LUA_PATH` (Windows `.bat` and Linux/macOS `sh` alike). Live-confirmed on Windows in a real LÖVE window (`[hot] hot reload is on` in the Console); the Linux pass is part of the pre-merge testing.
 * **Off unless asked for:** without `MONOLITH_HOT=1`, a `--hot` argument (`love . --hot`), a global `HOTAGENT = true`, or a `require("hotagent").start()` call, the file does nothing at all (no hooks, no file watching). The line is safe to leave in a shipped game: the agent is not packed with it, so `pcall` simply fails and nothing happens.
 * **Needs** `debug.upvaluejoin`, which LuaJIT (what LÖVE ships) has. Without it the agent prints a note and stays off.
 

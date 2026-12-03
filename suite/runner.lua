@@ -17,7 +17,8 @@ local Runner = {}
 -- fresh each time, so there is no quoting to get wrong) runs the game and appends an
 -- "[monolith] game exited (code N)" line when it ends: the editor learns the game is over from the log,
 -- with no polling of the process table.
--- UNTESTED on real machines: written against the mock tests only (like the other shell-outs here).
+-- As of v0.0.8: the Windows launcher (PowerShell + .bat, including the LUA_PATH hot-reload hookup) is confirmed on a real
+-- machine; the sh launcher (Linux/macOS) is covered by the mock tests and awaits its live Linux pass.
 
 local RUN_LOG, RUN_PID = "run.log", "run.pid"
 
@@ -44,7 +45,7 @@ echo "[monolith] game exited (code $?)" >> "$3"
 local BAT = "@echo off\r\nif \"%~4\"==\"hot\" set MONOLITH_HOT=1\r\nif \"%~4\"==\"hot\" if not \"%~5\"==\"\" set \"LUA_PATH=%~5\\?.lua;;\"\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
 
 local PS1 = [[param($exe, $root, $log, $pidfile, $bat, $hot, $agent)
-$p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"", "`"$hot`"") -WindowStyle Hidden -PassThru
+$p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"", "`"$hot`"", "`"$agent`"") -WindowStyle Hidden -PassThru
 Set-Content -Path $pidfile -Value $p.Id
 ]]
 
@@ -80,7 +81,7 @@ function Runner.start(root, env)
     local function put(path, text) local h = io.open(path, "wb"); if not h then return false end h:write(text); h:close(); return true end
     if not (put(bat, BAT) and put(ps1, PS1)) then return nil, "Cannot write the launcher scripts" end
     local w = function(p) return (p:gsub("/", "\\")) end
-    local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s" -hot "%s"')
+    local cmd = ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s" -exe "%s" -root "%s" -log "%s" -pidfile "%s" -bat "%s" -hot "%s" -agent "%s"')
       :format(w(ps1), w(exe), w(root), w(log), w(pidfile), w(bat), hot, w(agentDir))
     pcall(os.execute, cmd)
   else
