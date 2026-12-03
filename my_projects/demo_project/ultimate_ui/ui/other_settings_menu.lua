@@ -6,7 +6,7 @@
 -- other_settings.lua for the row list and cycling logic. More config- and
 -- sound-related rows get added to ROW_DEFS over there, not here.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont
@@ -23,7 +23,7 @@ local page = widgets.textPage{
         { id = "hint",  text = "Click a setting to cycle its value -- [Esc] or [B] to go back", fontSize = 18 },
     },
 }
-local other_settings = require(ROOT .. ".other_settings")
+local other_settings = require(ROOT .. ".src.other_settings")
 
 local other_settings_menu = {}
 

@@ -9,7 +9,7 @@
 -- doesn't need to change since it's already parametric on button count,
 -- same as main_menu.lua.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont

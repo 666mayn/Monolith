@@ -136,6 +136,12 @@ function controller.save()
     if not ok then debuglog.log("controller.save() failed: %s", tostring(err)) end
 end
 
+-- isGamepadDown raises on a name that is not a LOVE GamepadButton; the saved file is user-editable
+local VALID_BUTTON = {}
+for b in ("a b x y back guide start leftstick rightstick leftshoulder rightshoulder dpup dpdown dpleft dpright"):gmatch("%S+") do
+    VALID_BUTTON[b] = true
+end
+
 function controller.load()
     copyDefaults()
     if not love.filesystem.getInfo(SAVE_PATH) then return end
@@ -143,8 +149,17 @@ function controller.load()
     if not ok or not contents then return end
     for line in contents:gmatch("[^\r\n]+") do
         local id, button = line:match("^([%w_]+)=(.+)$")
-        if id and button and findDef(id) and not RESERVED[button] then
+        if id and button and findDef(id) and not RESERVED[button] and VALID_BUTTON[button] then
             bindings[id] = button
+        end
+    end
+    -- a hand-edited file can bind one button twice: the first action keeps it, the others go back to their default
+    local seen = {}
+    for _, def in ipairs(ACTIONS) do
+        local b = bindings[def.id]
+        if b ~= nil then
+            if seen[b] then bindings[def.id] = def.default; b = def.default end
+            if b ~= nil then seen[b] = true end
         end
     end
 end

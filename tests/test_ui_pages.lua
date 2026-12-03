@@ -7,8 +7,10 @@ love = { graphics = setmetatable({ setColor=rec("setColor"), rectangle=rec("rect
          timer = { getTime = function() return 1.5 end }, filesystem = setmetatable({}, { __index = function() return function() end end }) }
 package.path = "./?.lua;./?/init.lua;" .. package.path
 package.preload["ultimate_ui.fonts"]=function() return {get=function() return font end,textY=function() return 0 end} end
+package.preload["ultimate_ui.src.fonts"]=package.preload["ultimate_ui.fonts"]
 package.preload["ultimate_ui.ui.background"]=function() return {shared=function() end,draw=function() end} end
 package.preload["ultimate_ui.ui_state"]=function() return {getState=function() return {pulseTime=0} end} end
+package.preload["ultimate_ui.src.ui_state"]=package.preload["ultimate_ui.ui_state"]
 package.preload["ultimate_ui.ui.page_texts"]=function() return { overrideMenu = { ["rows#go"] = { shape = "none", fill = { 1, 0, 0 }, shapeAlpha = 0.5 } } } end
 local widgets = require("ultimate_ui.ui.widgets")
 local fails = 0

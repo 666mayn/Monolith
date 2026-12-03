@@ -51,8 +51,8 @@
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local serialize = require(ROOT .. ".sandbox.serialize")
 local widgets = require(ROOT .. ".ui.widgets")
-local menu_input = require(ROOT .. ".menu_input")
-local fonts = require(ROOT .. ".fonts")
+local menu_input = require(ROOT .. ".src.menu_input")
+local fonts = require(ROOT .. ".src.fonts")
 local helpers = require(ROOT .. ".ui.helpers")
 local bgui = require(ROOT .. ".ui.background")
 local config = require(ROOT .. ".sandbox.config")
@@ -1191,7 +1191,9 @@ function editor.toggle()
     logger("edit mode %s", active and "ON" or "off")
 end
 
-local function ctrl() return love.keyboard.isDown("lctrl", "rctrl", "lgui", "rgui") end   -- Cmd counts on macOS
+local function ctrl()   -- Cmd counts as Ctrl on macOS only
+    return love.keyboard.isDown("lctrl", "rctrl") or (love.system and love.system.getOS and love.system.getOS() == "OS X" and love.keyboard.isDown("lgui", "rgui"))
+end
 local function shift() return love.keyboard.isDown("lshift", "rshift") end
 
 -- Returns true when the editor consumed the key.

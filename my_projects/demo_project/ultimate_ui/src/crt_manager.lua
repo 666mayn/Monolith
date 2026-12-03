@@ -66,6 +66,7 @@ local initialized = {}  -- [i] = true once its init() has run
 local selections = {}   -- selections[filterId][settingId] = chosen option index
 local activeIndex = 1
 local canvas = nil
+local outerCanvas = nil   -- the canvas that was active when beginFrame() ran
 local drawing = false   -- true between beginFrame() and endFrame()
 
 -- ------------------------------------------------------------------
@@ -205,6 +206,7 @@ end
 function M.beginFrame()
     if not activeModule() then return end
     ensureCanvas()
+    outerCanvas = love.graphics.getCanvas()     -- usually nil (the screen); endFrame hands it back
     love.graphics.setCanvas(canvas)
     love.graphics.clear(love.graphics.getBackgroundColor())
     drawing = true
@@ -214,7 +216,7 @@ end
 function M.endFrame()
     if not drawing then return end
     drawing = false
-    love.graphics.setCanvas()
+    love.graphics.setCanvas(outerCanvas)
     love.graphics.setColor(1, 1, 1, 1)
 
     local mod = activeModule()

@@ -14,7 +14,7 @@
 -- A missing image is skipped (one console warning), never fatal.
 
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local debuglog = require(ROOT .. ".debuglog")
+local debuglog = require(ROOT .. ".src.debuglog")
 local background = {}
 
 local MAX_BLUR = 10
@@ -54,7 +54,7 @@ local function getImage(path, sharp)
     local img = images[path]
     if img == nil then
         local ok, result
-        local tfm_ok, tfm = pcall(require, ROOT .. ".texture_filter_manager")
+        local tfm_ok, tfm = pcall(require, ROOT .. ".src.texture_filter_manager")
         if tfm_ok and tfm.newImage then ok, result = pcall(tfm.newImage, path)
         else ok, result = pcall(love.graphics.newImage, path) end
         if ok then img = result else img = false warn(path, result) end
@@ -70,7 +70,7 @@ local function coverTransform(iw, ih, w, h)
 end
 background._cover = coverTransform
 
-local function build(img, blur, w, h)
+local function buildInner(img, blur, w, h)
     local iw, ih = img:getDimensions()
     local d = 1 + blur * 1.5                          -- shrink factor
     local lw, lh = math.max(2, math.ceil(w / d)), math.max(2, math.ceil(h / d))
@@ -80,9 +80,6 @@ local function build(img, blur, w, h)
     a:setFilter("linear", "linear")
     b:setFilter("linear", "linear")
 
-    local prevCanvas = love.graphics.getCanvas()
-    local r, g, bl, al = love.graphics.getColor()
-    love.graphics.push("all")
     love.graphics.origin()
 
     -- 1. shrink the image into `a` (image goes in with linear filtering so the
@@ -115,10 +112,22 @@ local function build(img, blur, w, h)
         a = src
     end
 
+    return a
+end
+
+-- Always leaves the graphics state as it found it: a failure half way (bad shader, out of video memory)
+-- must not leave a push() open, or the stack overflows a second later and the game crashes.
+local function build(img, blur, w, h)
+    local prevCanvas = love.graphics.getCanvas()
+    local r, g, bl, al = love.graphics.getColor()
+    love.graphics.push("all")
+    local ok, result = pcall(buildInner, img, blur, w, h)
     love.graphics.pop()
+    love.graphics.setShader()
     love.graphics.setCanvas(prevCanvas)
     love.graphics.setColor(r, g, bl, al)
-    return a
+    if not ok then error(result, 0) end
+    return result
 end
 
 -- Draws the background. `spec` = { image =, blur = }; nil/empty spec draws nothing.
@@ -138,9 +147,14 @@ function background.draw(spec, w, h)
         local key = table.concat({ spec.image, blur, w, h }, "|")
         if not cache or cache.key ~= key then
             local ok, canvas = pcall(build, img, blur, w, h)
-            if not ok then warn(spec.image, canvas) love.graphics.pop() return end
-            cache = { key = key, canvas = canvas }
+            if not ok then
+                warn(spec.image, canvas)
+                cache = { key = key, failed = true }   -- remember the failure: do not rebuild (and fail) every frame
+            else
+                cache = { key = key, canvas = canvas }
+            end
         end
+        if cache.failed then love.graphics.pop() return end
         local cw, ch = cache.canvas:getDimensions()
         love.graphics.draw(cache.canvas, 0, 0, 0, w / cw, h / ch)
     end

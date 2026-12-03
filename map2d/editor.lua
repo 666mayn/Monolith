@@ -733,7 +733,7 @@ function Editor:editEntityField(e, key, kind)
   self.ask{ label = key, text = tostring(e[key] or ""), onSubmit = function(t)
     if kind == "number" then
       local v = tonumber(t)
-      if not v then return self:flash(key .. " must be a number", 3, true) end
+      if not v or v ~= v or v == math.huge or v == -math.huge then return self:flash(key .. " must be a finite number", 3, true) end
       self:setField(e, key, v)
     else
       self:setField(e, key, t)
@@ -754,7 +754,7 @@ function Editor:editEntityProp(e, pd)
   self.ask{ label = pd.name, text = tostring(cur == nil and "" or cur), onSubmit = function(t)
     if pd.kind == "number" then
       local v = tonumber(t)
-      if not v then return self:flash(pd.name .. " must be a number", 3, true) end
+      if not v or v ~= v or v == math.huge or v == -math.huge then return self:flash(pd.name .. " must be a finite number", 3, true) end
       self:setProp(e, pd.name, v)
     else
       self:setProp(e, pd.name, t)
@@ -926,7 +926,7 @@ function Editor:update(dt)
   if self.mode == "play" then return self:updatePlay(dt) end
   if self.blocked() or self.modal or self.help or self.dlg then return end
   local down = self.isDown
-  if down("lctrl", "rctrl", "lgui", "rgui", "lalt", "ralt") then return end
+  if down("lctrl", "rctrl", "lalt", "ralt") or ((rawget(_G, "love") and love.system and love.system.getOS and love.system.getOS() == "OS X") and down("lgui", "rgui")) then return end
   local dx, dy = 0, 0
   for k, v in pairs(PAN_KEYS) do
     if down(k) then dx, dy = dx + v[1], dy + v[2] end

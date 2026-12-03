@@ -1,7 +1,7 @@
 -- ui/loading_screen.lua
 -- Loading screen with a rainbow progress bar.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont

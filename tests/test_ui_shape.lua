@@ -6,6 +6,7 @@ love = { graphics = setmetatable({ setColor = rec("setColor"), rectangle = rec("
          timer = { getTime = function() return 1.5 end }, filesystem = setmetatable({}, { __index = function() return function() return nil end end }) }
 package.path = "./?.lua;./?/init.lua;" .. package.path
 package.preload["ultimate_ui.fonts"]=function() return {get=function() end,textY=function() return 0 end} end
+package.preload["ultimate_ui.src.fonts"]=package.preload["ultimate_ui.fonts"]
 package.preload["ultimate_ui.ui.background"]=function() return {} end
 local helpers = require("ultimate_ui.ui.helpers")
 local fails = 0

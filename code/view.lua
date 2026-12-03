@@ -72,6 +72,17 @@ local function visualCol(line, col, tw)
   return v
 end
 
+-- columns that bytes a..e of `line` add when the text before them already ends at visual column v
+local function advanceCols(line, a, e, v, tw)
+  local start = v
+  for i = a, e do
+    local b = line:byte(i)
+    if b == 9 then v = v + tw - (v % tw)
+    elseif b < 0x80 or b >= 0xC0 then v = v + 1 end
+  end
+  return v - start
+end
+
 -- inverse of visualCol, rounding to the nearest character boundary (for clicks)
 local function byteColFromVisual(line, target, tw)
   local v, i, n = 0, 1, #line
@@ -496,11 +507,26 @@ function CodeView:draw(d, theme)
       if l == m1l then d.rect(self:xOf(l, m1c), y, cw, lh, theme.bracketMatch) end
       if l == m2l then d.rect(self:xOf(l, m2c), y, cw, lh, theme.bracketMatch) end
     end
-    for _, t in ipairs(self.cache:get(b.lines, l)) do
-      if t[3] ~= "space" then
-        local s = line:sub(t[1], t[2])
-        if s:find("\t", 1, true) then s = s:gsub("\t", string.rep(" ", self.tabWidth)) end
-        d.text(s, self:xOf(l, t[1] - 1), y, theme[t[3]] or theme.text)
+    -- Tokens are walked left to right with the visual column carried along, so a line costs one pass
+    -- (xOf per token restarted from the line start: quadratic on a minified / single-line file).
+    -- Tokens left of the view are skipped without building their string; drawing stops at the right edge.
+    do
+      local tw = self.tabWidth
+      local x0 = self:textOrigin() - self.scrollX
+      local left, right = self.x + gw, self.x + self.w - sbw
+      local v, pos = 0, 1
+      for _, t in ipairs(self.cache:get(b.lines, l)) do
+        if t[1] > pos then v = v + advanceCols(line, pos, t[1] - 1, v, tw); pos = t[1] end
+        local x = x0 + v * cw
+        if x > right then break end
+        local w = advanceCols(line, t[1], t[2], v, tw)
+        pos = t[2] + 1
+        if t[3] ~= "space" and x + w * cw >= left then
+          local s = line:sub(t[1], t[2])
+          if s:find("\t", 1, true) then s = s:gsub("\t", string.rep(" ", tw)) end
+          d.text(s, x, y, theme[t[3]] or theme.text)
+        end
+        v = v + w
       end
     end
     for _, mk in ipairs(self.markers) do

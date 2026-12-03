@@ -21,7 +21,7 @@ theme.color = {
 local cache = {}
 function theme.font(size)
     size = size or math.max(12, math.floor(love.graphics.getHeight() / 1080 * 16 / 2 + 0.5) * 2)
-    if not cache[size] then cache[size] = require(ROOT .. ".fonts").new(size) end
+    if not cache[size] then cache[size] = require(ROOT .. ".src.fonts").new(size) end
     return cache[size]
 end
 

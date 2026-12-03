@@ -4,7 +4,7 @@
 -- plain draw functions you call from your own love.draw(); none of them
 -- know anything about your gameplay -- you hand them the data.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local config = require(ROOT .. ".config")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")

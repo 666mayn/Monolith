@@ -3,7 +3,7 @@
 -- screen in the ui/ package. Nothing in here knows about game state; it's
 -- pure presentation plumbing.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local fonts = require(ROOT .. ".fonts")
+local fonts = require(ROOT .. ".src.fonts")
 local background = require(ROOT .. ".ui.background")
 local config = require(ROOT .. ".config")
 

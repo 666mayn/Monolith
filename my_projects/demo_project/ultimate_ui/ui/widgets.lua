@@ -86,7 +86,7 @@
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local helpers = require(ROOT .. ".ui.helpers")
 local background = require(ROOT .. ".ui.background")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local getFont = helpers.getFont
 
 local widgets = {}

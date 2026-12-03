@@ -22,8 +22,11 @@ utf8 = utf8 or require("tests.utf8_shim")   -- stock luajit has no utf8; LOVE (a
 package.loaded.utf8 = package.loaded.utf8 or utf8                      -- so a code-under-test `require("utf8")` finds it too
 package.path = "./?.lua;./?/init.lua;" .. package.path
 package.preload["ultimate_ui.fonts"]=function() return {new=function() return font end,get=function() return font end,textY=function() return 0 end,uniform=function() return false end,setUniform=function() end,list=function() return {} end,names=function() return {} end} end
+package.preload["ultimate_ui.src.fonts"]=package.preload["ultimate_ui.fonts"]
 package.preload["ultimate_ui.menu_input"]=function() return {getCurrentScreenName=function() return nil end} end
+package.preload["ultimate_ui.src.menu_input"]=package.preload["ultimate_ui.menu_input"]
 package.preload["ultimate_ui.ui_state"]=function() return {getState=function() return {pulseTime=0} end} end
+package.preload["ultimate_ui.src.ui_state"]=package.preload["ultimate_ui.ui_state"]
 package.preload["ultimate_ui.ui.background"]=function() return {shared=function() end,list=function() return {} end,setShared=function() end,draw=function() end} end
 local ok, editor = pcall(require, "ultimate_ui.sandbox.editor")
 if not ok then print("LOAD FAIL", editor) os.exit(1) end

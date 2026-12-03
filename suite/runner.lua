@@ -39,7 +39,7 @@ echo "[monolith] game exited (code $?)" >> "$3"
 local BAT = "@echo off\r\nif \"%~4\"==\"hot\" set MONOLITH_HOT=1\r\n\"%~1\" \"%~2\" > \"%~3\" 2>&1\r\necho [monolith] game exited (code %errorlevel%) >> \"%~3\"\r\n"
 
 local PS1 = [[param($exe, $root, $log, $pidfile, $bat, $hot)
-$p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"") -WindowStyle Hidden -PassThru
+$p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$log`"", "`"$hot`"") -WindowStyle Hidden -PassThru
 Set-Content -Path $pidfile -Value $p.Id
 ]]
 

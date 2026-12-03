@@ -13,7 +13,7 @@
 --     UI.menu_input, UI.other_settings, UI.textures, UI.crt, UI.loading, UI.intro, UI.log, UI.checks
 --
 -- Every module also works under its file name (UI.ui_state, UI.crt_manager, ...), and
--- can be required directly: require("ultimate_ui.keybinds"). Because every file inside
+-- can be required directly: require("ultimate_ui.src.keybinds"). Because every file inside
 -- the folder finds its siblings relative to its own module name, the folder can be
 -- renamed or moved without editing anything.
 --
@@ -35,22 +35,22 @@ local UI = {
 local MODULES = {
     ui             = "ui",                       -- draw*/handle*Click/get* functions
     widgets        = "ui.widgets",               -- build your own data-driven screens
-    state          = "ui_state",
+    state          = "src.ui_state",
     config         = "config",
-    audio          = "audio",
-    sounds         = "ui_sounds",                -- menu click + loading-screen sounds (sounds/ folder)
-    fonts          = "fonts",
-    keybinds       = "keybinds",
-    controller     = "controller",
-    input          = "input",
-    menu_input     = "menu_input",
-    other_settings = "other_settings",
-    textures       = "texture_filter_manager",
-    crt            = "crt_manager",
-    loading        = "loading_screen",
-    intro          = "intro_sequence",
-    log            = "debuglog",
-    checks         = "checks",                   -- startup self-check (run by UI.init)
+    audio          = "src.audio",
+    sounds         = "src.ui_sounds",                -- menu click + loading-screen sounds (sounds/ folder)
+    fonts          = "src.fonts",
+    keybinds       = "src.keybinds",
+    controller     = "src.controller",
+    input          = "src.input",
+    menu_input     = "src.menu_input",
+    other_settings = "src.other_settings",
+    textures       = "src.texture_filter_manager",
+    crt            = "src.crt_manager",
+    loading        = "src.loading_screen",
+    intro          = "src.intro_sequence",
+    log            = "src.debuglog",
+    checks         = "src.checks",                   -- startup self-check (run by UI.init)
     sandbox        = "sandbox",                  -- dev tool; see UI.hasSandbox()
 }
 -- the plain file names work too (UI.ui_state, UI.crt_manager, ...)
@@ -58,7 +58,7 @@ for _, mod in pairs({
     "ui_state", "texture_filter_manager", "crt_manager", "loading_screen",
     "intro_sequence", "debuglog", "ui_sounds",
 }) do
-    MODULES[mod] = mod
+    MODULES[mod] = "src." .. mod
 end
 
 setmetatable(UI, {

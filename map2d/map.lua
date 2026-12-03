@@ -220,6 +220,11 @@ function Map:removeEntity(e)
 end
 
 function Map:setEntityField(e, key, value)
+  if type(value) == "number" then
+    -- inf / NaN cannot be saved (they come back as 0) and would poison the camera maths
+    if value ~= value or value == math.huge or value == -math.huge then return end
+    if key == "x" or key == "y" or key == "z" then value = math.max(-LIMIT + 1, math.min(LIMIT - 1, value)) end
+  end
   local old = e[key]
   if old == value then return end
   e[key] = value
@@ -228,6 +233,7 @@ function Map:setEntityField(e, key, value)
 end
 
 function Map:setEntityProp(e, key, value)
+  if type(value) == "number" and (value ~= value or value == math.huge or value == -math.huge) then return end
   local old = e.props[key]
   if old == value then return end
   e.props[key] = value
@@ -349,11 +355,38 @@ local function sandboxLoad(str, chunkname)
 end
 
 local function isnum(v) return type(v) == "number" and v == v end
+local function isfinite(v) return type(v) == "number" and v == v and v > -math.huge and v < math.huge end
+local function isint(v) return isfinite(v) and v == math.floor(v) end
+-- a finite number, or `def` (a map file can hold 1e999 = inf, which the file format cannot write back)
+local function fin(v, def) v = tonumber(v); if isfinite(v) then return v end return def end
+local function clampCoord(v) return math.max(-LIMIT + 1, math.min(LIMIT - 1, v)) end
+
+Map.MAX_FILE_BYTES = 32 * 1024 * 1024   -- a map file is data; refuse anything bigger before running it
+local MAX_LOAD_STEPS = 2e7              -- VM instructions a map file may run while loading
 
 function Map.deserialize(str, name)
+  if type(str) ~= "string" then return nil, "not a map file" end
+  if #str > Map.MAX_FILE_BYTES then return nil, "map file is too large" end
+  -- precompiled bytecode (starts with ESC) is not verified by LuaJIT: only ever load text
+  if str:byte(1) == 27 then return nil, "not a " .. FORMAT .. " file (binary chunk refused)" end
   local f, err = sandboxLoad(str, "=" .. (name or "map"))
   if not f then return nil, err end
+  -- a data file has no loops worth millions of steps: stop "while true do end" instead of freezing the editor
+  -- LuaJIT compiles a hot loop into a trace that count hooks never see, so the JIT is off while the file runs.
+  local dbg = rawget(_G, "debug")
+  local jit = rawget(_G, "jit")
+  local jitWasOn = jit and jit.status and jit.status() and jit.off and jit.on
+  if jitWasOn then jit.off() end
+  local oldHook, oldMask, oldCount
+  if dbg and dbg.sethook and dbg.gethook then
+    oldHook, oldMask, oldCount = dbg.gethook()
+    dbg.sethook(function() error("map file took too long to load", 2) end, "", MAX_LOAD_STEPS)
+  end
   local ok, t = pcall(f)
+  if dbg and dbg.sethook and dbg.gethook then
+    if oldHook then dbg.sethook(oldHook, oldMask or "", oldCount or 0) else dbg.sethook() end
+  end
+  if jitWasOn then jit.on() end
   if not ok then return nil, t end
   if type(t) ~= "table" or t.format ~= FORMAT then return nil, "not a " .. FORMAT .. " file" end
   if (t.version or 1) > VERSION then return nil, "map was saved by a newer editor version" end
@@ -393,11 +426,16 @@ function Map.deserialize(str, name)
 
   for _, ch in ipairs(t.chunks or {}) do
     local cx, cy, cz, runs = ch[1], ch[2], ch[3], ch[4]
+    local CL = LIMIT / CS   -- chunk coordinates the editor can produce (ckey packs 10 bits per axis)
+    if type(runs) == "table" and not (isint(cx) and isint(cy) and isint(cz)
+        and math.abs(cx) <= CL and math.abs(cy) <= CL and math.abs(cz) <= CL) then
+      return nil, "corrupt chunk position"
+    end
     if isnum(cx) and isnum(cy) and isnum(cz) and type(runs) == "table" then
       local data, n, idx = {}, 0, 0
       for i = 1, #runs, 2 do
         local cnt, id = runs[i], runs[i + 1]
-        if not (isnum(cnt) and isnum(id)) then return nil, "corrupt chunk data" end
+        if not (isint(cnt) and cnt >= 0 and isint(id)) then return nil, "corrupt chunk data" end
         if id ~= 0 then
           for j = idx, math.min(idx + cnt, CS3) - 1 do data[j] = id; n = n + 1 end
         end
@@ -417,15 +455,15 @@ function Map.deserialize(str, name)
       if type(e.props) == "table" then
         for k, v in pairs(e.props) do
           local tv = type(v)
-          if type(k) == "string" and (tv == "number" or tv == "string" or tv == "boolean") then
+          if type(k) == "string" and ((tv == "number" and isfinite(v)) or tv == "string" or tv == "boolean") then
             props[k] = v
           end
         end
       end
       m:addEntity({
         type = e.type, name = tostring(e.name or ""),
-        x = tonumber(e.x) or 0, y = tonumber(e.y) or 0, z = tonumber(e.z) or 0,
-        yaw = tonumber(e.yaw) or 0, props = props,
+        x = clampCoord(fin(e.x, 0)), y = clampCoord(fin(e.y, 0)), z = clampCoord(fin(e.z, 0)),
+        yaw = fin(e.yaw, 0), props = props,
       })
     end
   end

@@ -161,8 +161,11 @@ glue.setProject("game")
 
 ------------------------------------------------------- UI export: dual write ----
 package.preload["ultimate_ui.fonts"]=function() return {new=function() return font end,get=function() return font end,textY=function() return 0 end,uniform=function() return false end,setUniform=function() end,list=function() return {} end,names=function() return {} end} end
+package.preload["ultimate_ui.src.fonts"]=package.preload["ultimate_ui.fonts"]
 package.preload["ultimate_ui.menu_input"]=function() return {getCurrentScreenName=function() return nil end} end
+package.preload["ultimate_ui.src.menu_input"]=package.preload["ultimate_ui.menu_input"]
 package.preload["ultimate_ui.ui_state"]=function() return {getState=function() return {pulseTime=0} end} end
+package.preload["ultimate_ui.src.ui_state"]=package.preload["ultimate_ui.ui_state"]
 package.preload["ultimate_ui.ui.background"]=function() return {shared=function() end,list=function() return {} end,setShared=function() end,draw=function() end} end
 local eok, editor = pcall(require, "ultimate_ui.sandbox.editor")
 if not eok then print("LOAD FAIL editor", editor); os.exit(1) end

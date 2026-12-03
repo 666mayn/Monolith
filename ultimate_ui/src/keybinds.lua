@@ -132,6 +132,13 @@ function keybinds.save()
     if not ok then debuglog.log("keybinds.save() failed: %s", tostring(err)) end
 end
 
+-- love.keyboard.isDown raises on a key name LOVE does not know (typo, truncated file, another LOVE version),
+-- and isDown() runs every frame: check each saved key once, here, instead.
+local function validKey(key)
+    if not (love.keyboard and love.keyboard.isDown) then return true end
+    return (pcall(love.keyboard.isDown, key))
+end
+
 function keybinds.load()
     copyDefaults()
     if not love.filesystem.getInfo(SAVE_PATH) then return end
@@ -139,8 +146,17 @@ function keybinds.load()
     if not ok or not contents then return end
     for line in contents:gmatch("[^\r\n]+") do
         local id, key = line:match("^([%w_]+)=(.+)$")
-        if id and key and findDef(id) and not RESERVED[key] then
+        if id and key and findDef(id) and not RESERVED[key] and validKey(key) then
             bindings[id] = key
+        end
+    end
+    -- a hand-edited file can bind one key twice: the first action keeps it, the others go back to their default
+    local seen = {}
+    for _, def in ipairs(ACTIONS) do
+        local k = bindings[def.id]
+        if k ~= nil then
+            if seen[k] then bindings[def.id] = def.default; k = def.default end
+            if k ~= nil then seen[k] = true end
         end
     end
 end

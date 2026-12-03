@@ -3,7 +3,7 @@
 -- sibling of ui/keyboard_menu.lua -- same row-based layout and capture flow,
 -- just driven by controller.lua's binds instead of keybinds.lua's.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont
@@ -20,7 +20,7 @@ local page = widgets.textPage{
         { id = "hint",  text = "Click a bind then press a button to rebind it -- [Esc] or [B] to go back", fontSize = 18 },
     },
 }
-local controller = require(ROOT .. ".controller")
+local controller = require(ROOT .. ".src.controller")
 
 local controller_menu = {}
 

@@ -10,7 +10,7 @@
 -- an AUDIO screen for the volume sliders) can copy this file's shape
 -- instead of reinventing row rendering.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont
@@ -27,7 +27,7 @@ local page = widgets.textPage{
         { id = "hint",  text = "Click a bind then press a key to rebind it -- [Esc] or [B] to go back", fontSize = 18 },
     },
 }
-local keybinds = require(ROOT .. ".keybinds")
+local keybinds = require(ROOT .. ".src.keybinds")
 
 local keyboard_menu = {}
 

@@ -13,15 +13,15 @@
 -- Every row is handled by activateRow(), so mouse, keyboard and gamepad
 -- share one code path (menu_input.lua needs no per-row knowledge).
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
-local ui_state = require(ROOT .. ".ui_state")
+local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont
 local rowFont            -- per-row font override for the row being drawn (entry.font), see fonts.lua
 local rowStyle           -- per-row shape / fill / shapeAlpha for the row being drawn (the entry itself), see helpers.drawButtonBox
 local rowRadius          -- per-row corner radius for the row being drawn (entry.radius), see helpers.cornerRadius
-local texture_filter_manager = require(ROOT .. ".texture_filter_manager")
-local crt_manager = require(ROOT .. ".crt_manager")
+local texture_filter_manager = require(ROOT .. ".src.texture_filter_manager")
+local crt_manager = require(ROOT .. ".src.crt_manager")
 
 local texture_filter_menu = {}
 

@@ -5,6 +5,7 @@ love = { graphics = setmetatable({}, {__index=function() return function() end e
   joystick = { getJoysticks = function() return pads end },
   mouse = { getPosition = function() return mx, my end } }
 package.preload["ultimate_ui.fonts"]=function() return {get=function() end} end
+package.preload["ultimate_ui.src.fonts"]=package.preload["ultimate_ui.fonts"]
 package.preload["ultimate_ui.ui.background"]=function() return {} end
 package.preload["ultimate_ui.config"]=function() return {} end
 local h = require("ultimate_ui.ui.helpers")

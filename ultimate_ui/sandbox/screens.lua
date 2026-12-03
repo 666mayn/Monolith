@@ -9,12 +9,12 @@
 
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local ui = require(ROOT .. ".ui")
-local ui_state = require(ROOT .. ".ui_state")
-local menu_input = require(ROOT .. ".menu_input")
-local keybinds = require(ROOT .. ".keybinds")
-local controller = require(ROOT .. ".controller")
-local loading_screen = require(ROOT .. ".loading_screen")
-local ui_sounds = require(ROOT .. ".ui_sounds")
+local ui_state = require(ROOT .. ".src.ui_state")
+local menu_input = require(ROOT .. ".src.menu_input")
+local keybinds = require(ROOT .. ".src.keybinds")
+local controller = require(ROOT .. ".src.controller")
+local loading_screen = require(ROOT .. ".src.loading_screen")
+local ui_sounds = require(ROOT .. ".src.ui_sounds")
 
 local screens = {}
 

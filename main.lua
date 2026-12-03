@@ -34,3 +34,7 @@ function love.gamepadpressed(j, b) Shell.gamepadpressed(j, b) end
 function love.filedropped(file)   Shell.filedropped(file) end
 function love.directorydropped(path) Shell.directorydropped(path) end   -- drop a game folder = open it as the project
 function love.quit()              return Shell.quit() end   -- true = abort quit (unsaved changes)
+
+-- the window freezes on a snapshot while it is being resized (suite/resizefreeze.lua)
+require("suite.resizefreeze").install()
+

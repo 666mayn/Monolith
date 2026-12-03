@@ -275,8 +275,10 @@ function draw.unclip() applyScissor(base) end
 
 function glue.mods()
   local down = love.keyboard.isDown
+  -- Cmd counts as Ctrl on macOS only; on Windows / Linux the Win / Super key must not fire save, paste, ...
+  local mac = love.system and love.system.getOS and love.system.getOS() == "OS X"
   return {
-    ctrl = down("lctrl", "rctrl", "lgui", "rgui"),
+    ctrl = down("lctrl", "rctrl") or (mac and down("lgui", "rgui")) or false,
     alt = down("lalt", "ralt"),
     shift = down("lshift", "rshift"),
   }
@@ -744,11 +746,20 @@ function glue.exportPath(rel) return "exports:" .. rel end
 -- merged view on purpose: the editor falls back to the save folder when it cannot write next to main.lua
 local function exInfo(rel) return love.filesystem.getInfo(glue.EXPORTS .. (rel ~= "" and ("/" .. rel) or "")) end
 
+-- Opening reads, splits, lints and lexes the whole text, so a huge .csv / .json / .txt would freeze or exhaust memory.
+glue.MAX_OPEN_BYTES = 8 * 1024 * 1024
+local function tooBig(i, path)
+  if i and type(i.size) == "number" and i.size > glue.MAX_OPEN_BYTES then
+    return nil, ("file too large to open (%.1f MB, limit %d MB): %s"):format(i.size / 1048576, glue.MAX_OPEN_BYTES / 1048576, path)
+  end
+end
+
 function fs.read(path)
   local ex = exportsRel(path)
   if ex then
     local i = exInfo(ex)
     if not i or i.type ~= "file" then return nil, "cannot read " .. path end
+    do local nb, why = tooBig(i, path); if why then return nb, why end end
     local text, err = love.filesystem.read(glue.EXPORTS .. "/" .. ex)
     if type(text) ~= "string" then return nil, tostring(err or ("cannot read " .. path)) end
     crlf[path] = text:find("\r\n", 1, true) ~= nil or nil
@@ -759,6 +770,7 @@ function fs.read(path)
   local p = vpath(projectName_, rel)
   local i = info(p)
   if not i or i.type ~= "file" then return nil, "cannot read " .. path end
+  do local nb, why = tooBig(i, path); if why then return nb, why end end
   local text, err = love.filesystem.read(p)
   if type(text) ~= "string" then return nil, tostring(err or ("cannot read " .. path)) end
   crlf[rel] = text:find("\r\n", 1, true) ~= nil or nil
