@@ -263,7 +263,7 @@ ok("File menu still opens / closes", true)
 -- tab close "x": appears on hover, closes a clean tab, asks twice for a modified one
 do
   local ws = Code.workspace()
-  for _, d in ipairs({ table.unpack(ws.docs) }) do ws:close(d, true) end
+  for _, d in ipairs({ (unpack or table.unpack)(ws.docs) }) do ws:close(d, true) end
   ws:newFile("a"); ws:newFile("b"); ws:newFile("c"); frame()
   local n0 = #ws.docs
   eq("three tabs open", n0, 3)

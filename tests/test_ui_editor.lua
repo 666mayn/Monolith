@@ -18,7 +18,8 @@ love = { graphics = gstub,
                  write = function(p, d) files[p] = d return true end,
                  load = function(p) return files[p] and load(files[p]) or nil end,
                  getDirectoryItems = function() return {} end, read = function(p) return files[p] end } }
-utf8 = utf8 or require("utf8")
+utf8 = utf8 or require("tests.utf8_shim")   -- stock luajit has no utf8; LOVE (and Lua 5.3+) do
+package.loaded.utf8 = package.loaded.utf8 or utf8                      -- so a code-under-test `require("utf8")` finds it too
 package.path = "./?.lua;./?/init.lua;" .. package.path
 package.preload["ultimate_ui.fonts"]=function() return {new=function() return font end,get=function() return font end,textY=function() return 0 end,uniform=function() return false end,setUniform=function() end,list=function() return {} end,names=function() return {} end} end
 package.preload["ultimate_ui.menu_input"]=function() return {getCurrentScreenName=function() return nil end} end

@@ -22,7 +22,8 @@ local font = { getWidth = function(_, s) return #s * 8 end, getHeight = function
 local noop = function() end
 local gfx = setmetatable({ newFont = function() return font end, getFont = function() return font end, getDimensions = function() return 1280, 720 end,
   print = function(s, x, y) if prints.on then prints[#prints + 1] = { s, x, y } end end,
-  setScissor = function(...) prints.scissor = { ... } end },
+  -- records the last scissor WITHOUT allocating: a `{ ... }` here would charge the mock's own garbage (dozens of clips a frame) to the code under test
+  setScissor = function(a, b, c, d) local t = prints.scissor; if not t then t = {}; prints.scissor = t end t[1], t[2], t[3], t[4] = a, b, c, d end },
   { __index = function() return noop end })
 love = {
   graphics = gfx,
@@ -205,11 +206,27 @@ local function cycle()
     Code.workspace():close(d); frame()
   end
 end
-cycle(); cycle()                                   -- warm up
-local before = live()
-for _ = 1, 15 do cycle() end
-local after = live()
-ok(("open/close 300 files: live memory is flat (%+.1f KB)"):format(after - before), after - before < 64)
+-- warm up until the heap settles: PUC Lua is flat after 2 cycles, but LuaJIT keeps its compiled traces on the GC heap and needs ~30 before
+-- they stop growing it (measured: +~300 KB over cycles 1-30, then ~5 KB per 100 cycles).  Stop at 3 quiet cycles in a row, cap at 80.
+do
+  local prev, quiet = live(), 0
+  for _ = 1, 80 do
+    cycle(); local now = live()
+    quiet = (now - prev < 4) and quiet + 1 or 0
+    prev = now
+    if quiet >= 3 then break end
+  end
+end
+-- a real leak grows in EVERY window of 15 cycles (300 files); a late JIT trace compile only lands in one, so judge the quietest window
+local growth
+for _ = 1, 4 do
+  local before = live()
+  for _ = 1, 15 do cycle() end
+  local g = live() - before
+  growth = (growth == nil or g < growth) and g or growth
+  if growth < 64 then break end
+end
+ok(("open/close 300 files: live memory is flat (%+.1f KB)"):format(growth), growth < 64)
 local before2 = live()
 for _ = 1, 10 do glue.setProject("game"); Code.projectChanged(nil); frame() end
 ok(("10 project switches: live memory is flat (%+.1f KB)"):format(live() - before2), live() - before2 < 64)

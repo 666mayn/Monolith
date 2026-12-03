@@ -68,7 +68,8 @@ love = {
     end,
   },
 }
-utf8 = utf8 or require("utf8")
+utf8 = utf8 or require("tests.utf8_shim")   -- stock luajit has no utf8; LOVE (and Lua 5.3+) do
+package.loaded.utf8 = package.loaded.utf8 or utf8                      -- so a code-under-test `require("utf8")` finds it too
 local glue = require("suite.glue")
 glue.setFontSize(16)
 local Zip = require("suite.zip")

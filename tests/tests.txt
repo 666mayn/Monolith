@@ -1,0 +1,53 @@
+Recent Failures:
+
+- /Monolith$ luajit tests/test_memory_bounds.lua
+FAIL  open/close 300 files: live memory is flat (+814.0 KB)
+   got:  false
+   want: true
+FAIL  Code idle frame allocates little (61.82 KB, was ~17.7 before Patch-3)
+   got:  false
+   want: true
+FAIL  Code typing frame allocates little (61.44 KB, was ~272 before Patch-3)
+   got:  false
+   want: true
+memory bounds: 33 passed, 3 failed
+
+- /Monolith$ luajit tests/test_edge_case_guards.lua
+luajit: tests/test_edge_case_guards.lua:42: module 'utf8' not found:
+	no field package.preload['utf8']
+	no file './utf8.lua'
+	no file './utf8/init.lua'
+	no file './utf8.lua'
+	no file '/usr/share/luajit-2.1/utf8.lua'
+	no file '/usr/local/share/lua/5.1/utf8.lua'
+	no file '/usr/local/share/lua/5.1/utf8/init.lua'
+	no file '/usr/share/lua/5.1/utf8.lua'
+	no file '/usr/share/lua/5.1/utf8/init.lua'
+	no file './utf8.so'
+	no file '/usr/local/lib/lua/5.1/utf8.so'
+	no file '/usr/lib64/lua/5.1/utf8.so'
+	no file '/usr/local/lib/lua/5.1/loadall.so'
+stack traceback:
+	[C]: in function 'require'
+	tests/test_edge_case_guards.lua:42: in main chunk
+	[C]: at 0x557c7a335b00
+	
+- /Monolith$ luajit tests/test_write_safety.lua
+luajit: tests/test_write_safety.lua:42: module 'utf8' not found:
+	no field package.preload['utf8']
+	no file './utf8.lua'
+	no file './utf8/init.lua'
+	no file './utf8.lua'
+	no file '/usr/share/luajit-2.1/utf8.lua'
+	no file '/usr/local/share/lua/5.1/utf8.lua'
+	no file '/usr/local/share/lua/5.1/utf8/init.lua'
+	no file '/usr/share/lua/5.1/utf8.lua'
+	no file '/usr/share/lua/5.1/utf8/init.lua'
+	no file './utf8.so'
+	no file '/usr/local/lib/lua/5.1/utf8.so'
+	no file '/usr/lib64/lua/5.1/utf8.so'
+	no file '/usr/local/lib/lua/5.1/loadall.so'
+stack traceback:
+	[C]: in function 'require'
+	tests/test_write_safety.lua:42: in main chunk
+	[C]: at 0x55f8da974b00
