@@ -86,7 +86,11 @@ Packaging the tested project into a clean `.love` archive... Monolith itself and
 - **Dev Mode & `tools/` Greenlisting:** `tools/` is accessible by default in the Code Explorer, while `Options > Dev Mode` gates `MONOLITH (DEV)` (`dev:` root access) for editing Monolith itself and integrating further tools.
 - **EmmyLua / LÖVE2D Tooling (`1 Code`):** Typed completion, live signature hints, and `F12` Go-to-Definition.
 
-The headless test suite passes (**32 test files, 0 failures** under LuaJIT).
+The headless test suite passes (**32 test files, 0 failures** under LuaJIT), and live full-suite testing is confirmed on both platforms:
+- Windows 11 LIVE tested full suite: **PASS**
+- Linux LIVE tested full suite: **PASS**
+
+*(Tested on Ryzen 5 5600X / 32 GB DDR4-3600 CL16 / 16 GB GPU running `qwen2.5-coder:14b` via local Ollama: Monolith RAM usage is very low, Ollama stays 100% GPU-offloaded at ~66% VRAM with ~6–7 GB headroom and no RAM context spill, CPU 1% lows stay ≤80% at ~63.3 °C, and AI auditing, live hot reload, and the Updater all passed live.)*
 
 | Tool | Alt+ | What it is | Capabilities |
 |------|------|------------|--------------|
@@ -105,13 +109,13 @@ Monolith **starts fullscreen** (borderless, desktop resolution) with no dedicate
 
 ## Platform support
 
-| Platform | v0.0.8 status |
+| Platform | v0.0.9 status |
 |---|---|
-| **Linux** | Supported. Features are tested. |
-| **Windows** | Supported. Features are tested, including live testing of the running app. |
+| **Linux** | Supported. LIVE tested full suite: **PASS**. |
+| **Windows** | Supported. Windows 11 LIVE tested full suite: **PASS**. |
 | **macOS** | **Not officially supported yet.** It may run, but it is untested (`Cmd` is treated as `Ctrl`) and bugs there are not being chased for now. Official macOS support is planned for beyond v0.1.0, and may land around v0.1.3 (a goal, not a promise; see [Dev scope ideas](#dev-scope-ideas-exploratory)). |
 
-**Release testing:** Windows and Linux testing of v0.0.8 is approved and will be done before the merge. Any fixes it turns up are applied before the merge.
+**Release testing:** Both **Linux** and **Windows 11** live full-suite passes are complete with no known bugs in the pipeline. With core v0.0.9 features verified, the v0.0.9–v0.1.0 scope is locked to **stability, GC/CPU optimization, and modularization—no new features**.
 
 ## Pop-out windows (multi-monitor)
 
@@ -535,7 +539,7 @@ Profile, 300 frames per measurement (KB allocated per frame | live KB after a fu
 
 ### Build & Tests
 * **Packer Exclusion (`suite/build.lua`) & Gitignore:** Added `ai_tests/` to `Build.DEV_PREFIXES` so AI test fixtures are never packed into `.love` builds, and gitignored `suite/tools/installed/`, `suite/installed_tools.lua`, `suite/tool_tags.lua`, and `suite/registry_cache.lua` so installed tools never conflict with the Updater.
-* **New Test Suites:** `tests/test_ai_chunker.lua` (165 passed), `tests/test_ai_ollama.lua` (78 passed), `tests/test_emmylua.lua` (20 passed), `tests/test_dev_updater.lua` (55 passed), and `tests/test_tool_installer.lua` (45 passed); all 32 test suites pass (`0` failures).
+* **New Test Suites:** `tests/test_ai_chunker.lua` (165 passed), `tests/test_ai_ollama.lua` (78 passed), `tests/test_emmylua.lua` (20 passed), `tests/test_dev_updater.lua` (65 passed), `tests/test_ui_tool.lua` (26 passed), and `tests/test_tool_installer.lua` (45 passed); all 32 test suites pass (`0` failures).
 
 ## Development log (v0.0.8)
 
@@ -714,12 +718,11 @@ New tools can be added by creating a tool module under `suite/tools/` and regist
 
 ## Planned updates
 
-Concrete near-term work:
+**v0.0.9 → v0.1.0 scope:** Following live **Linux** and **Windows 11** full-suite confirmation, **v0.0.9–v0.1.0 is feature-locked (no new features)**. Focus is strictly on hardening and polishing the current Monolith:
 
-* Wrap up v0.0.8 (sound and compression pass, see [Dev scope ideas](#dev-scope-ideas-exploratory)) now that it is stable in testing.
-* Automated tests for the parts of pop-out windows that start or draw a second window (tab icon, placeholder, docking) and a real multi-process test.
-* **Map editor support for running raw file types from Tiled or similar formats** is coming before `0.1.0`.
-* Make the UI tool project-aware (preview the open project's own menus), a new-project template, and file rename/delete in the explorer.
+* **Stability & Reliability:** Keep the pipeline bug-free across Windows and Linux, including multi-window/pop-out edge cases and automated multi-process pop-out tests.
+* **Garbage Collection & CPU Overhead:** Reduce per-frame allocations, improve GC behavior, and trim CPU overhead.
+* **Codebase Modularization & Optimization:** Clean up and modularize existing subsystems where it improves maintainability and performance without adding new feature surface.
 
 ---
 
