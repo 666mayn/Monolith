@@ -21,6 +21,7 @@ local Updater = {
   BRANCH = "main",
   EARLY_ACCESS_BRANCH = "shell",
   EXPERIMENTAL_WARNING = EXPERIMENTAL_WARNING,
+  IGNORED_PREFIXES = { "reference_screenshots/" },
 }
 
 local T = {
@@ -277,6 +278,14 @@ local function parseNameStatus(out)
   return map
 end
 
+local function isIgnoredPath(path)
+  if type(path) ~= "string" then return false end
+  for _, prefix in ipairs(Updater.IGNORED_PREFIXES or {}) do
+    if path:sub(1, #prefix) == prefix then return true end
+  end
+  return false
+end
+
 -- Compare remote diff (HEAD..FETCH_HEAD), working tree vs FETCH_HEAD, and git status.
 function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
   local remoteMap = parseNameStatus(remoteDiffOut)
@@ -287,7 +296,7 @@ function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
     if #line >= 4 then
       local xy = line:sub(1, 2)
       local path = line:sub(4):match("^%s*(.-)%s*$")
-      if xy ~= "??" and path ~= "" then
+      if xy ~= "??" and path ~= "" and not isIgnoredPath(path) then
         dirtyMap[path] = xy
         dirty = true
       end
@@ -296,7 +305,7 @@ function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
 
   local seen, list = {}, {}
   local function add(path, kind)
-    if not path or path == "" or seen[path] then return end
+    if not path or path == "" or seen[path] or isIgnoredPath(path) then return end
     seen[path] = true
     list[#list + 1] = { path = path, kind = kind, selected = true }
   end

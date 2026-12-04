@@ -100,7 +100,8 @@ while true do
     local qDir = quoteArg(req.repoDir, req.isWin)
     local qUrl = quoteArg(req.cloneUrl, req.isWin)
     if req.isWin then
-      os.execute('if exist ' .. qDir .. ' rmdir /s /q ' .. qDir)
+      local wq = quoteArg(req.repoDir:gsub("/", "\\"), true)
+      os.execute('if exist ' .. wq .. ' rmdir /s /q ' .. wq)
     else
       os.execute('rm -rf ' .. qDir)
     end
@@ -347,7 +348,8 @@ function ToolInstaller.finishPicker(choice)
   pickerState = nil
   if not choice then
     if package.config:sub(1, 1) == "\\" then
-      os.execute(('if exist "%s" rmdir /s /q "%s"'):format(ps.stagingDir, ps.stagingDir))
+      local wdir = ps.stagingDir:gsub("/", "\\")
+      os.execute(('if exist "%s" rmdir /s /q "%s"'):format(wdir, wdir))
     else
       os.execute(("rm -rf '%s'"):format(ps.stagingDir:gsub("'", "'\\''")))
     end

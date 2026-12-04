@@ -359,7 +359,8 @@ function ToolGrabber.inspectRepoContents(repoDir, id)
   }
   local candidates = {}
   local isWin = package.config:sub(1, 1) == "\\"
-  local cmd = isWin and ('dir /b "' .. repoDir .. '" 2>nul') or ("ls -A1 '" .. repoDir:gsub("'", "'\\''") .. "' 2>/dev/null")
+  local winRepo = isWin and repoDir:gsub("/", "\\") or repoDir
+  local cmd = isWin and ('dir /b "' .. winRepo .. '" 2>nul') or ("ls -A1 '" .. repoDir:gsub("'", "'\\''") .. "' 2>/dev/null")
   local h = io.popen(cmd)
   if h then
     for name in h:lines() do
@@ -367,7 +368,8 @@ function ToolGrabber.inspectRepoContents(repoDir, id)
         local full = repoDir .. "/" .. name
         local isDir = false
         if isWin then
-          local r = os.execute(('if exist "%s\\*" (exit 0) else (exit 1)'):format(full))
+          local wfull = full:gsub("/", "\\")
+          local r = os.execute(('if exist "%s\\*" (exit 0) else (exit 1)'):format(wfull))
           isDir = (r == true or r == 0)
         else
           local r = os.execute(("[ -d '%s' ]"):format(full:gsub("'", "'\\''")))
@@ -399,7 +401,7 @@ local function copySelectedPath(srcPath, dstPath, kind)
   end
   ensureDir(dstPath)
   if isWin then
-    local r = os.execute(('xcopy /E /I /Y "%s" "%s" >nul'):format(srcPath, dstPath))
+    local r = os.execute(('xcopy /E /I /Y "%s" "%s" >nul'):format(srcPath:gsub("/", "\\"), dstPath:gsub("/", "\\")))
     return (r == true or r == 0), "xcopy failed"
   end
   local r = os.execute(("cp -R '%s'/. '%s'/"):format(srcPath:gsub("'", "'\\''"), dstPath:gsub("'", "'\\''")))
@@ -408,7 +410,8 @@ end
 
 local function removeDir(dir)
   if package.config:sub(1, 1) == "\\" then
-    os.execute(('if exist "%s" rmdir /s /q "%s"'):format(dir, dir))
+    local wdir = dir:gsub("/", "\\")
+    os.execute(('if exist "%s" rmdir /s /q "%s"'):format(wdir, wdir))
   else
     os.execute(("rm -rf '%s'"):format(dir:gsub("'", "'\\''")))
   end

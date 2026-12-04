@@ -194,6 +194,15 @@ local alreadyMatched, dirtyUntracked = Updater.classifyDiffs(
 eq("updater: classifyDiffs empty when working tree matches FETCH_HEAD", #alreadyMatched, 0)
 eq("updater: classifyDiffs ignores untracked files for dirty", dirtyUntracked, false)
 
+-- Excluded folder: reference_screenshots/ is ignored in repo comparisons
+local ignoredShots, ignoredDirty = Updater.classifyDiffs(
+  "A\treference_screenshots/new.png\nM\treference_screenshots/old.png\n",
+  "D\treference_screenshots/new.png\nM\treference_screenshots/old.png\n",
+  " M reference_screenshots/old.png\n"
+)
+eq("updater: reference_screenshots excluded from diffs", #ignoredShots, 0)
+eq("updater: reference_screenshots excluded from dirty", ignoredDirty, false)
+
 -- 8. Early Access opt-in ('shell' branch & experimental toast)
 Updater.setEarlyAccess(true)
 eq("updater: early access sets branch to shell", Updater.BRANCH, "shell")
