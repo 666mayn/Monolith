@@ -1,6 +1,3 @@
--- Undo / redo. A "transaction" groups everything done between begin() and
--- commit() into one undo step. Block edits are logged by Map:set() itself
--- (map._hist is set while a transaction is open); entity edits log closures.
 local History = {}
 History.__index = History
 
@@ -22,14 +19,12 @@ function History:begin()
   self.map._hist = self
 end
 
--- called by Map:set
 function History:block(x, y, z, old, new)
   local b = self.cur.blocks
   local n = #b
   b[n + 1], b[n + 2], b[n + 3], b[n + 4], b[n + 5] = x, y, z, old, new
 end
 
--- called by the entity methods on Map
 function History:op(undoFn, redoFn)
   self.cur.ops[#self.cur.ops + 1] = { undoFn, redoFn }
 end
@@ -48,7 +43,6 @@ function History:commit()
   return false
 end
 
--- Run fn inside a transaction. Always commits, even if fn errors.
 function History:run(fn)
   self:begin()
   local ok, err = pcall(fn)
@@ -57,7 +51,6 @@ function History:run(fn)
 end
 
 function History:cancel()
-  -- abandon an open transaction by undoing whatever it already did
   local c = self.cur
   self.cur = nil
   self.map._hist = nil

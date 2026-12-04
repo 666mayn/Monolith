@@ -1,21 +1,7 @@
--- code/buffer.lua
--- Multi-line text buffer: cursor, selection, undo/redo, auto-indent, comments, find/replace.
--- PURE LUA. No LÖVE, no UI, no I/O. Runs under LuaJIT (LÖVE 11) and plain Lua 5.1-5.4.
---
--- Positions are (line, col): line is 1-based, col is the number of BYTES before the cursor
--- on that line (0 = start of line, #line = end). Cursor movement and deletion step over
--- whole UTF-8 characters, so you can never split one.
---
---   local b = Buffer.new("local x = 1")
---   b:setCursor(1, 0); b:typeChar("-"); b:undo(); b:getText()
---   b:listen(function(firstChangedLine) ... end)   -- the view uses this to invalidate its lexer cache
-
 local Buffer = {}
 Buffer.__index = Buffer
 
 local floor, min, max = math.floor, math.min, math.max
-
----------------------------------------------------------------- helpers --
 
 local function splitLines(text)
   text = text:gsub("\r\n", "\n")
@@ -40,7 +26,6 @@ local function cmp(l1, c1, l2, c2)
   return 0
 end
 
--- where the cursor ends up after inserting `text` at (l, c)
 local function advance(l, c, text)
   local parts = splitLines(text)
   if #parts == 1 then return l, c + #parts[1] end
@@ -77,7 +62,6 @@ local function startsWithCloser(text)
     or text:match("^%s*until%f[^%w_]") ~= nil or text:match("^%s*[%}%)%]]") ~= nil
 end
 
--- does this line (up to the cursor) open an indented block?
 local function opensBlock(code)
   code = code:gsub("%s*%-%-[^\"']*$", "")
   code = code:gsub("%s+$", "")
@@ -89,9 +73,6 @@ local function opensBlock(code)
   return false
 end
 
-------------------------------------------------------------------- new --
-
--- most text the undo history may hold per buffer (see Buffer:_edit)
 Buffer.UNDO_MAX_BYTES = 16 * 1024 * 1024
 
 function Buffer.new(text, opts)
@@ -113,7 +94,6 @@ function Buffer:getText() return table.concat(self.lines, "\n") end
 function Buffer:lineCount() return #self.lines end
 function Buffer:getLine(n) return self.lines[n] end
 
--- Replace everything and FORGET history (use for "open file").
 function Buffer:setText(text)
   self.lines = splitLines(text or "")
   self.cl, self.cc, self.goal, self.al, self.ac = 1, 0, 0, nil, nil
@@ -123,7 +103,6 @@ function Buffer:setText(text)
   for _, fn in ipairs(self.listeners) do fn(1) end
 end
 
--- Replace everything as ONE undoable edit (use for "file changed on disk, reload").
 function Buffer:setTextUndoable(text)
   local last = #self.lines
   self:_edit(1, 0, last, #self.lines[last], text or "", "reload")
@@ -131,8 +110,6 @@ function Buffer:setTextUndoable(text)
   self:_setAfter()
   self:markSaved()
 end
-
----------------------------------------------------------- low level edit --
 
 function Buffer:rangeText(l1, c1, l2, c2)
   local lines = self.lines
@@ -143,7 +120,6 @@ function Buffer:rangeText(l1, c1, l2, c2)
   return table.concat(t, "\n")
 end
 
--- Replace the range with text. No history, no cursor. Returns the end position of the new text.
 function Buffer:_raw(l1, c1, l2, c2, text)
   local lines = self.lines
   local prefix, suffix = lines[l1]:sub(1, c1), lines[l2]:sub(c2 + 1)
@@ -181,7 +157,6 @@ function Buffer:_restoreCursor(s)
   self.noMerge = true
 end
 
--- set cursor without touching undo merging or selection (internal)
 function Buffer:_setCursorRaw(l, c, keepAnchor)
   l = clamp(l, 1, #self.lines)
   c = clamp(c, 0, #self.lines[l])
@@ -201,7 +176,6 @@ function Buffer:_gid(kind, text)
     and top.after and top.after.l == self.cl and top.after.c == self.cc then
     if kind == "typing" then
       local newC, lastC = charClass(text:byte(1)), charClass(top.new:byte(-1))
-      -- same kind of character merges; so does a space after a word ("hello " is one step)
       if not text:find("\n", 1, true) and (newC == lastC or (newC == "space" and lastC == "word")) then
         return top.group
       end
@@ -213,9 +187,6 @@ function Buffer:_gid(kind, text)
   return self.groupCounter
 end
 
--- Keep the undo history inside its caps (5000 steps, UNDO_MAX_BYTES of text) by dropping the OLDEST WHOLE GROUP at a
--- time. Dropping single entries could cut a grouped edit in half, so one Ctrl+Z would revert only part of it. The newest group
--- is never dropped (so the last edit is always undoable, even when that one group alone is over a cap).
 Buffer.UNDO_MAX_STEPS = 5000
 function Buffer:_trimUndo()
   local st = self.undoStack
@@ -229,7 +200,6 @@ function Buffer:_trimUndo()
   end
 end
 
--- THE edit primitive: replace the range, record history, put the cursor after the new text.
 function Buffer:_edit(l1, c1, l2, c2, text, kind)
   local old = self:rangeText(l1, c1, l2, c2)
   if old == "" and text == "" then return l1, c1 end
@@ -267,8 +237,6 @@ function Buffer:endGroup()
     self.noMerge = true
   end
 end
-
------------------------------------------------------------ undo / redo --
 
 function Buffer:undo()
   local st = self.undoStack
@@ -319,9 +287,6 @@ function Buffer:isModified()
   return (top and top.group or 0) ~= self.savedGroup
 end
 
-------------------------------------------------------- cursor / selection --
-
--- returns l1, c1, l2, c2 (ordered) or nil when nothing is selected
 function Buffer:selection()
   if not self.al or (self.al == self.cl and self.ac == self.cc) then return nil end
   if cmp(self.al, self.ac, self.cl, self.cc) <= 0 then return self.al, self.ac, self.cl, self.cc end
@@ -455,7 +420,6 @@ function Buffer:wordRight(extend)
   self:setCursor(l, c, extend)
 end
 
--- smart Home: first press goes to the first non-blank, second to column 0
 function Buffer:home(extend)
   local first = #self.lines[self.cl]:match("^%s*")
   self:setCursor(self.cl, (self.cc ~= first) and first or 0, extend)
@@ -463,8 +427,6 @@ end
 function Buffer:endKey(extend) self:setCursor(self.cl, #self.lines[self.cl], extend) end
 function Buffer:docStart(extend) self:setCursor(1, 0, extend) end
 function Buffer:docEnd(extend) self:setCursor(#self.lines, #self.lines[#self.lines], extend) end
-
--------------------------------------------------------------------- edits --
 
 function Buffer:deleteSelection()
   local l1, c1, l2, c2 = self:selection()
@@ -486,8 +448,6 @@ function Buffer:insert(text, kind)
   self:_edit(l1, c1, l2, c2, text, kind)
 end
 
--- a character the user typed. Plain characters coalesce into one undo step per "word";
--- a lone closing bracket also triggers an electric re-indent (as one undo step).
 function Buffer:typeChar(t)
   if not t:match("^[%}%)%]]$") then return self:insert(t) end
   self:beginGroup()
@@ -549,7 +509,6 @@ function Buffer:deleteLine()
   self:_setAfter()
 end
 
--- indentation a line SHOULD have, judged from the nearest non-blank line above
 function Buffer:desiredIndent(n)
   local p = n - 1
   while p >= 1 and self.lines[p]:match("^%s*$") do p = p - 1 end
@@ -611,7 +570,6 @@ function Buffer:newline()
   self:endGroup()
 end
 
--- lines touched by the selection (a selection ending at column 0 does not include that last line)
 function Buffer:lineRange()
   local l1, _, l2, c2 = self:selection()
   if not l1 then return self.cl, self.cl end
@@ -619,9 +577,6 @@ function Buffer:lineRange()
   return l1, l2
 end
 
--- shift a position by per-line edits: edits[l] = { at = col, dn = +inserted | -removed }
--- `strict`: for the START of a selection, a position exactly at the insertion point stays put
--- (so indenting a selection that begins at column 0 still selects the whole indented line).
 local function adjustPos(l, c, edits, strict)
   local e = edits[l]
   if not e then return l, c end
@@ -635,7 +590,6 @@ local function adjustPos(l, c, edits, strict)
 end
 
 function Buffer:_applyLineEdits(l1, l2, build)
-  -- build(l) -> at, text_to_insert | at, nil, removeCount   ; returns edits table
   local sel = self:selection()
   local al, ac, cl, cc = self.al, self.ac, self.cl, self.cc
   local edits = {}
@@ -721,7 +675,6 @@ function Buffer:duplicateLine()
     local text = self:rangeText(l1, c1, l2, c2)
     local cl, cc = self.cl, self.cc
     self:_edit(l2, c2, l2, c2, text, "paste")
-    -- select the copy
     local el, ec = self.cl, self.cc
     self.al, self.ac = l2, c2
     self.cl, self.cc = el, ec
@@ -755,8 +708,6 @@ function Buffer:moveLines(dir)
   self:_setAfter()
 end
 
------------------------------------------------------------------ search --
-
 local function matchesIn(line, needle, matchCase, plainInit)
   local out = {}
   local hay, nd = line, needle
@@ -771,8 +722,6 @@ local function matchesIn(line, needle, matchCase, plainInit)
   return out
 end
 
--- opts: backwards, matchCase, noWrap. Searches from the selection end (or start, backwards).
--- Returns l, c1, c2 (c2 exclusive) or nil.
 function Buffer:find(needle, opts)
   opts = opts or {}
   if not needle or needle == "" then return nil end

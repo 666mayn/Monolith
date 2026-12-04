@@ -1,6 +1,3 @@
--- tests/test_code_explorer.lua : smoke test of the Code tool WITH the explorer (draw, Ctrl+B, clicks, opening an exports file).
--- the Code tool's file explorer (suite/explorer.lua) + the exports/ access in suite/glue.lua,
--- against a mocked LOVE over a real temp folder.   texlua tests/test_explorer.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -63,7 +60,6 @@ Code.mousepressed(40, 20 + 24 + 4, 1, 1)   -- row 2 of the explorer
 Code.mousemoved(300, 100); Code.wheelmoved(0, -1); Code.mousereleased(300, 100, 1)
 frame()
 ok("explorer clicks / wheel / drag do not throw", true)
--- clicking an exports file opens it in the editor
 local ex
 for _, t in ipairs({ 1 }) do end
 Code.open("exports:ui/page_texts.lua"); frame()

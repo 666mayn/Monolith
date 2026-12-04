@@ -1,13 +1,3 @@
--- code/search.lua
--- Search across a list of files. PURE LUA over an injected reader.
---
---   local hits, info = Search.run(files, read, "needle", { matchCase = nil, max = 500, maxBytes = 1e6 })
---     files  list of project-relative paths    read(path) -> text | nil
---     hits[i] = { file = "sub/util.lua", line = 3, col = 4 (0-based byte), text = "the whole line, trimmed" }
---     info    = { files = n scanned, truncated = bool, skipped = n unreadable/too big/binary }
---   Search.smartCase(needle) -> true when the needle has an upper-case letter (then it is case sensitive)
---   Search.format(hit) -> "sub/util.lua:3: the line"
-
 local Search = {}
 
 function Search.smartCase(needle) return needle:find("%u") ~= nil end

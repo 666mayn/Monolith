@@ -1,12 +1,3 @@
--- suite/paths.lua
--- require() fix-ups for dropped-in libraries.
---
--- ultimate_ui: its init.lua (and sandbox) ask for "ultimate_ui.ui_state", "ultimate_ui.audio", ...
--- but those files now live in ultimate_ui/src/. This adds a fallback searcher: when
--- "<lib>.<name>" is not found as a file but "<lib>/src/<name>.lua" exists, load that instead.
--- Real files always win (the searcher is installed AFTER Lua's own). Harmless if the template
--- is later fixed. (The proper fix is the MODULES table in ultimate_ui/init.lua.)
-
 local M = {}
 local installed = false
 

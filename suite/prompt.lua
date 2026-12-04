@@ -1,29 +1,8 @@
--- suite/prompt.lua
--- A one-line modal input with an optional filtered list. Pure Lua (no love.*): the shell feeds it
--- keys and gives it a `draw` table + `host` like the code editor's. Used for Ctrl+P (open file),
--- find, go to line, save as.
---
---   local p = Prompt.new{
---     label = "Open file", text = "",
---     items = { "main.lua", ... },          -- optional: shows a fuzzy-filtered list
---     keepOpen = false,                      -- true: Enter does not close it (find-next)
---     selectAll = false,                     -- true: the prefilled text starts highlighted; the first key typed replaces it
---     onChange = function(text) end,
---     onSubmit = function(text, item, mods) end,   -- item = highlighted list entry (or nil); return "keep" to stay open
---     onCancel = function() end,
---     clipboardGet = function() return "" end,
---   }
---   p:keypressed(key, mods)  p:textinput(t)  p:draw(d, host, x, y, w, theme)
---   p:mousepressed(x, y, button, mods)  p:mousemoved(x, y)  p:wheelmoved(dy)
---   Clicking a list row picks it (same as highlighting it and pressing Enter).
---   p.closed becomes true when it is finished; the shell then drops it.
-
 local Prompt = {}
 Prompt.__index = Prompt
 
 local MAX_ROWS = 10
 
--- fuzzy subsequence score, higher is better, nil = no match
 local function score(s, q)
   if q == "" then return 0 end
   local pos, sc, last = 1, 0, 0
@@ -75,7 +54,6 @@ local function changed(self)
   if self.onChange then self.onChange(self.text) end
 end
 
--- drop the last UTF-8 character
 local function popChar(s)
   local i = #s
   while i > 1 and s:byte(i) >= 0x80 and s:byte(i) < 0xC0 do i = i - 1 end
@@ -92,7 +70,6 @@ function Prompt:keypressed(key, mods)
     if self.items and not item and self.text == "" then return true end
     if not self.keepOpen then self:close() end
     if self.onSubmit then
-      -- onSubmit may return "keep" to leave the prompt open for this one submit (Shift+Enter = replace next)
       if self.onSubmit(self.text, item, mods) == "keep" then self.closed = false end
     end
   elseif key == "backspace" then
@@ -118,7 +95,6 @@ function Prompt:textinput(t)
   return true
 end
 
--- index of the list entry under the mouse, or nil (rows are known once drawn)
 function Prompt:rowAt(x, y)
   local r = self.list
   if not r or x < r.x or x >= r.x + r.w or y < r.y or y >= r.y + r.rows * r.rowH then return nil end
@@ -151,7 +127,6 @@ local function utf8len(s)
   return n
 end
 
--- theme: { panel, panelText, dim, accent, selected, caret }
 function Prompt:draw(d, host, x, y, w, theme)
   local lh, cw = host.lineHeight, host.charWidth
   local bw = math.min(w - 40, 40 * cw + 80)
@@ -170,8 +145,6 @@ function Prompt:draw(d, host, x, y, w, theme)
   d.text(self.text, tx, y + 5, theme.panelText)
   d.rect(tx + utf8len(self.text) * cw, y + 5, 2, lh, theme.caret)
 
-  -- keep the highlighted row on screen: window the list around it
-  -- (it only scrolls when the highlight leaves it, so rows stay still under the mouse)
   local first = math.max(self.sel - rows + 1, math.min(self.first or 1, self.sel))
   first = math.max(1, math.min(first, #self.shown - rows + 1))
   self.first = first

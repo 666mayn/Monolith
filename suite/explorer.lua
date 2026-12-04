@@ -1,23 +1,3 @@
--- suite/explorer.lua
--- The Code tool's file explorer: a left sidebar like Godot's FileSystem dock / VS Code's Explorer.
---
---   EXPLORER
---   v MY-PROJECT              the open project (my_projects/<name>/): folders expand, click a file to open it.
---       v scripts             No project open? the projects themselves are listed: click one to open it.
---           player.lua
---       main.lua *            * = unsaved edits
---   v EXPORTS (UI EDITOR)     exports/ : what the UI editor's Ctrl+E / Ctrl+Shift+E wrote. Opens and edits like
---       v ui                  any other file ("exports:ui/main_menu.lua" internally, see suite/glue.lua).
---           main_menu.lua
---
--- Click a folder or a header to fold it, mouse wheel scrolls, drag the right edge to resize.
--- Files that are not text (images, fonts, sounds ...) are listed greyed out and are not opened.
--- The tree is cached and rebuilt by refresh(): the Code tool calls it about every 1.5s, when a project
--- changes and on enter, so files made by Save As or by the UI editor show up on their own.
---
--- Explorer.new{ theme, onOpen(path), onOpenProject(name), onNote(text), isModified(path)->bool,
---               activePath()->path|nil }
-
 local glue = require("suite.glue")
 
 local Explorer = {}
@@ -36,14 +16,11 @@ function Explorer.new(opts)
   }, Explorer)
 end
 
------------------------------------------------------------------------- tree --
-
 local function lower(a, b) return a:lower() < b:lower() end
 
 local function shownDir(name) return name:sub(1, 1) ~= "." and not glue.SKIP_DIRS[name] end
 local function shownFile(name) return name:sub(1, 1) ~= "." or name == ".gitignore" end
 
--- kind: "p" (open project), "x" (exports/), "t" (tools/), "d" (Monolith dev root)
 local ROOTS = {
   p = { list = function(rel) return glue.listFolder(rel) end,  path = function(sub) return sub end },
   x = { list = function(rel) return glue.listExports(rel) end, path = function(sub) return glue.exportPath(sub) end },
@@ -91,7 +68,6 @@ end
 
 function Explorer:refresh()
   local rows = {}
-  -- the open project, or the list of projects when none is open
   if glue.hasProject() then
     addSection(self, rows, "s:p", glue.projectName():upper(), "p", "empty - Ctrl+N, then Save As")
   else
@@ -104,19 +80,14 @@ function Explorer:refresh()
       if #list == 0 then note(rows, 1, "no projects - Ctrl+Shift+N") end
     end
   end
-  -- what the UI editor exported
   addSection(self, rows, "s:x", "EXPORTS (UI EDITOR)", "x", "nothing yet - Ctrl+E in the UI editor")
-  -- user's custom tools/ bin (always available by default)
   addSection(self, rows, "s:t", "TOOLS", "t", "empty - custom tools in tools/")
-  -- Monolith's own codebase (only when Options > Dev Mode > On)
   if glue.isDevMode() then
     addSection(self, rows, "s:d", "MONOLITH (DEV)", "d")
   end
   self.rows = rows
   self:clampScroll()
 end
-
-------------------------------------------------------------------- geometry --
 
 local function rowH() return glue.host.lineHeight + 6 end
 
@@ -150,8 +121,6 @@ local function rowAt(self, x, y)
   if not g or not self:contains(x, y) or y < g[2] + rowH() then return nil end
   return self.rows[math.floor((y - g[2] - rowH() + self.scroll) / rowH()) + 1]
 end
-
------------------------------------------------------------------------- draw --
 
 local EXT_COLOR = {
   lua = { 0.45, 0.65, 1.00, 1 }, json = { 0.95, 0.80, 0.35, 1 }, md = { 0.65, 0.70, 0.80, 1 },
@@ -207,11 +176,8 @@ function Explorer:draw(d, x, y, w, h)
   end
 end
 
------------------------------------------------------------------------- input --
-
 local function toggle(self, key, set) set[key] = (not set[key]) or nil; self:refresh() end
 
--- returns true when the click belonged to the explorer
 function Explorer:mousepressed(x, y, button)
   if not self.open then return false end
   if button == 1 and onEdge(self, x, y) then self.dragging = true; return true end
@@ -229,7 +195,6 @@ function Explorer:mousepressed(x, y, button)
   return true
 end
 
--- returns true while a resize drag is going on
 function Explorer:mousemoved(x, y)
   if self.dragging and self.geom then
     self.width = math.max(MIN_W, math.min(MAX_W, x - self.geom[1]))

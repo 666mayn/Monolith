@@ -1,27 +1,5 @@
--- game.lua : the WORLD of the Monolith demo ("Gem Run").
---
--- main.lua owns the window and wires up the Ultimate UI menus / HUD. This file owns the level: it loads a map made
--- with Monolith's Map tool, moves the player and the enemies, and draws the playfield.
---
---   Game.load()            find + read a map from maps/  ->  level   (or nil, "why not")
---   Game.new(level)        a fresh run on that level     ->  world
---   Game.update(w, dt, dx, dy)     dx / dy = -1, 0 or 1  (where the player is steering)
---   Game.draw(w, x, y, w, h)       draw the playfield inside that rectangle
---
--- What the game reads from the map (everything you can place in the Map tool, Alt+2):
---   player_start             where you begin                      (required)
---   pickup                   a gem; its "amount" prop is the score it is worth
---   enemy_spawn              "enemy" prop = "guard"  -> patrols the waypoints of route "patrol"
---                            "enemy" prop = anything else (say "slime") -> wanders and bounces off walls
---   waypoint                 route = "patrol", order = 1, 2, 3 ...  (the guard walks them in order, then loops)
---   blocks on the player's layer (z of player_start)   walls (unless the tile type is not "solid")
---   blocks one layer below                              the floor
---
--- TRY THIS: change a number in the TUNING block, then press Ctrl+F5 in Monolith to restart the game.
-
 local Game = {}
 
----------------------------------------------------------------- TUNING --
 Game.MAP_PATH     = "maps/demo_level.lua"   -- tried first; otherwise the first map found in maps/
 Game.LIVES        = 3
 Game.PLAYER_SPEED = 4.5     -- tiles per second
@@ -33,10 +11,6 @@ Game.PLAYER_SIZE  = 0.32    -- half width of the player, in tiles (smaller = eas
 local floor, min, max, sqrt = math.floor, math.min, math.max, math.sqrt
 local CHUNK = 16            -- the map format stores blocks in 16 x 16 x 16 chunks
 
------------------------------------------------------------- reading maps --
-
--- Visit every block of a map file as visit(x, y, z, paletteId).
--- A chunk is a run-length list { count, id, count, id, ... } over 4096 cells (x fastest, then y, then z).
 local function eachBlock(map, visit)
   for _, ch in ipairs(map.chunks or {}) do
     local cx, cy, cz, runs = ch[1], ch[2], ch[3], ch[4]
@@ -55,7 +29,6 @@ end
 
 local function key(x, y) return (x + 2048) * 4096 + (y + 2048) end
 
--- map table (what a maps/*.lua file returns) -> level, or nil + reason
 function Game.parse(map)
   if type(map) ~= "table" or map.format ~= "g3d-mapedit" then return nil, "that file is not a Monolith map" end
 
@@ -97,12 +70,10 @@ function Game.parse(map)
       level.patrol[#level.patrol + 1] = { x = e.x, y = e.y, order = p.order or 1, n = #level.patrol }
     end
   end
-  -- waypoints run in "order"; two with the same order keep the order they were placed in
   table.sort(level.patrol, function(a, b) if a.order ~= b.order then return a.order < b.order end return a.n < b.n end)
   return level
 end
 
--- read maps/demo_level.lua (or the first map in maps/) from the game's folder
 function Game.load()
   local fs = love.filesystem
   local path = Game.MAP_PATH
@@ -126,9 +97,6 @@ function Game.load()
   return level
 end
 
-------------------------------------------------------------------- world --
-
--- a fresh run on a level
 function Game.new(level)
   local w = {
     level = level, time = 0, score = 0, lives = Game.LIVES, hurt = 0, status = "playing",
@@ -155,7 +123,6 @@ end
 
 function Game.gemsLeft(w) return #w.gems end
 
--- is a player-sized box centred on (x, y) inside a wall?
 local function blocked(level, x, y, r)
   for _, px in ipairs({ x - r, x + r }) do
     for _, py in ipairs({ y - r, y + r }) do
@@ -165,7 +132,6 @@ local function blocked(level, x, y, r)
   return false
 end
 
--- move one axis at a time, so you slide along walls instead of sticking to them
 local function move(level, o, dx, dy, r, onHit)
   if not blocked(level, o.x + dx, o.y, r) then o.x = o.x + dx elseif onHit then onHit(o) end
   if not blocked(level, o.x, o.y + dy, r) then o.y = o.y + dy elseif onHit then onHit(o) end
@@ -199,7 +165,6 @@ function Game.update(w, dt, dx, dy)
   w.time = w.time + dt
   w.hurt = max(0, w.hurt - dt)
 
-  -- steer (diagonals are not faster)
   local len = sqrt(dx * dx + dy * dy)
   if len > 0 then
     local s = Game.PLAYER_SPEED * dt / len
@@ -207,7 +172,6 @@ function Game.update(w, dt, dx, dy)
     p.fx, p.fy = dx / len, dy / len                         -- which way the player looks (drawing only)
   end
 
-  -- gems
   for i = #w.gems, 1, -1 do
     local g = w.gems[i]
     if (g.x - p.x) ^ 2 + (g.y - p.y) ^ 2 < 0.45 ^ 2 then
@@ -217,7 +181,6 @@ function Game.update(w, dt, dx, dy)
   end
   if #w.gems == 0 and w.gemsTotal > 0 then w.status = "won"; return end
 
-  -- enemies
   for _, e in ipairs(w.enemies) do
     updateEnemy(level, e, dt)
     if w.hurt <= 0 and (e.x - p.x) ^ 2 + (e.y - p.y) ^ 2 < 0.55 ^ 2 then
@@ -229,11 +192,8 @@ function Game.update(w, dt, dx, dy)
   end
 end
 
------------------------------------------------------------------- drawing --
-
 local function shade(c, k, a) return { min(1, c[1] * k), min(1, c[2] * k), min(1, c[3] * k), a or 1 } end
 
--- two eyes on a body centred at (x, y), looking along (fx, fy) (screen y points down, so flip the map's y)
 local function eyes(lg, x, y, r, fx, fy, spread, white, pupil)
   fx, fy = fx or 0, -(fy or -0.3)
   local px, py = -fy, fx                                    -- sideways
@@ -251,14 +211,11 @@ function Game.draw(w, x, y, width, height)
   local ox, oy = x + floor((width - cols * S) / 2), y + floor((height - rows * S) / 2)
   local t = w.time
 
-  -- world -> screen. The map's y axis points UP (like the Map tool), the screen's points down.
   local function sx(wx) return ox + (wx - level.minX) * S end
   local function sy(wy) return oy + (level.maxY + 1 - wy) * S end
 
-  -- a soft drop shadow under the whole playfield
   lg.setColor(0, 0, 0, 0.35); lg.rectangle("fill", ox + S * 0.2, oy + S * 0.25, cols * S, rows * S, S * 0.3)
 
-  -- floor: a quiet checkerboard so movement reads
   for cy = level.minY, level.maxY do
     for cx = level.minX, level.maxX do
       local c = level.floor[key(cx, cy)]
@@ -269,7 +226,6 @@ function Game.draw(w, x, y, width, height)
     end
   end
 
-  -- the guards' patrol route, drawn faintly on the floor
   if #level.patrol > 1 then
     lg.setColor(1, 1, 1, 0.10)
     for i, p in ipairs(level.patrol) do
@@ -282,7 +238,6 @@ function Game.draw(w, x, y, width, height)
     end
   end
 
-  -- decorations (bushes) and walls
   for cy = level.minY, level.maxY do
     for cx = level.minX, level.maxX do
       local k = key(cx, cy)
@@ -304,7 +259,6 @@ function Game.draw(w, x, y, width, height)
     end
   end
 
-  -- gems: glow, shadow, a two-tone cut diamond, a little sparkle
   for i, g in ipairs(w.gems) do
     local bob = math.sin(t * 3 + i) * S * 0.05
     local gx, gy = sx(g.x), sy(g.y) + bob
@@ -318,7 +272,6 @@ function Game.draw(w, x, y, width, height)
     lg.setColor(1, 1, 1, tw * 0.9); lg.circle("fill", gx + r * 0.7, gy - r * 0.8, S * 0.03 + S * 0.03 * tw)
   end
 
-  -- enemies: guards are red armoured squares, slimes are green blobs
   for _, e in ipairs(w.enemies) do
     local ex, ey = sx(e.x), sy(e.y)
     lg.setColor(0, 0, 0, 0.3); lg.ellipse("fill", ex, ey + S * 0.3, S * 0.34, S * 0.11)
@@ -338,7 +291,6 @@ function Game.draw(w, x, y, width, height)
     end
   end
 
-  -- player: blinks (with a red ring) while you are protected after a hit
   if w.hurt <= 0 or floor(t * 10) % 2 == 0 then
     local px, py = sx(w.player.x), sy(w.player.y)
     local r = S * Game.PLAYER_SIZE * 1.25

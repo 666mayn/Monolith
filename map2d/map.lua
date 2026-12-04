@@ -1,8 +1,3 @@
--- Map data model + (de)serialisation. Works without LÖVE (for tools/tests);
--- uses love.filesystem automatically when it is present.
---
--- World is a sparse voxel grid, Z up, one unit per block. Block id 0 is air,
--- ids >= 1 index into map.palette. Blocks live in 16^3 chunks.
 local floor = math.floor
 local BASE = ((...) or ""):match("^(.*%.)[^.]+$") or "" -- "mapedit." when required as mapedit.map
 
@@ -22,7 +17,6 @@ local function ckey(cx, cy, cz)
 end
 Map.chunkKey = ckey
 
--- A new map has ONE tile type: a plain grey "Default". Everything else is made in the editor.
 function Map.defaultPalette()
   return { { name = "Default", color = { 0.55, 0.55, 0.58 }, solid = true } }
 end
@@ -42,8 +36,6 @@ function Map.new(opts)
   }, Map)
 end
 
------------------------------------------------------------------- blocks --
-
 function Map:get(x, y, z)
   local cx, cy, cz = floor(x / CS), floor(y / CS), floor(z / CS)
   local c = self.chunks[ckey(cx, cy, cz)]
@@ -59,7 +51,6 @@ function Map:isSolid(x, y, z)
 end
 
 function Map:markDirty(cx, cy, cz, lx, ly, lz)
-  -- also dirty neighbours when the block touches a chunk border (faces + AO)
   local xs = { 0 }
   if lx == 0 then xs[#xs + 1] = -1 elseif lx == CS - 1 then xs[#xs + 1] = 1 end
   local ys = { 0 }
@@ -76,7 +67,6 @@ function Map:markDirty(cx, cy, cz, lx, ly, lz)
   end
 end
 
--- Returns true if something changed.
 function Map:set(x, y, z, id)
   id = id or 0
   if x <= -LIMIT or x >= LIMIT or y <= -LIMIT or y >= LIMIT or z <= -LIMIT or z >= LIMIT then
@@ -110,7 +100,6 @@ function Map:set(x, y, z, id)
   return true
 end
 
--- Fill the inclusive box. Returns the number of cells changed.
 function Map:fillBox(x1, y1, z1, x2, y2, z2, id)
   if x1 > x2 then x1, x2 = x2, x1 end
   if y1 > y2 then y1, y2 = y2, y1 end
@@ -135,7 +124,6 @@ function Map:eachBlock(fn)
   end
 end
 
--- minx,miny,minz,maxx,maxy,maxz (inclusive block coords) or nil when empty
 function Map:bounds()
   local x1, y1, z1, x2, y2, z2
   self:eachBlock(function(x, y, z)
@@ -157,7 +145,6 @@ function Map:clear()
   self.chunks, self.count = {}, 0
 end
 
--- Does the axis-aligned box overlap any solid block? (handy for game code)
 function Map:boxHitsSolid(x1, y1, z1, x2, y2, z2)
   for z = floor(z1), floor(z2 - 1e-6) do
     for y = floor(y1), floor(y2 - 1e-6) do
@@ -169,17 +156,12 @@ function Map:boxHitsSolid(x1, y1, z1, x2, y2, z2)
   return false
 end
 
--- Ray through the solid blocks; returns hx,hy,hz,nx,ny,nz,dist or nil.
 function Map:raycast(ox, oy, oz, dx, dy, dz, maxDist)
   local R = require(BASE .. "raycast")
   local len = math.sqrt(dx * dx + dy * dy + dz * dz)
   return R.voxel(ox, oy, oz, dx / len, dy / len, dz / len, maxDist or 256,
     function(x, y, z) return self:isSolid(x, y, z) end)
 end
-
----------------------------------------------------------------- entities --
--- Entity: { id, type, name, x, y, z, yaw (degrees), props = {k=v} }
--- Every mutator records into the open history transaction (if any).
 
 function Map:_insertEntity(e, index)
   table.insert(self.entities, index or (#self.entities + 1), e)
@@ -221,7 +203,6 @@ end
 
 function Map:setEntityField(e, key, value)
   if type(value) == "number" then
-    -- inf / NaN cannot be saved (they come back as 0) and would poison the camera maths
     if value ~= value or value == math.huge or value == -math.huge then return end
     if key == "x" or key == "y" or key == "z" then value = math.max(-LIMIT + 1, math.min(LIMIT - 1, value)) end
   end
@@ -256,8 +237,6 @@ function Map:firstEntity(typeName)
     if e.type == typeName then return e end
   end
 end
-
----------------------------------------------------------- serialisation --
 
 local function num(v)
   if v == floor(v) and v > -1e15 and v < 1e15 then return string.format("%d", v) end
@@ -296,7 +275,6 @@ function Map:serialize()
   end
   add("  },\n")
 
-  -- chunks: run-length encoded {count, id, count, id, ...} over idx 0..4095
   local keys = {}
   for k in pairs(self.chunks) do keys[#keys + 1] = k end
   table.sort(keys)
@@ -343,7 +321,6 @@ function Map:serialize()
   return table.concat(out)
 end
 
--- Evaluate a Lua source string with an empty environment (data only).
 local function sandboxLoad(str, chunkname)
   if setfenv then -- Lua 5.1 / LuaJIT (what LÖVE ships)
     local f, err = loadstring(str, chunkname)
@@ -357,7 +334,6 @@ end
 local function isnum(v) return type(v) == "number" and v == v end
 local function isfinite(v) return type(v) == "number" and v == v and v > -math.huge and v < math.huge end
 local function isint(v) return isfinite(v) and v == math.floor(v) end
--- a finite number, or `def` (a map file can hold 1e999 = inf, which the file format cannot write back)
 local function fin(v, def) v = tonumber(v); if isfinite(v) then return v end return def end
 local function clampCoord(v) return math.max(-LIMIT + 1, math.min(LIMIT - 1, v)) end
 
@@ -367,12 +343,9 @@ local MAX_LOAD_STEPS = 2e7              -- VM instructions a map file may run wh
 function Map.deserialize(str, name)
   if type(str) ~= "string" then return nil, "not a map file" end
   if #str > Map.MAX_FILE_BYTES then return nil, "map file is too large" end
-  -- precompiled bytecode (starts with ESC) is not verified by LuaJIT: only ever load text
   if str:byte(1) == 27 then return nil, "not a " .. FORMAT .. " file (binary chunk refused)" end
   local f, err = sandboxLoad(str, "=" .. (name or "map"))
   if not f then return nil, err end
-  -- a data file has no loops worth millions of steps: stop "while true do end" instead of freezing the editor
-  -- LuaJIT compiles a hot loop into a trace that count hooks never see, so the JIT is off while the file runs.
   local dbg = rawget(_G, "debug")
   local jit = rawget(_G, "jit")
   local jitWasOn = jit and jit.status and jit.status() and jit.off and jit.on
@@ -470,11 +443,6 @@ function Map.deserialize(str, name)
   return m
 end
 
------------------------------------------------------------------- files --
-
--- Optional I/O backend. A host (the Monolith Map tool) sets Map.io = { read = fn(path) -> text | nil, err,
--- write = fn(path, text) -> true, where | false, err } so maps are read/written inside ITS project folder.
--- Left nil, the love.filesystem / io.open behaviour below is used unchanged.
 Map.io = nil
 
 function Map.readFile(path)
@@ -495,12 +463,8 @@ function Map.readFile(path)
   return nil, "cannot read " .. path
 end
 
--- While developing (running unfused from a folder) save straight into the
--- project directory so the game picks the file up. Falls back to LÖVE's save
--- directory. Returns ok, where-it-went-or-error.
 Map.writeToSource = true
 
--- make the folder of `full` (an absolute path) if it is missing. Plain os.execute, so no extra library is needed.
 local function ensureDir(full)
   local dir = full:match("^(.*)[/\\][^/\\]*$")
   if not dir or dir == "" then return end
@@ -510,10 +474,6 @@ local function ensureDir(full)
   pcall(os.execute, win and ('mkdir "' .. dir:gsub("/", "\\") .. '" >nul 2>nul') or ('mkdir -p "' .. dir .. '"'))
 end
 
--- The plain (no Map.io) fallbacks used to open the real file with "wb", which empties it before the new text is
--- written. Same idea as the editor's atomic save: write a sibling temp file, check its size, then rename it over the target.
--- The target is left alone on any failure, and a FOLDER at the target is never moved aside.
--- Returns true | false, err, opened  (opened = the temp file could be created, i.e. the folder is writable at all).
 local function plainWrite(full, str)
   local tmp = full .. ".monolith-tmp"
   local f, err = io.open(tmp, "wb")
@@ -527,7 +487,6 @@ local function plainWrite(full, str)
   if chk then chk:close() end
   if size ~= #str then os.remove(tmp); return false, "write failed (disk full?)", true end
   if os.rename(tmp, full) then return true end
-  -- Windows will not rename over an existing file: move the old one aside, swap, restore on failure (regular files only)
   local probe, isFile = io.open(full, "rb"), false
   if probe then local a, e = probe:read(1); isFile = not (a == nil and e ~= nil); probe:close() end
   if isFile then
@@ -546,7 +505,6 @@ function Map.writeFile(path, str)
   if type(path) ~= "string" or path == "" then return false, "no path to write" end
   if type(str) ~= "string" then return false, "nothing to write" end
   if Map.io and Map.io.write then return Map.io.write(path, str) end
-  -- the plain fallbacks below write to a real path: never one that climbs out of its folder
   if ("/" .. path:gsub("\\", "/") .. "/"):find("/%.%./") then return false, "that path is not allowed" end
   if love and love.filesystem then
     if Map.writeToSource and not love.filesystem.isFused() then
@@ -557,7 +515,6 @@ function Map.writeFile(path, str)
         local ok, err, opened = plainWrite(full, str)
         if ok then return true, full end
         if opened then return false, err end     -- the folder is writable but the write failed: say so (as before)
-        -- else the project folder cannot be written at all: fall through to LOVE's save folder (as before)
       end
     end
     local dir = path:match("^(.*)/[^/]*$")

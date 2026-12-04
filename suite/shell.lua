@@ -1,58 +1,3 @@
--- suite/shell.lua
--- The Monolith app shell: owns the window, forwards every LÖVE callback to the active tool, draws
--- the tool bar / status bar / toasts / modal prompt, and keeps one broken tool from taking the
--- whole suite down.
---
--- TOOL CONTRACT  (a table; every field except id/title is optional)
---   id, title        "code", "Code"
---   fullscreen       true: the tool gets the whole window and the shell draws no bars
---   load(shell)      once at startup
---   enter(shell)     tool becomes active          leave()   tool stops being active
---   layout(x,y,w,h)  the area the tool owns (on enter and on every resize)
---   update(dt)       draw(x,y,w,h)
---   keypressed(key, scancode, isrepeat, mods)   keyreleased(key)   textinput(text)
---   mousepressed(x,y,button,presses)   mousereleased(x,y,button)   mousemoved(x,y,dx,dy)
---   gamepadpressed(joystick, button)   wheelmoved(dx,dy)   resize(w,h)   filedropped(file)
---   status() -> string   shown in the status bar
---   projectChanged(root, keep) another project was opened (Shell.openProject): drop anything cached from the
---                        old one. Unsaved work that belongs to no project yet (and `keep`) must survive.
---   blocksSwitch(keep) -> bool  unsaved work that belongs to the open project (default: dirty())
---   dirty()  -> bool     unsaved work: tool-bar marker, and the window asks before closing
---   fullscreenChanged(on) the window went fullscreen / windowed (the Monolith settings menu, or any tool): keep your own copy of that state in sync
---   POP-OUT WINDOWS (suite/popout.lua): any tool can leave the main window and live in its own window, on any monitor,
---   with NO extra code - a window only ever runs the tool it owns. Optional, for tools that want to carry their state:
---   snapshot() -> plain table, restore(table)   the tool's view state (open files, the map being edited ...), moved
---                        to the new window when it pops out and back when it docks. A tool WITHOUT snapshot() is refused a
---                        pop-out (with a toast) while it holds unsaved work, so nothing is ever lost.
---                        restore() may be called BEFORE enter() (a new tool window) - it must not need the tool to be active.
---   reloadOptions()      the options file was changed in another window: re-read it.
---   remote = { open = true }  methods another window may run here with shell.callTool(id, "open", arg) (plain-data args).
---   window = { width = 1100, height = 700 }   the size of its window on first pop-out.
---   projectChanged / reloadOptions / fullscreenChanged also reach a tool that lives in another window (keep any
---   cached data of the open project current); nothing else does (no update / draw / input / enter / leave).
--- Every call is wrapped: an error marks the tool as "faulted" (traceback shown in its panel,
--- retried when you switch back to it) instead of crashing the app.
---
--- SHELL API FOR TOOLS (besides toast / prompt / switch / back / openProject ...)
---   shell.unsaved(exceptId) -> { titles }   tools holding unsaved project work, in EVERY window (Build uses it)
---   shell.callTool(id, method, ...)         run a `remote` method of a tool in whichever window owns it (no return value
---                                           when it lives in another window)
---   shell.broadcast(name, data)             an event for every OTHER window (plain data)     shell.listen(name, fn(data, from))
---   shell.windowed(id) -> bool              is the tool in its own window right now?
---   shell.back()  leaves the tool; in a tool window it brings the tool back to the main window instead.
---
--- SHELL KEYS   Ctrl+Shift+O      open a project
---              Ctrl+,            Monolith settings (same as clicking MONOLITH, top right)
---              Alt+W             pop the active tool out into its own window / bring it back (also: the little window
---                                icon on each tool tab, middle-click a tab, or the Monolith settings menu).
---                                In a tool window: Alt+W (or the X, or closing the window) returns the tool.
---              Fullscreen has NO hotkey: F11 / F1..F12 / Alt+Enter all belong to the active tool (the UI
---              editor uses F11 for edit mode and F1 for its help). Toggle it in the Monolith settings menu.
---              Monolith starts fullscreen; `love . --windowed` opts out. Tool windows are never fullscreen at start.
--- STARTUP      blank: no project open. love . --project=<name> opens one of your projects.
---              Projects live in <Monolith folder>/my_projects/ (see suite/glue.lua); nothing else can be opened.
---              A tool window is the same program started with --md-child=<tool> (suite/popout.lua does that).
-
 local glue = require("suite.glue")
 local paths = require("suite.paths")
 local Prompt = require("suite.prompt")
@@ -86,7 +31,6 @@ Shell.theme = {
   dim = { 0.50, 0.54, 0.62, 1 },
   error = { 0.95, 0.40, 0.40, 1 },
   ok = { 0.45, 0.85, 0.55, 1 },
-  -- prompt
   panel = { 0.13, 0.145, 0.19, 1 },
   panelText = { 0.90, 0.92, 0.97, 1 },
   accent = { 0.35, 0.55, 0.95, 1 },
@@ -99,10 +43,7 @@ local function barH() return glue.host.lineHeight + 8 end
 
 local function isChild() return popout ~= nil and popout:isChild() end
 local function away(tool) return popout ~= nil and tool ~= nil and popout:away(tool.id) end
--- the active tool owns the whole window (no bars)? Not while it is away in another window: the placeholder needs the bars.
 local function fullActive() return active ~= nil and active.fullscreen == true and not away(active) end
-
------------------------------------------------------------------- registry --
 
 function Shell.register(tool)
   assert(tool.id and tool.title, "tool needs id and title")
@@ -126,11 +67,6 @@ function Shell.prompt(opts)
   return prompt
 end
 
----------------------------------------------------------------- fullscreen --
-
--- Monolith is a fullscreen app: conf.lua asks for it and Shell.load() makes sure of it. This is the ONE
--- place that changes the window mode, so every tool (and the UI template's FULLSCREEN row) hears about it.
--- (A tool window is a normal window and stays one until its own settings menu says otherwise.)
 local function windowApi() return love.window and love.window.setFullscreen and love.window end
 
 function Shell.isFullscreen()
@@ -151,8 +87,6 @@ end
 
 function Shell.toggleFullscreen() return Shell.setFullscreen(not Shell.isFullscreen()) end
 
------------------------------------------------------------- fault isolation --
-
 local function resetGraphics()
   local g = love.graphics
   pcall(g.origin)
@@ -163,7 +97,6 @@ local function resetGraphics()
   if g.setDepthMode then pcall(g.setDepthMode, "always", false) end
 end
 
--- call tool[name](...) with errors trapped. Returns ok, result
 local function callRaw(tool, name, ...)
   local fn = tool[name]
   if not fn or tool.fault then return false end
@@ -177,9 +110,6 @@ local function callRaw(tool, name, ...)
   return false
 end
 
--- A tool lives in ONE window. While another window owns it, this window never updates, draws or feeds input to
--- its copy (there must never be two live editors of the same thing) - except for the calls that keep the
--- cached data of the open project / the options current.
 local PASS = { load = true, projectChanged = true, reloadOptions = true, fullscreenChanged = true, refreshFont = true }
 function call(tool, name, ...)
   if popout and not PASS[name] and popout:away(tool.id) then return false end
@@ -187,10 +117,6 @@ function call(tool, name, ...)
 end
 Shell.call = call
 
--- unsaved work of a tool, wherever it lives (another window reports it through the shared store)
--- A tool that crashed (tool.fault) can no longer be asked, but whatever it held when it last answered is still
--- unsaved as far as anyone knows: report that instead of "clean", so a crash never lets the quit guard or a
--- project switch wave unsaved work through. The answer is remembered per tool and per question.
 local lastAnswer = setmetatable({}, { __mode = "k" })
 local function ask(tool, method, keep)
   local ok, d = call(tool, method, keep)
@@ -206,7 +132,6 @@ local function toolDirty(tool, method, keep)
   return ask(tool, method or "dirty", keep)
 end
 
--- unsaved work that belongs to the open project (blocksSwitch), wherever the tool lives
 local function toolBlocks(tool, keep)
   if popout and popout:away(tool.id) then return popout:isBlocking(tool.id) end
   return ask(tool, tool.blocksSwitch and "blocksSwitch" or "dirty", keep)
@@ -217,15 +142,12 @@ local function layout()
   call(active, "layout", Shell.contentRect())
 end
 
--- the rectangle a tool owns right now
 function Shell.contentRect()
   local w, h = love.graphics.getDimensions()
   if fullActive() then return 0, 0, w, h end
   local bh = barH()
   return 0, bh, w, math.max(0, h - 2 * bh)
 end
-
-------------------------------------------------------------------- project --
 
 local function updateTitle()
   local t = "Monolith"
@@ -234,7 +156,6 @@ local function updateTitle()
   love.window.setTitle(t)
 end
 
--- titles of the tools holding unsaved work (in any window)
 local function unsavedTools()
   local dirty = {}
   for _, tool in ipairs(tools) do
@@ -243,7 +164,6 @@ local function unsavedTools()
   return dirty
 end
 
--- titles of the tools holding unsaved work that belongs to the open project
 local function blockers(keep)
   local out = {}
   for _, tool in ipairs(tools) do
@@ -252,7 +172,6 @@ local function blockers(keep)
   return out
 end
 
--- for the Build tool: who has unsaved project work (everywhere), except `exceptId`
 function Shell.unsaved(exceptId)
   local out = {}
   for _, tool in ipairs(tools) do
@@ -261,7 +180,6 @@ function Shell.unsaved(exceptId)
   return out
 end
 
--- Can project `name` be opened now? true, or false + the reason. `keep`: a document that is moving there.
 function Shell.canOpenProject(name, keep)
   if name and name == glue.projectName() then return true end
   local dirty = blockers(keep)
@@ -271,8 +189,6 @@ function Shell.canOpenProject(name, keep)
   return true
 end
 
--- Open the project called `name` and tell every tool (and every window). Returns true, or false + the reason
--- (also shown as a toast unless quiet).
 function Shell.openProject(name, quiet, keep)
   local function fail(msg)
     if not quiet then Shell.toast(msg, 5, "error") end
@@ -292,7 +208,6 @@ function Shell.openProject(name, quiet, keep)
   return true
 end
 
--- another window opened a project: follow it. (Unsaved work that blocks a switch was already checked by that window.)
 local function followProject(name)
   if childBoot then return end                      -- a starting tool window reads the project itself, in finishChildLoad
   if name == glue.projectName() then return end
@@ -307,7 +222,6 @@ local function followProject(name)
   Shell.toast("Project: " .. tostring(glue.projectName() or "none"), 3, "ok")
 end
 
--- a prompt that only accepts the name of an existing project
 function Shell.pickProject(label, onPick)
   local projects = glue.listProjects()
   if #projects == 0 then Shell.toast("No projects yet - File > New Project makes one", 4, "error"); return end
@@ -321,12 +235,10 @@ function Shell.pickProject(label, onPick)
   for i, e in ipairs(p.shown) do if e.item == glue.projectName() then p.sel = i end end
 end
 
--- Ctrl+Shift+O
 function Shell.openProjectPrompt()
   Shell.pickProject("Open project", function(name) Shell.openProject(name) end)
 end
 
--- ask for a name, create the folder and open it. then(name) runs afterwards. `keep`: see openProject.
 function Shell.newProjectPrompt(after, keep)
   local ok, why = Shell.canOpenProject(nil, keep)
   if not ok then Shell.toast(why, 5, "error"); return end
@@ -342,21 +254,17 @@ function Shell.newProjectPrompt(after, keep)
   }
 end
 
--- a dropped folder opens only when it IS one of the projects
 function Shell.directorydropped(path)
   local name, rel = glue.locate(path)
   if name and rel == "" then Shell.openProject(name)
   else Shell.toast("Only folders inside your Monolith projects folder can be opened", 5, "error") end
 end
 
------------------------------------------------------------------- switching --
-
 function Shell.switch(id)
   local tool = byId[id]
   if not tool or tool == active then return false end
   if tool.popoutOnly and not isChild() then return false end
   if isChild() and id ~= popout:ownTool() then
-    -- a tool window only ever shows its own tool: ask the main window to show the other one
     popout:requestSwitch(id)
     Shell.toast(("%s is shown in the main window"):format(tool.title), 2)
     return false
@@ -381,8 +289,6 @@ function Shell.back()
   if previous then Shell.switch(previous.id) elseif tools[1] then Shell.switch(tools[1].id) end
 end
 
------------------------------------------------------------- pop-out windows --
-
 function Shell.windowed(id)
   local tool = byId[id]
   if not popout or not tool then return false end
@@ -397,7 +303,6 @@ local function whyNot()
   return popout.why or "Pop-out windows are not available here"
 end
 
--- Open a tool in its own window (main window only). Returns true, or false + the reason (also toasted).
 function Shell.popOut(id)
   local tool = byId[id]
   if not tool then return false, "unknown tool" end
@@ -411,7 +316,6 @@ function Shell.popOut(id)
   return true
 end
 
--- Bring a tool's window back into the main window (main window only).
 function Shell.dock(id)
   if not popout or isChild() then return false, "not in the main window" end
   local ok, why = popout:dock(id)
@@ -424,12 +328,10 @@ function Shell.dockAll()
   popout:dockAll()
 end
 
--- A tool window asks to close (X, Alt+W, EXIT): the tool goes back to the main window. See Shell.quit.
 function Shell.closeWindow()
   if isChild() then love.event.quit() end
 end
 
--- Alt+W / the tab icon / middle click / settings: pop the tool out, or bring it back.
 function Shell.toggleWindow(id)
   id = id or (active and active.id)
   if not id or not byId[id] then return false end
@@ -445,7 +347,6 @@ function Shell.toggleWindow(id)
   return (Shell.dock(id))
 end
 
--- Run a tool method (one the tool lists in `remote`) in whichever window owns the tool.
 function Shell.callTool(id, method, ...)
   local tool = byId[id]
   if not tool or type(method) ~= "string" or not (tool.remote and tool.remote[method]) then return false end
@@ -460,7 +361,6 @@ function Shell.listen(name, fn)
   return function() end
 end
 
--- the main window: send the dirty / blocks flags of every tool this window owns, about 6 times a second
 local function syncFlags(dt)
   if not popout or not popout.store or not popout:isReady() then return end
   flagT = flagT - dt
@@ -474,7 +374,6 @@ local function syncFlags(dt)
   end
 end
 
--- The main window opened the other windows' tools: what to do with the tool when its window opens / closes.
 local function onChanged(id, status)
   local tool = byId[id]
   if not tool then return end
@@ -496,7 +395,6 @@ local function onChanged(id, status)
   updateTitle()
 end
 
--- a tool window finished starting: the main window answered. Project first (the tools read files from it).
 local function finishChildLoad(snap)
   if not childBoot then return end
   childBoot = nil
@@ -525,7 +423,6 @@ local function startPopout(args)
   popout = nil
   local okRequire, Popout = pcall(require, "suite.popout")
   if not okRequire then print("[monolith] pop-out windows are off: " .. tostring(Popout)); return end
-  -- the game arguments, plus LÖVE's global `arg` (a tool window is recognised by --md-child=<tool>)
   local merged = {}
   for _, a in ipairs(args or {}) do merged[#merged + 1] = a end
   local global = rawget(_G, "arg")
@@ -563,11 +460,9 @@ local function startPopout(args)
   end
   popout = obj
   popout:onProject(followProject)
-  -- options changed in another window (Code > Options): re-read them here
   popout:listen("settings", function()
     for _, tool in ipairs(tools) do call(tool, "reloadOptions") end
   end)
-  -- "GOT IT" on a hint card in one window puts the hint away in every window
   popout:listen("hint", function(data)
     if type(data) == "table" and type(data.id) == "string" then glue.hintState(data.id).dismissed = true end
   end)
@@ -581,12 +476,6 @@ local function startPopout(args)
   end
 end
 
------------------------------------------------------------- monolith settings --
-
--- The dropdown under the MONOLITH label. These are settings of the Monolith editor itself, NOT of the
--- Ultimate_UI template (that has its own settings pages). Rows are data: add one here and it shows up.
---   { label (string | function), value() -> string, toggle(), hidden() -> bool (optional), action = true (optional) }
--- A row marked `action` runs something instead of flipping a value; its menu closes afterwards.
 local function windowsOpen()
   local n = 0
   if popout and not isChild() then for _, t in ipairs(tools) do if popout:away(t.id) then n = n + 1 end end end
@@ -642,35 +531,27 @@ function Shell.toggleSettings() if settings.open then Shell.closeSettings() else
 
 local function inRect(r, x, y) return r ~= nil and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
 
--- which settings row is under (x, y)? nil when none
 local function settingsRowAt(x, y)
   for i, r in ipairs(settings.rows) do if inRect(r, x, y) then return i end end
 end
-
-------------------------------------------------------------------- lifecycle --
 
 function Shell.load(args)
   paths.install()
   glue.setFontSize(glue.DEFAULT_SIZE)
   love.graphics.setBackgroundColor(T.bg)
 
-  -- pop-out windows: the bridge between this window and the others (nil = feature off, nothing else changes)
   startPopout(args)
 
   if isChild() then
-    -- A tool window. It shows the tool of the main window's snapshot as soon as the main window answers
-    -- (popout.lua calls finishChildLoad from update); until then there is nothing to show.
     childBoot = { since = 0 }
     love.window.setTitle("Monolith - " .. titleOf(popout:ownTool()) .. " window")
     return
   end
 
-  -- fullscreen by default (conf.lua asks for it; this also covers a conf that was edited or overridden)
   local windowed = false
   for _, a in ipairs(args or {}) do if a == "--windowed" then windowed = true end end
   if not windowed and windowApi() and not Shell.isFullscreen() then Shell.setFullscreen(true) end
 
-  -- Monolith starts blank. --project=<name> opens one of the projects.
   local wanted, wantedProject
   for _, a in ipairs(args or {}) do
     wanted = wanted or a:match("^%-%-tool=(.+)$")
@@ -684,18 +565,15 @@ function Shell.load(args)
   end
   if popout then popout:setProject(glue.projectName()) end
 
-  -- the project must be known before the tools load: they read files from it
   for _, tool in ipairs(tools) do call(tool, "load", Shell) end
   Shell.switch((wanted and byId[wanted] and wanted) or (tools[1] and tools[1].id))
   if startupNote then Shell.toast(startupNote, 6, "error")
   elseif glue.hasProject() then Shell.toast("Project: " .. glue.projectName(), 3.5)
   else Shell.toast("File > New Project to start, or Ctrl+O to open one", 4) end
 
-  -- windows that were open when Monolith last closed (Monolith settings > Reopen windows on start)
   if popout then popout:restoreWindows() end
 end
 
--- what must keep running even when no tool does: toast / quit timers and the bridge to the other windows
 local function shellTick(dt)
   if toast.left > 0 then toast.left = toast.left - dt end
   if quitArmed > 0 then quitArmed = quitArmed - dt end
@@ -715,7 +593,6 @@ function Shell.update(dt)
   if active then call(active, "update", dt) end
 end
 
--- A frame while the window is being resized (suite/resizefreeze.lua): tools are frozen, only the shell ticks.
 function Shell.updateFrozen(dt) shellTick(dt) end
 
 function Shell.resize(w, h)
@@ -723,18 +600,13 @@ function Shell.resize(w, h)
   if active then call(active, "resize", w, h) end
 end
 
--- A tool window is closing (X, Alt+W, EXIT, or the main window asked): the tool's state goes back to the main window.
--- Returns true to keep the window open (unsaved work that cannot travel: close again to discard it).
 local function quitChild()
   if forceQuit then popout:finishChild(nil); return false end           -- the main window is gone: nothing to hand back
   local own = byId[popout:ownTool()]
   if not own or childBoot then popout:finishChild(nil); return false end
   local snap, why = popout:takeSnapshot(own.id)
   if snap == false then
-    -- unsaved work that has no way to reach the main window
     if popout.closeAsked then
-      -- The main window asked for the tool back ("Bring back", Dock all windows). Never discard work on someone
-      -- else's say-so: stay open and tell the main window, which stops waiting for this window to leave.
       popout:refuseClose(why)
       Shell.toast(why .. " - the main window asked for this tool back", 6, "error")
       return true
@@ -761,8 +633,6 @@ function Shell.quit()
   return true
 end
 
------------------------------------------------------------------------- draw --
-
 local function drawFault(d, tool, x, y, w, h)
   d.rect(x, y, w, h, T.bg)
   d.text(("Tool '%s' crashed"):format(tool.title), x + 16, y + 12, T.error)
@@ -777,7 +647,6 @@ local function overClose(x, y)
   return r ~= nil and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4]
 end
 
--- a little "window leaving the window": filled while the tool is in its own window
 local ICON = 14
 local function drawWindowIcon(d, x, y, on, col)
   d.frame(x, y + 4, 10, 9, col, 1)
@@ -823,14 +692,11 @@ local function drawBars(d, w, h)
       x = x + tw + 4
     end
   end
-  -- close button in the very corner, MONOLITH to its left
   local cw = math.floor(bh * 1.5)
   closeBtn = { w - cw, 0, cw, bh }
   local hover = overClose(mx, my)
   if hover then d.rect(w - cw, 0, cw, bh, T.error) end
   d.text("X", w - cw + math.floor((cw - glue.textWidth("X")) / 2), (bh - host.lineHeight) / 2, hover and T.caret or T.text)
-  -- MONOLITH is a button: it opens the Monolith settings dropdown
-  -- (this label alone is drawn in the "brand" font slot: Bold Pixels, whatever the Suite Font is)
   local label = "MONOLITH  v"
   local prevFont = glue.useFont("brand")
   local lw = glue.textWidth(label) + 16
@@ -864,7 +730,6 @@ local function button(d, r, label, hot)
   d.text(label, r[1] + math.floor((r[3] - glue.textWidth(label)) / 2), r[2] + math.floor((r[4] - glue.host.lineHeight) / 2), T.panelText)
 end
 
--- what the main window shows instead of a tool that lives in its own window
 local function drawAway(d, tool, x, y, w, h)
   d.rect(x, y, w, h, T.bg)
   local st = popout:status(tool.id)
@@ -972,9 +837,6 @@ function Shell.draw()
   end
 end
 
------------------------------------------------------------------------- input --
-
--- typing sounds belong to the Code and Map tools only (the UI tool has its own sounds)
 local function sfxTool() return active and (active.id == "code" or active.id == "map") end
 
 local function pruneprompt() if prompt and prompt.closed then prompt = nil end end
@@ -988,10 +850,7 @@ function Shell.keypressed(key, sc, isrepeat)
     pruneprompt()
     return
   end
-  -- NO fullscreen hotkey: F11, F1..F12 and Alt+Enter are never taken here, they belong to the tool
-  -- (the UI editor's F11 = edit mode, F1 = help). Fullscreen lives in the Monolith settings menu.
   if settings.open then
-    -- the dropdown is modal-lite: Esc / Ctrl+, close it, Enter / Space flip the highlighted row (or the first)
     if key == "escape" or (mods.ctrl and key == ",") then Shell.closeSettings(); return end
     if (key == "return" or key == "kpenter" or key == "space") and not isrepeat then
       local row = (settings.shown[settings.hover or 1])
@@ -1034,7 +893,6 @@ end
 
 function Shell.mousepressed(x, y, button, presses)
   if childBoot then return end
-  -- works even while a prompt is open. love.event.quit() goes through Shell.quit(), so unsaved work still warns
   if button == 1 and overClose(x, y) then love.event.quit(); return end
   if prompt then
     prompt:mousepressed(x, y, button, glue.mods())
@@ -1069,7 +927,6 @@ function Shell.mousepressed(x, y, button, presses)
     end
     return
   end
-  -- the placeholder of a tool that lives in another window
   if active and away(active) and button == 1 and inContent(x, y) then
     if inRect(awayBtns.bring, x, y) then Shell.dock(active.id)
     elseif inRect(awayBtns.focus, x, y) then popout:focus(active.id) end
@@ -1078,7 +935,6 @@ function Shell.mousepressed(x, y, button, presses)
   if active and inContent(x, y) then call(active, "mousepressed", x, y, button, presses or 1) end
 end
 
--- moves and releases always reach the active tool so drags that leave the content area still end
 function Shell.mousereleased(x, y, button)
   if active and not prompt and not settings.open then call(active, "mousereleased", x, y, button) end
 end
@@ -1096,20 +952,17 @@ function Shell.wheelmoved(dx, dy)
   if fullActive() or inContent(x, y) then call(active, "wheelmoved", dx, dy) end
 end
 
--- a real controller reaches the active tool (the UI editor's menus take it)
 function Shell.gamepadpressed(joystick, button)
   if prompt or settings.open then return end
   if active then call(active, "gamepadpressed", joystick, button) end
 end
 
--- dropped files go to the active tool if it takes them, otherwise to the Code tool
 function Shell.filedropped(file)
   if file == nil then return end
   if active and active.filedropped and not away(active) then call(active, "filedropped", file); return end
   local code = byId.code
   if not code then return end
   if away(code) then
-    -- the Code tool lives in another window (or this is a tool window): the other window opens it by path
     if popout and code.remote and code.remote.open then
       local name = file:getFilename()
       if name and name ~= "" then popout:callIn("code", "openDropped", { name }) end

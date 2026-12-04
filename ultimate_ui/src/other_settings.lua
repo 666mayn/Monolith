@@ -1,19 +1,3 @@
--- other_settings.lua
--- Single source of truth for the misc config/sound toggles exposed under
--- Settings -> Other (see ui/other_settings_menu.lua). Same shape as
--- keybinds.lua/controller.lua: pure data + a generic click-to-cycle
--- mechanism, no drawing code.
---
--- Each row here drives one field on another module's config table
--- (config.lua's fields, audio.lua's volumes). Rows write directly via
--- configRef/configField unless a `setter` function is given, in which case
--- that's called instead (used when the target module needs to clamp the
--- value and/or push it somewhere live, e.g. audio.setMusicVolume() also
--- updates the currently-playing track).
---
--- ADDING A ROW is just one more entry in ROW_DEFS; the menu and persistence
--- code below don't need to change. Replace the examples with your own.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 local config = require(ROOT .. ".config")
@@ -60,8 +44,6 @@ local ROW_DEFS = {
         defaultIndex = 3, -- "NORMAL"
     },
     {
-        -- Example of a plain config field. Multiply your shake magnitude by
-        -- config.screenShakeIntensity (0 disables it).
         id = "screen_shake",
         label = "SCREEN SHAKE",
         type = "cycle",
@@ -76,7 +58,6 @@ local ROW_DEFS = {
         defaultIndex = 3, -- "NORMAL"
     },
     {
-        -- Example of a boolean toggle read by ui/hud.lua's drawFPS().
         id = "show_fps",
         label = "SHOW FPS",
         type = "cycle",
@@ -89,7 +70,6 @@ local ROW_DEFS = {
         defaultIndex = 1, -- "OFF"
     },
     {
-        -- Example of a row driven by a setter that talks to LOVE directly.
         id = "fullscreen",
         label = "FULLSCREEN",
         type = "cycle",
@@ -108,7 +88,6 @@ other_settings.rowOrder = ROW_DEFS
 
 local SAVE_PATH = "ultimate_ui_other_settings.txt"
 
--- id -> selected option index
 local selections = {}
 
 local function findDef(id)
@@ -142,9 +121,6 @@ local function copyDefaults()
     end
 end
 
--- ==========================================
--- Getters used by ui/other_settings_menu.lua
--- ==========================================
 function other_settings.getCurrentLabel(id)
     local def = findDef(id)
     if not def then return "?" end
@@ -152,8 +128,6 @@ function other_settings.getCurrentLabel(id)
     return option and option.label or "?"
 end
 
--- Advances the row's selection to the next option (wrapping), applies it
--- immediately, and persists it. Returns the new label for convenience.
 function other_settings.cycle(id)
     local def = findDef(id)
     if not def then return nil end
@@ -164,8 +138,6 @@ function other_settings.cycle(id)
     return other_settings.getCurrentLabel(id)
 end
 
--- Show the FULLSCREEN row as `on` WITHOUT touching the window. For a host that owns the window mode
--- (Monolith's shell: F11, Alt+Enter) and only wants the row to mirror the truth.
 function other_settings.syncFullscreen(on)
     config.fullscreen = not not on
     if selections.fullscreen then selections.fullscreen = on and 2 or 1 end
@@ -177,9 +149,6 @@ function other_settings.resetToDefaults()
     other_settings.save()
 end
 
--- ==========================================
--- Persistence
--- ==========================================
 function other_settings.save()
     local lines = {}
     for id, index in pairs(selections) do

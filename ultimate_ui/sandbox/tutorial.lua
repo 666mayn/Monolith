@@ -1,16 +1,3 @@
--- sandbox/tutorial.lua
--- The 3-page "first steps" pop-up that sits on top of the Ultimate_UI editor (top-left, over every screen).
--- Pure presentation + a tiny state machine; init.lua wires it in with tutorial.configure{...}.
---
---   * It only plays while the defaults are UNEDITED: if the F11 editor already has saved edits when the
---     preview starts, it never shows (decided once per start, so it cannot vanish under your hands).
---   * Page 1/2/3 with BACK / NEXT; GOT IT is on every page and puts the whole tutorial away for the SESSION.
---   * Monolith's Options > Hints (On / Off) is the master switch. Off = never shown.
---   * It only swallows MOUSE clicks that land on the card. Every key still reaches the editor, so you can
---     press F1 / F11 / F5 / Ctrl+E while it is open, which is the whole point of the tutorial.
---
--- Change the wording right here (PAGES). Keep each page to a few short sentences.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local theme = require(ROOT .. ".sandbox.theme")
 local overlay = require(ROOT .. ".sandbox.overlay")
@@ -36,8 +23,6 @@ local COLORS = {
     gotit  = { 0.30, 0.90, 0.45 },
 }
 
--- state: { dismissed = bool, page = n }. Standalone (no host) it lives here; Monolith hands in its own
--- (suite/glue.lua hintState("ui")) so GOT IT survives a preview restart and Options > Hints can reset it.
 local state = { dismissed = false, page = 1 }
 local enabled = function() return true end
 local hasEdits = function() return false end
@@ -53,7 +38,6 @@ function tutorial.configure(opts)
     onDismiss = opts.onDismiss
 end
 
--- once per preview start: were the defaults already edited?
 function tutorial.start()
     local ok, edited = pcall(hasEdits)
     editedAtStart = ok and edited and true or false
@@ -84,7 +68,6 @@ end
 
 local function inRect(x, y, r) return r and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
 
--- Returns true when the click was on the card (so nothing underneath, including the editor, sees it).
 function tutorial.mousepressed(x, y, button)
     if not tutorial.visible() or not rects then return false end
     if not inRect(x, y, rects.card) then return false end
@@ -159,7 +142,6 @@ function tutorial.draw()
     love.graphics.setColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
     love.graphics.printf(body, tx, ty, textW, "left")
 
-    -- buttons, right-aligned: BACK  NEXT  GOT IT
     local by = y + cardH - btnH - pad
     local bx = x + cardW - pad
     local r = { card = { x, y, cardW, cardH } }

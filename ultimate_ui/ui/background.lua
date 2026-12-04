@@ -1,18 +1,3 @@
--- ui/background.lua
--- Full-screen background layer with optional heavy blur, drawn behind a
--- widget screen. Handy for judging how text and buttons read over game art.
---
---   background.draw({ image = "ultimate_ui/background/your_image.png", blur = 8 }, screenW, screenH)
---
---   image  path to an image (png/jpg), from the game root -- scaled to COVER the screen, centered
---   blur   0 = sharp, 1..10 = increasingly strong (8 is "blur like crazy")
---
--- Blurring is done once and cached (re-done only when the window size, image
--- or blur level changes): the image is shrunk to a tiny canvas, softened with a
--- two-pass gaussian shader, then stretched back up with linear filtering. If
--- the shader can't compile, shrink-and-stretch alone still gives a soft blur.
--- A missing image is skipped (one console warning), never fatal.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local debuglog = require(ROOT .. ".src.debuglog")
 local background = {}
@@ -63,7 +48,6 @@ local function getImage(path, sharp)
     return img or nil
 end
 
--- Scale + offset that make an iw x ih image cover w x h, centered.
 local function coverTransform(iw, ih, w, h)
     local s = math.max(w / iw, h / ih)
     return s, (w - iw * s) / 2, (h - ih * s) / 2
@@ -82,8 +66,6 @@ local function buildInner(img, blur, w, h)
 
     love.graphics.origin()
 
-    -- 1. shrink the image into `a` (image goes in with linear filtering so the
-    --    big downscale averages instead of skipping pixels)
     local oldMin, oldMag = img:getFilter()
     img:setFilter("linear", "linear")
     love.graphics.setCanvas(a)
@@ -93,7 +75,6 @@ local function buildInner(img, blur, w, h)
     love.graphics.draw(img, ox, oy, 0, s, s)
     img:setFilter(oldMin, oldMag)
 
-    -- 2. gaussian blur, a few ping-pong passes at the small size
     local sh = getShader()
     if sh then
         love.graphics.setShader(sh)
@@ -115,8 +96,6 @@ local function buildInner(img, blur, w, h)
     return a
 end
 
--- Always leaves the graphics state as it found it: a failure half way (bad shader, out of video memory)
--- must not leave a push() open, or the stack overflows a second later and the game crashes.
 local function build(img, blur, w, h)
     local prevCanvas = love.graphics.getCanvas()
     local r, g, bl, al = love.graphics.getColor()
@@ -130,7 +109,6 @@ local function build(img, blur, w, h)
     return result
 end
 
--- Draws the background. `spec` = { image =, blur = }; nil/empty spec draws nothing.
 function background.draw(spec, w, h)
     if not spec or not spec.image then return end
     local img = getImage(spec.image)
@@ -161,17 +139,10 @@ function background.draw(spec, w, h)
     love.graphics.pop()
 end
 
--- The ONE background every menu page shares (main, pause, settings, keyboard,
--- controller, other, texture, loading). Lives in config.lua as
---   config.menuBackground = { image = "ultimate_ui/background/x.png", blur = 8, dim = 0.3 }
--- (nil = no background: pages keep their plain dark overlay). `dim` is the black
--- overlay alpha used over the picture on every page, so they all look alike.
 function background.shared()
     local ok, config = pcall(require, ROOT .. ".config")
     local spec = ok and config.menuBackground or nil
     if spec and spec.image then return spec end
-    -- Fallback: ui/menu_background.lua (written by the sandbox editor's export, or by hand).
-    -- This is what makes the picture show in plain `love .`. `return nil` there = none.
     if fileSpec == nil then
         fileSpec = false
         local okf, found = pcall(require, ROOT .. ".ui.menu_background")
@@ -180,7 +151,6 @@ function background.shared()
     return fileSpec or nil
 end
 
--- Sets (or, with nil, clears) the shared menu background at runtime.
 function background.setShared(spec)
     local config = require(ROOT .. ".config")
     config.menuBackground = spec and spec.image and
@@ -188,8 +158,6 @@ function background.setShared(spec)
     if not config.menuBackground then fileSpec = false end   -- "off" in the editor beats the file
 end
 
--- Image files available in this library's background/ folder (sorted), for the editor
--- to cycle through. Paths are returned from the game root.
 function background.list(dir)
     dir = dir or ((ROOT:gsub("%.", "/")) .. "/background")
     local out = {}

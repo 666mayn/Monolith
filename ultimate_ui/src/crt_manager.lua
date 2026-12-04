@@ -1,47 +1,3 @@
--- crt_manager.lua
--- Optional full-screen post-processing ("CRT") filters, switchable at
--- runtime from Settings -> Textures. Sibling of texture_filter_manager.lua:
--- that one controls how textures are SAMPLED, this one controls a shader
--- applied to the finished frame. Pure Lua + LÖVE, no dependencies.
---
--- HOW IT WORKS
---   The whole frame is drawn into a canvas, then the canvas is drawn to the
---   screen through the selected filter's shader. With the filter set to OFF
---   the canvas is skipped entirely (zero cost).
---
--- USAGE (already wired up in main.lua)
---   love.load():    crt_manager.init()
---   love.update():  crt_manager.update(dt)
---   love.draw():    crt_manager.beginFrame()
---                   ...draw your game + UI...
---                   crt_manager.endFrame()
---   (resizes are handled automatically -- the canvas is rebuilt on demand)
---
--- ADDING A FILTER
---   1. Put a module in crt_filters/ that returns a table with:
---        init()                 -- build the shader, set default values
---        update(dt)             -- advance any animation clock (may be empty)
---        apply()                -- send uniforms + love.graphics.setShader(...)
---        endApply()             -- love.graphics.setShader()
---        settings = { ... }     -- optional, see below
---   2. Add one line to `defs` below.
---   That's it: the menu picks it up automatically.
---
--- FILTER SETTINGS (optional)
---   A filter's `settings` table becomes rows in the Textures menu:
---     { id = "glow", label = "GLOW", defaultIndex = 3,
---       apply = function(value) ... end,
---       options = { { label = "OFF", value = 0 }, { label = "ON", value = 1 }, ... } }
---   Choices are saved per filter, so each filter remembers its own.
---
--- NOTES
---   * A filter that fails to load or init (typo, shader error, missing file)
---     is shown as unavailable and skipped; it never crashes the game.
---   * Curved/pixelated filters change where things appear on screen, but
---     mouse hit-boxes stay on the unfiltered layout. Fine for most menus;
---     test it before shipping strong curvature on a mouse-driven UI.
---   * Saved to LÖVE's save folder as ultimate_ui_crt_filter_choice.txt.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 
@@ -49,11 +5,8 @@ local M = {}
 
 local SAVE_FILE = "ultimate_ui_crt_filter_choice.txt"
 
--- The filter used on a fresh install (no save file). "off" ships the template
--- unfiltered; set to e.g. "classic" to default to a filter instead.
 local DEFAULT_ID = "off"
 
--- One line per filter. `module = nil` means "no filter" (keep exactly one).
 local defs = {
     { id = "classic", name = "Classic CRT",  module = "crt_filters.crt_filter"  },
     { id = "neon",    name = "Neon Arcade",  module = "crt_filters.crt_filter2" },
@@ -69,9 +22,6 @@ local canvas = nil
 local outerCanvas = nil   -- the canvas that was active when beginFrame() ran
 local drawing = false   -- true between beginFrame() and endFrame()
 
--- ------------------------------------------------------------------
--- Internals
--- ------------------------------------------------------------------
 local function indexOfId(id)
     for i, d in ipairs(defs) do
         if d.id == id then return i end
@@ -131,8 +81,6 @@ local function save()
     if not ok then debuglog.log("crt_manager.save() failed: %s", tostring(err)) end
 end
 
--- Loads + inits filter `i` (once) and pushes its saved settings into it.
--- Returns false if it can't be used.
 local function activate(i)
     if isOff(i) then return true end
     local mod = loadModule(i)
@@ -162,15 +110,9 @@ local function ensureCanvas()
     local w, h = love.graphics.getDimensions()
     if canvas and canvas:getWidth() == w and canvas:getHeight() == h then return end
     canvas = love.graphics.newCanvas(w, h)
-    -- Linear on purpose: curved filters resample this, and nearest looks
-    -- jagged. Deliberately NOT tracked by texture_filter_manager.
     canvas:setFilter("linear", "linear")
 end
 
--- ------------------------------------------------------------------
--- Lifecycle (called from main.lua)
--- ------------------------------------------------------------------
--- Safe to call again (e.g. after wiping saves): everything is re-read.
 function M.init()
     loaded, initialized, selections, canvas, drawing = {}, {}, {}, nil, false
 
@@ -202,7 +144,6 @@ function M.update(dt)
     if mod and mod.update then mod.update(dt) end
 end
 
--- Start of the frame: redirect drawing into the canvas (no-op when Off).
 function M.beginFrame()
     if not activeModule() then return end
     ensureCanvas()
@@ -212,7 +153,6 @@ function M.beginFrame()
     drawing = true
 end
 
--- End of the frame: draw the canvas to the screen through the filter.
 function M.endFrame()
     if not drawing then return end
     drawing = false
@@ -229,21 +169,16 @@ function M.endFrame()
     love.graphics.setShader()
 end
 
--- ------------------------------------------------------------------
--- Menu-facing API (used by ui/texture_filter_menu.lua)
--- ------------------------------------------------------------------
 function M.getOptions()     return defs end
 function M.getActiveIndex() return activeIndex end
 function M.getActive()      return defs[activeIndex] end
 
--- False for a filter whose file is missing or failed to load.
 function M.isAvailable(i)
     if not defs[i] then return false end
     if isOff(i) then return true end
     return loadModule(i) ~= false
 end
 
--- Switch filter, persist it. Returns true on success.
 function M.select(i)
     if not defs[i] or not activate(i) then return false end
     activeIndex = i
@@ -251,7 +186,6 @@ function M.select(i)
     return true
 end
 
--- Next usable filter, wrapping around (handy for a hotkey too).
 function M.cycle()
     for step = 1, #defs do
         if M.select((activeIndex - 1 + step) % #defs + 1) then return true end
@@ -259,7 +193,6 @@ function M.cycle()
     return false
 end
 
--- Rows for filter `i`'s settings: { { id =, label = }, ... }
 function M.getSettingRows(i)
     local out = {}
     for _, sdef in ipairs(settingDefs(i)) do
@@ -278,7 +211,6 @@ function M.getSettingLabel(i, settingId)
     return "?"
 end
 
--- Advance one setting of the ACTIVE filter to its next option.
 function M.cycleSetting(settingId)
     for _, sdef in ipairs(settingDefs(activeIndex)) do
         if sdef.id == settingId then
@@ -292,7 +224,6 @@ function M.cycleSetting(settingId)
     end
 end
 
--- Put the ACTIVE filter's settings back to their defaults.
 function M.resetSettings()
     selections[defs[activeIndex].id] = nil
     applyAllSettings(activeIndex)

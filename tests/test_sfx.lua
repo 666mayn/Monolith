@@ -1,4 +1,3 @@
--- tests/test_sfx.lua : suite/sfx.lua against a mock love.audio.  texlua tests/test_sfx.lua
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(name, got, want)
@@ -46,13 +45,11 @@ sfx.setTypingMode("mechanical")
 sfx.play("typing")
 eq("loaded once, reused", #loaded, 8)
 
--- unknown name / disabled
 played = {}
 sfx.play("nope"); eq("unknown name is silent", #played, 0)
 sfx.enabled = false; sfx.play("save"); eq("disabled is silent", #played, 0)
 sfx.enabled = true
 
--- toast wrapper: error plays, others do not, quiet suppresses, other fields pass through
 local toasts = {}
 local shell = { toast = function(t, s, k) toasts[#toasts + 1] = k or "info" end, answer = 42 }
 local w = sfx.wrap(shell)
@@ -63,7 +60,6 @@ w.toast("c", 1, "error", true); eq("quiet error silent", #played, 1)
 eq("toast forwarded", #toasts, 3)
 eq("fields pass through", w.answer, 42)
 
--- missing files / no audio: never raises
 present = {}
 package.loaded["suite.sfx"] = nil
 sfx = require("suite.sfx")

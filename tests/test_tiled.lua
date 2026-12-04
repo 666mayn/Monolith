@@ -1,4 +1,3 @@
--- tests/test_tiled.lua : pure-Lua Tiled (.tmj / .json / .lua) loader, GID flags, and isometric math.
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local passed, failed = 0, 0
@@ -11,7 +10,6 @@ local function ok(name, c) eq(name, not not c, true) end
 local Tiled = require("tiled")
 local Json  = require("ai.json")
 
--- 1. GID flip bitflags
 do
   local g0, h0, v0, d0 = Tiled.decodeGid(17)
   eq("plain gid", g0, 17); eq("plain fh", h0, false); eq("plain fv", v0, false); eq("plain fd", d0, false)
@@ -21,11 +19,9 @@ do
   eq("flagged gid", g1, 17); eq("flagged fh", h1, true); eq("flagged fv", v1, true); eq("flagged fd", d1, true)
 end
 
--- 2. Path normalization
 eq("normPath resolves ..", Tiled.normPath("maps/sub", "../tiles/world.png"), "maps/tiles/world.png")
 eq("normPath resolves double ..", Tiled.normPath("maps/sub", "../../assets/t.png"), "assets/t.png")
 
--- 3. Isometric .tmj JSON map
 do
   local tmj = Json.encode({
     orientation = "isometric",
@@ -62,7 +58,6 @@ do
   eq("iso (0,1) x", sx2, -32); eq("iso (0,1) y", sy2, 16)
 end
 
--- 4. Tiled .lua export + infinite chunks + nested group
 do
   local luaMap = [[
     return {
@@ -93,7 +88,6 @@ do
   eq("orth (2,3) x", ox, 32); eq("orth (2,3) y", oy, 48)
 end
 
--- 5. g3d-mapedit files are rejected cleanly
 do
   local g3d = 'return { format = "g3d-mapedit", version = 1, palette = {}, chunks = {} }'
   local t, err = Tiled.parse(g3d, "maps/demo.lua")

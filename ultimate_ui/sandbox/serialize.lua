@@ -1,12 +1,5 @@
--- sandbox/serialize.lua
--- Turns a plain Lua table (strings, numbers, booleans, nested tables) into
--- readable, hand-editable Lua source. Used by the editor for exports and for
--- remembering edits. Functions can't be written as data: bake them first
--- (see editor.bake) or serialize() raises an error.
-
 local serialize = {}
 
--- Keys listed here come first (in this order) so output reads naturally.
 local ORDER = { "id", "file", "api", "type", "text", "action", "fontSize", "font", "role", "radius", "shape", "fill", "shapeAlpha", "dy", "color", "size", "spacing",
                 "relativeTo", "offset", "showIf", "gapBefore", "pop", "delay", "stagger", "duration",
                 "dim", "background", "image", "blur", "items", "widgets" }

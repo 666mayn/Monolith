@@ -1,4 +1,3 @@
--- Non-blocking, length-prefixed message framing over a LuaSocket TCP socket.
 local PREFIX = (...):match("^(.-)[^%.]+$") or ""
 local serial = require(PREFIX .. "serial")
 
@@ -25,8 +24,6 @@ function Conn:close(reason)
   if self.closed then return end
   self.closed = true
   self.reason = reason or "closed"
-  -- Spawned windows can inherit socket handles, so close() alone may not end the
-  -- connection. shutdown() does.
   pcall(self.sock.shutdown, self.sock, "both")
   pcall(self.sock.close, self.sock)
   self.queue, self.queued = {}, 0
@@ -65,8 +62,6 @@ function Conn:flush()
   end
 end
 
---- Push out whatever is still queued, waiting up to `seconds` for a slow reader, so a final message (a window's last
---- state, handed over as it closes) is not cut off by close(). Blocks, so call it only just before a graceful close.
 function Conn:drain(seconds)
   if self.closed or not self.queue[1] then return end
   pcall(self.sock.settimeout, self.sock, seconds or 1)
@@ -86,7 +81,6 @@ function Conn:drain(seconds)
   if not self.closed then pcall(self.sock.settimeout, self.sock, 0) end
 end
 
--- Pull complete frames out of the receive buffer.
 local function parse(self, messages, limit)
   if self.length == 0 or (self.need and self.length < self.need) then return end
   local buffer = table.concat(self.parts)
@@ -120,8 +114,6 @@ local function parse(self, messages, limit)
   self.parts, self.length = { rest }, #rest
 end
 
---- Returns a list of complete messages. `limit` caps how many are returned,
---- which lets the host check authentication before parsing anything further.
 function Conn:receive(limit)
   local messages = {}
   limit = limit or math.huge
@@ -134,7 +126,6 @@ function Conn:receive(limit)
       self.parts[#self.parts + 1] = chunk
       self.length = self.length + #chunk
       budget = budget - #chunk
-      -- Unauthenticated peers are not allowed to make us buffer much.
       if self.length > self.maxFrame + 16 then break end
     end
     if err then

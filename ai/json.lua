@@ -1,7 +1,3 @@
--- ai/json.lua
--- Minimal pure-Lua JSON encoder/decoder for Ollama HTTP payloads.
--- Works on LuaJIT (5.1) and Lua 5.3+, with no external dependencies.
-
 local Json = {}
 
 local ESCAPE = {
@@ -67,8 +63,6 @@ end
 function Json.encode(v)
   return encodeValue(v, {})
 end
-
---------------------------------------------------------------------- decode --
 
 local UNESCAPE = {
   ['"']  = '"',

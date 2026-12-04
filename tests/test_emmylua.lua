@@ -1,4 +1,3 @@
--- tests/test_emmylua.lua : pure-Lua EmmyLua / LuaCATS + LÖVE2D completion, signatures, hover, F12.
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local passed, failed = 0, 0
@@ -45,7 +44,6 @@ local idx = EmmyLua.newIndex()
 EmmyLua.set(idx, "player.lua", playerSrc)
 EmmyLua.set(idx, "main.lua", mainSrc)
 
--- 1. Class, fields, and methods
 do
   local items = Complete.candidates("", "p", {
     index = Complete.newIndex(),
@@ -60,7 +58,6 @@ do
   eq("method kind", byText.hit and byText.hit.kind, "method")
 end
 
--- 2. LOVE2D constructor type inference
 do
   local members = EmmyLua.membersFor(idx, mainSrc, 4, "sprite")
   local byText = {}
@@ -69,7 +66,6 @@ do
   ok("love.Image setFilter inferred", byText.setFilter ~= nil)
 end
 
--- 3. `self` inside Player:hit
 do
   local members = EmmyLua.membersFor(idx, playerSrc, 11, "self")
   local byText = {}
@@ -78,7 +74,6 @@ do
   ok("self resolves to Player:hit", byText.hit ~= nil)
 end
 
--- 4. Signature hint inside call
 do
   local line = "  love.graphics.draw(sprite, 10, "
   local sig = EmmyLua.signatureAt(idx, mainSrc, line, 5, #line)
@@ -93,7 +88,6 @@ do
   has("p:hit doc", sig2 and sig2.doc, "Deal damage")
 end
 
--- 5. Hover & Go-to-Definition (F12)
 do
   local h = EmmyLua.hoverAt(idx, mainSrc, "  love.graphics.draw(sprite, 10, 20)", 5, 17)
   ok("hover on love.graphics.draw", h ~= nil)

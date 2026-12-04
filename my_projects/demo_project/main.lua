@@ -1,61 +1,9 @@
--- main.lua : "Gem Run", the demo project that ships with Monolith.
---
--- You are reading a real, runnable LOVE2D game. Nothing here is locked or fake: edit it, break it,
--- run it. (To get the original back, copy the folder again from your Monolith download.)
--- main.lua is the app shell: it wires the game into the Ultimate UI template (ultimate_ui/), which
--- draws every menu and the HUD. game.lua is the world.
---
--- ============================== A FIVE MINUTE TOUR ==============================
---
---  1. CODE  (Alt+1, you are here)
---     * Press F5. Monolith saves your files and runs this game in its own window. Whatever the
---       game prints shows up in the Console panel below.   Ctrl+F5 restarts it, Shift+F5 stops it.
---     * Open game.lua (Ctrl+P, type "game") and change PLAYER_SPEED or LIVES in the TUNING block.
---       Press Ctrl+F5 and feel the difference.
---
---  2. ERRORS  (still the Code tool)
---     * Set BREAK_ON_PURPOSE below to true and press F5. The game dies at once and the Console
---       shows a red "main.lua:NN: ..." line. Click it (or press F8) and Monolith jumps straight
---       to the failing line. Set the flag back to false when you are done.
---
---  3. MAP  (Alt+2)
---     * The game builds its level from maps/demo_level.lua, which is made in the Map tool.
---       Move a wall, add a gem (entity: pickup), add a second enemy_spawn.
---     * Each entity has props: an enemy_spawn with enemy = "guard" patrols the waypoints that
---       have route = "patrol" (they walk them in "order"); any other enemy type wanders.
---     * Press Ctrl+S to save the map, go back to Code (Alt+1) and press Ctrl+F5.
---     * Ctrl+G exports a copy of the saved map to levels/.
---
---  4. UI  (Alt+3)
---     * This game uses the Ultimate UI template for everything on screen that is not the level:
---       the main menu, the pause menu, Settings (keys, controller, options, textures), the HUD
---       (title + gems / score / lives / time) and the end-of-run screen. There is no hand-drawn UI here.
---     * Press F11 to edit the menus on screen, then Ctrl+Shift+E to export. The files land in this
---       project's ultimate_ui/ui/ folder (main_menu.lua, pause_menu.lua, hud_screen.lua ...), which
---       are the very files this game loads: restart the game (Ctrl+F5) and your edits are in it.
---     * The game's own title and tagline are set below with UI.configure.
---       ultimate_ui/ui/result_screen.lua (the end-of-run page) is edited by hand.
---
---  5. BUILD  (Alt+4)
---     * Packs this project into build/demo_project/demo_project.love, a game anyone with LOVE
---       can run. Look at the packed / left-out lists first, then press B.
---
--- ================================================================================
-
--- Hot reload: while Monolith runs this game (F5), saving a .lua file swaps the new code in live.
--- Does nothing outside Monolith (the agent lives in Monolith, not in this project). Keep this line first.
 pcall(require, "hotagent")
 
 local Game = require("game")
 
--- Tour step 2: flip this to true and press F5 to see how Monolith reports a crash.
 local BREAK_ON_PURPOSE = false
 
------------------------------------------------------------- Ultimate UI wiring --
-
--- The template asks for "ultimate_ui.ui_state", "ultimate_ui.audio" ... but those files live in
--- ultimate_ui/src/. This fallback searcher (the same one Monolith's own UI tool installs) loads
--- them from there. Real files always win.
 local function installUIPaths()
   local loaders = package.loaders or package.searchers
   table.insert(loaders, 3, function(name)
@@ -80,17 +28,12 @@ local function uiScale()
   return math.max(0.5, math.min(2, h / 1080))
 end
 
--- The end-of-run screen reads its two texts from fields on Game ({game.resultTitle} in
--- ultimate_ui/ui/result_screen.lua).
 local function showResult(title, line)
   Game.resultTitle, Game.resultLine = title, line
   phase, resultSel = "result", 1
   ui.resetPopupAnimation("resultMenu")
 end
 
--- (re)read the map from disk and start a fresh run, straight away: no loading screen, no
--- "press space". Reading it here, not once at startup, means a map you just saved in the Map
--- tool is picked up on every play / restart.
 local function startRun()
   level, loadError = Game.load()
   ui_state.enterPlayScreen()
@@ -114,8 +57,6 @@ function love.load()
   UI = require("ultimate_ui")
   UI.configure{ title = "G E M   R U N", subtitle = "collect every gem", version = "monolith demo" }
 
-  -- the template applies its saved FULLSCREEN row on init; this demo starts windowed (conf.lua), so
-  -- put the window mode back and make the row tell the truth. The row still works from Settings.
   local wasFullscreen = love.window.getFullscreen()
   UI.init()
   if love.window.getFullscreen() ~= wasFullscreen then love.window.setFullscreen(wasFullscreen, "desktop") end
@@ -134,8 +75,6 @@ function love.load()
   toMenu()
 end
 
--- which way the keys are steering: x right is +1, y UP is +1 (the map's y axis points up).
--- The movement keys are the ones in Settings > Keyboard (rebind them there); the arrow keys always work too.
 local function steer()
   local down = love.keyboard.isDown
   local dx = ((input.isDown("placeholder_right") or down("right")) and 1 or 0)
@@ -162,8 +101,6 @@ function love.update(dt)
     end
   end
 end
-
----------------------------------------------------------------- input --
 
 local function resultAction(action)
   if action == "again" then startRun() elseif action == "menu" then toMenu() end
@@ -205,10 +142,6 @@ function love.gamepadpressed(_, button)
   if not menu_input.gamepadpressed(button) and phase == "play" and button == "x" then startRun() end
 end
 
----------------------------------------------------------------- drawing --
-
--- The level is drawn in the space the Ultimate UI HUD leaves free: the title band on top and the
--- stats column on the left (both laid out by ultimate_ui/ui/hud_screen.lua, in 1080p units).
 local HUD_TOP, HUD_LEFT, MARGIN = 120, 310, 24
 
 local function drawGame(w, h, scale)
@@ -237,7 +170,6 @@ function love.draw()
   ui.drawVersionText(w, h, scale)
   ui.drawFPS(scale)
 
-  -- the template's screens, top-most first (the same order menu_input.lua uses)
   if s.showTextureFilterMenu then ui.drawTextureFilterMenu(w, h, s.textureFilterSelection, mx, my, scale)
   elseif s.showOtherSettingsMenu then ui.drawOtherSettingsMenu(w, h, s.otherSettingsSelection, mx, my, scale)
   elseif s.showControllerMenu then ui.drawControllerMenu(w, h, s.controllerSelection, mx, my, scale)

@@ -1,17 +1,3 @@
--- ui/texture_filter_menu.lua
--- The "TEXTURES" screen one level below Settings (Settings -> Textures),
--- sibling of ui/other_settings_menu.lua. Two sections:
---
---   1. Texture sampling: one row per mode in texture_filter_manager.lua
---      (Sharp / Smooth / Hybrid). Click a row to switch live.
---   2. CRT filter (tester): a row that cycles Classic / Neon / LCD / Off
---      (crt_manager.lua), followed by that filter's own settings rows.
---      Those rows come from the `settings` table inside crt_filter.lua /
---      crt_filter2.lua / crt_filter3.lua, so adding a setting there shows
---      up here automatically.
---
--- Every row is handled by activateRow(), so mouse, keyboard and gamepad
--- share one code path (menu_input.lua needs no per-row knowledge).
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
@@ -25,8 +11,6 @@ local crt_manager = require(ROOT .. ".src.crt_manager")
 
 local texture_filter_menu = {}
 
--- The page's texts as data, so the sandbox editor (F11) can edit them. Every row gets a
--- stable `key` (a filter's name, a CRT setting's id, ...) so a saved edit follows its row.
 local page = widgets.textPage{
     id = "textureFilterMenu", file = "ui/texture_filter_menu.lua",
     labels = {
@@ -52,9 +36,6 @@ local function buildRows()
     return rows
 end
 
--- Returns rows, rowHeight, rowWidth, ys (top y of every row), fit (<= 1).
--- With the CRT section open there can be a dozen rows, so everything
--- shrinks by `fit` when it wouldn't fit the window.
 local function layout(screenHeight, uiScale)
     local rows = buildRows()
     local rowHeight = 64 * uiScale
@@ -81,7 +62,6 @@ local function layout(screenHeight, uiScale)
     return rows, math.floor(rowHeight), rowWidth, ys, fit, y - spacing
 end
 
--- Same box chrome as other_settings_menu's label+value row.
 local function drawRow(label, valueText, valueColor, centerX, y, rowWidth, rowHeight, isSelected, isHovered, uiScale, r, g, b, alpha)
     local highlight = isHovered or (isSelected and helpers.selectionVisible())
     helpers.drawButtonBox(centerX - rowWidth / 2, y, rowWidth, rowHeight, highlight, uiScale, alpha, rowRadius, rowStyle)
@@ -118,7 +98,6 @@ function texture_filter_menu.drawTextureFilterMenu(screenWidth, screenHeight, se
         love.graphics.setFont(getFont(52 * uiScale, "title", title.font))
         love.graphics.printf(titleText, 0, titleY, screenWidth, "center")
     end)
-    -- What was drawn, for the sandbox editor (see widgets.textPage).
     local reported = {
         { kind = "label", id = "title", text = titleText, fontSize = 52, color = title.color,
           x = 0, y = titleY, w = screenWidth, h = 52 * uiScale },
@@ -185,10 +164,6 @@ function texture_filter_menu.drawTextureFilterMenu(screenWidth, screenHeight, se
     page.report(reported, screenWidth, screenHeight, uiScale)
 end
 
--- Returns:
---   { action = "select", row = <row index> }  -- pass the row to activateRow()
---   { action = "back" }
---   nil
 function texture_filter_menu.handleTextureFilterMenuClick(x, y, screenWidth, screenHeight, uiScale)
     local rows, rowHeight, rowWidth, ys = layout(screenHeight, uiScale)
     local centerX = math.floor(screenWidth / 2)
@@ -212,21 +187,16 @@ function texture_filter_menu.getRowAt(index)
     return buildRows()[index]
 end
 
--- Shared "do what this row says" used by mouse / keyboard / gamepad so the
--- input code doesn't reimplement it. Returns "back" if the menu should
--- close, otherwise nil.
 function texture_filter_menu.activateRow(row)
     if not row then return nil end
     if row.type == "filter" then
         texture_filter_manager.select(row.index)
     elseif row.type == "crt_filter" then
-        -- Next filter (wrapping through OFF), skipping any that failed to load.
         local count = #crt_manager.getOptions()
         local current = crt_manager.getActiveIndex()
         for step = 1, count do
             if crt_manager.select((current - 1 + step) % count + 1) then break end
         end
-        -- Row count changes with the filter; keep the cursor in range.
         local s = ui_state.getState()
         s.textureFilterSelection = math.min(s.textureFilterSelection, #buildRows())
     elseif row.type == "crt_setting" then

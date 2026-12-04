@@ -1,26 +1,3 @@
--- suite/build.lua
--- The project builder behind the Build tool (Alt+4): turns the open project into a clean `<name>.love`.
---
--- ALLOWLIST, NOT BLOCKLIST. A file is packed only when it is something a running LÖVE game can use:
---   * main.lua (required) and conf.lua, at the project root
---   * code:    .lua files                                      (game code, maps/levels/*.lua, ultimate_ui/ui/*.lua ...)
---   * assets:  images, sounds, music, video, fonts, shaders, and plain data (.json .csv .txt ...) INSIDE a folder
---   * licences (LICENSE, COPYING ... any extension): fonts and libraries you ship usually require them
--- Everything else is simply never looked at: editor notes, README.md, .git, logs, backups, zips, psd/blend files,
--- caches... nothing has to be listed to be kept out. A short list of dev-only places is refused outright even though
--- their .lua files pass the extension test: the UI template's sandbox/ and exports/ folders, tests/, build/ output
--- and Monolith's own my_projects/. A folder that IS Monolith (it has suite/shell.lua) is refused entirely.
---
---   Build.classify(rel) -> true | false, reason       the one rule (also what the Build tool shows as "why excluded")
---   Build.collect(fs)   -> scan
---   Build.run(opts)     -> result | nil, err
---
--- fs  = { list(rel) -> dirs, files (names)   size(rel) -> bytes|nil   read(rel) -> bytes|nil, err }   (rel = project-relative, "" = root)
--- scan = { files = { {path,size,kind}... } sorted (main.lua first), excluded = { {path,reason}... }, excludedCount,
---          bytes, counts = { code=, asset=, data=, license= }, errors = { ... }, warnings = { ... } }
---
--- Pure Lua apart from the injected fs / writer. Output is a stored ZIP (suite/zip.lua).
-
 local Zip = require("suite.zip")
 
 local Build = {}
@@ -35,7 +12,6 @@ Build.ASSET = {
 }
 Build.DATA = { json = true, csv = true, tsv = true, txt = true, dat = true, xml = true }
 
--- dev-only places (path prefixes, project-relative) refused even though their files would pass the extension test
 Build.DEV_PREFIXES = {
   { "ultimate_ui/sandbox/", "UI editor sandbox (dev tool)" },
   { "ultimate_ui/exports/", "UI editor backup copies" },
@@ -59,7 +35,6 @@ local function isLicense(name)
   return n:find("^licen[sc]e") or n:find("^copying") or n:find("licen[sc]e[%.%w_]*$") and not n:find("%.lua$")
 end
 
--- true -> pack it as (kind); false, reason -> leave it out
 function Build.classify(rel)
   local lower = rel:lower()
   for _, p in ipairs(Build.DEV_PREFIXES) do
@@ -79,8 +54,6 @@ function Build.classify(rel)
   if Build.DATA[e] then return true, "data" end
   return false, "not a game file type (." .. (e ~= "" and e or "no extension") .. ")"
 end
-
------------------------------------------------------------------------- scan --
 
 local function lowerSort(a, b) return a:lower() < b:lower() end
 
@@ -143,7 +116,6 @@ function Build.collect(fs)
     end end
   end
 
-  -- main.lua first, then conf.lua, then the rest alphabetically
   table.sort(scan.files, function(a, b)
     local function rank(p) return p == "main.lua" and 0 or (p == "conf.lua" and 1 or 2) end
     local ra, rb = rank(a.path), rank(b.path)
@@ -158,14 +130,11 @@ function Build.collect(fs)
   return scan
 end
 
----------------------------------------------------------------------- checks --
-
 local function syntaxError(text, name)
   local chunk, err = (loadstring or load)(text, "=" .. name)
   if not chunk then return tostring(err) end
 end
 
--- strings that mean "this game reaches into Monolith / the dev tools"
 local function devReferences(text)
   local out = {}
   if text:find("require%s*%(?%s*[\"']suite[%.%w_]*[\"']") then out[#out + 1] = "requires Monolith's suite/ (not packed)" end
@@ -173,16 +142,12 @@ local function devReferences(text)
   return out
 end
 
--------------------------------------------------------------------------- run --
-
 local function sanitizeName(name)
   name = tostring(name or "game"):gsub("[^%w_%-%.]+", "_"):gsub("^_+", ""):gsub("_+$", "")
   return name ~= "" and name or "game"
 end
 Build.fileName = function(name) return sanitizeName(name) .. ".love" end
 
--- opts = { fs, outPath = "<abs>/<name>.love", write = fn(path, bytes) -> true | nil, err, time = os.time() (optional) }
--- Returns { path, files, bytes (archive size), packedBytes, scan, warnings } or nil + reason.
 function Build.run(opts)
   local scan = Build.collect(opts.fs)
   if #scan.errors > 0 then return nil, scan.errors[1], scan end
@@ -207,7 +172,6 @@ function Build.run(opts)
   end
   local bytes, zerr = Zip.build(entries, { time = opts.time })
   if not bytes then return nil, zerr, scan end
-  -- the archive is read back and checked before it is written: never leave a broken .love behind
   local list, rerr = Zip.read(bytes)
   if not list or #list ~= #entries then return nil, "verification failed: " .. tostring(rerr or "file count differs"), scan end
   if list[1].name ~= "main.lua" then return nil, "verification failed: main.lua is not at the archive root", scan end
@@ -216,7 +180,6 @@ function Build.run(opts)
   return { path = opts.outPath, files = #entries, bytes = #bytes, packedBytes = packed, scan = scan, warnings = warnings }
 end
 
--- human size: 1.2 MB
 function Build.sizeText(n)
   n = n or 0
   if n < 1024 then return n .. " B" end

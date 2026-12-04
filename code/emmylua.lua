@@ -1,7 +1,3 @@
--- code/emmylua.lua
--- Pure-Lua EmmyLua / LuaCATS parser, type resolver, LÖVE2D signature helper,
--- hover inspector, and Go-to-Definition index. No `love` dependency.
-
 local BASE = ((...) or ""):match("^(.*%.)[^.]+$") or ""
 local LoveAPI = require(BASE .. "love_api")
 
@@ -21,7 +17,6 @@ local function splitLines(src)
   end
 end
 
--- Parse a single file's EmmyLua annotations, functions, and local type hints.
 function EmmyLua.parse(path, src)
   local classes, symbols, varTypes = {}, {}, {}
   if type(src) ~= "string" or src == "" then
@@ -82,7 +77,6 @@ function EmmyLua.parse(path, src)
       local docText = trim((line:gsub("^%s*%-%-%-+", "")))
       if docText ~= "" then pendingDoc[#pendingDoc + 1] = docText end
     else
-      -- Not an EmmyLua comment: check for function header or typed variable
       local fnName, fnArgs = line:match("^%s*local%s+function%s+([%w_%.%:]+)%s*(%b())")
       if not fnName then fnName, fnArgs = line:match("^%s*function%s+([%w_%.%:]+)%s*(%b())") end
       if not fnName then fnName, fnArgs = line:match("^%s*([%w_%.]+)%s*=%s*function%s*(%b())") end
@@ -96,7 +90,6 @@ function EmmyLua.parse(path, src)
         }
         symbols[fnName] = sym
 
-        -- Attach method to class if `Class:method` or `Class.method`
         local owner, sep, meth = fnName:match("^([%w_%.]+)([%.:])([%w_]+)$")
         if owner and meth then
           local c = classes[owner]
@@ -137,8 +130,6 @@ function EmmyLua.parse(path, src)
   return { classes = classes, symbols = symbols, varTypes = varTypes }
 end
 
----------------------------------------------------------------------- index --
-
 function EmmyLua.newIndex()
   return { files = {} }
 end
@@ -168,7 +159,6 @@ local function findSymbol(idx, name)
   return nil
 end
 
--- Resolve the type of `objExpr` at `line` in `src` (handles `self`, local types, params, and classes).
 function EmmyLua.resolveType(idx, src, line, objExpr)
   if not objExpr or objExpr == "" then return nil end
   if LoveAPI.types[objExpr] or findClass(idx, objExpr) then return objExpr end
@@ -190,7 +180,6 @@ function EmmyLua.resolveType(idx, src, line, objExpr)
   return nil
 end
 
--- Typed fields & methods for `objExpr.` or `objExpr:`
 function EmmyLua.membersFor(idx, src, line, objExpr)
   local typeName = EmmyLua.resolveType(idx, src, line, objExpr)
   if not typeName then return {} end
@@ -223,9 +212,6 @@ function EmmyLua.membersFor(idx, src, line, objExpr)
   return out
 end
 
---------------------------------------------------------------- call & hover --
-
--- Scan backwards from `col` (0-based) to find the enclosing `callee(arg1, arg2|`
 function EmmyLua.signatureAt(idx, src, lineText, lineNum, col)
   if type(lineText) ~= "string" then return nil end
   local before = lineText:sub(1, col)
@@ -276,7 +262,6 @@ function EmmyLua.signatureAt(idx, src, lineText, lineNum, col)
   return nil
 end
 
--- Extract the symbol chain under 0-based byte column `col`.
 local function symbolAtCol(lineText, col)
   if type(lineText) ~= "string" then return nil end
   local p = math.max(1, math.min(col + 1, #lineText))

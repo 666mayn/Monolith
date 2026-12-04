@@ -1,13 +1,3 @@
--- ai/ollama.lua
--- Clean, stateless-per-function Ollama HTTP hook for Monolith.
--- Pure Lua (uses LuaSocket when no custom `transport` is supplied).
---
--- Design:
---   * Sends ONE Lua function at a time (extracted via ai/chunker.lua).
---   * Never carries `context` across requests: every call starts fresh and
---     clears local context state immediately after completion.
---   * Extracts ```lua ... ``` blocks and validates syntax before splicing back.
-
 local Chunker = require("ai.chunker")
 local Json    = require("ai.json")
 
@@ -87,8 +77,6 @@ local function requestJson(cfg, method, path, payload)
   return decoded
 end
 
------------------------------------------------------------------- context --
-
 function Ollama.newState()
   return {
     active_chunk   = nil,
@@ -98,7 +86,6 @@ function Ollama.newState()
   }
 end
 
--- Explicitly clear any per-request context state after a function is processed.
 function Ollama.clearContext(state)
   if type(state) ~= "table" then return end
   state.context        = nil
@@ -106,9 +93,6 @@ function Ollama.clearContext(state)
   state.cleared        = true
 end
 
----------------------------------------------------------------- endpoints --
-
--- GET /api/tags -> { ok = true, models = { "name1", ... } } or { ok = false, error = ... }
 function Ollama.listModels(cfg)
   local data, err = requestJson(cfg, "GET", "/api/tags")
   if not data then return { ok = false, error = err, models = {} } end
@@ -123,7 +107,6 @@ function Ollama.listModels(cfg)
   return { ok = true, models = models }
 end
 
--- POST /api/generate with stream=false and NO `context` field (always fresh context).
 function Ollama.generate(cfg, prompt, system)
   local model = (cfg and cfg.model and cfg.model ~= "") and cfg.model or Ollama.DEFAULT_MODEL
   if model == "none" then
@@ -147,10 +130,6 @@ function Ollama.generate(cfg, prompt, system)
   }
 end
 
---------------------------------------------------- single-function hook --
-
--- Resolve which single function range to send.
--- Priority: opts.chunk > opts.errmsg (repair_range) > opts.line (at).
 function Ollama.selectFunction(src, opts)
   if type(src) ~= "string" or src == "" then
     return nil, "source is empty"
@@ -170,8 +149,6 @@ function Ollama.selectFunction(src, opts)
   return nil, "no function found at target"
 end
 
--- Resolve one or more function ranges to send.
--- Supports opts.chunks (array of ranges, subject to opts.lineLimit) or single-function fallback.
 function Ollama.selectFunctions(src, opts)
   if type(src) ~= "string" or src == "" then
     return nil, "source is empty"
@@ -238,7 +215,6 @@ function Ollama.buildPrompt(opts, range, fnText)
   return Ollama.buildPromptMulti(opts, { { range = range, text = fnText } })
 end
 
--- Extract the first ```lua ... ``` (or ``` ... ```) fenced code block from a reply.
 function Ollama.extractLuaBlock(text)
   if type(text) ~= "string" then return nil end
   local code = text:match("```[lL][uU][aA]%s*\r?\n(.-)\r?\n```")
@@ -247,7 +223,6 @@ function Ollama.extractLuaBlock(text)
   return (code:gsub("^%s*\n", ""):gsub("\n%s*$", ""))
 end
 
--- Match a returned ```lua block back to one of the sent ranges if unambiguous.
 local function matchPatchRange(items, code)
   if #items == 1 then return items[1].range end
   if not code then return nil end
@@ -265,7 +240,6 @@ local function matchPatchRange(items, code)
   return match
 end
 
--- Send one or more functions to Ollama, then immediately clear context.
 function Ollama.askFunction(cfg, opts, state)
   opts = opts or {}
   local items, totalOrErr = Ollama.selectFunctions(opts.src, opts)
@@ -284,7 +258,6 @@ function Ollama.askFunction(cfg, opts, state)
   local prompt = Ollama.buildPromptMulti(opts, items)
   local res    = Ollama.generate(cfg, prompt, opts.system)
 
-  -- Clear context immediately after the request finishes.
   Ollama.clearContext(state)
 
   if not res.ok then
@@ -307,9 +280,6 @@ function Ollama.askFunction(cfg, opts, state)
   }
 end
 
--- Splice `newCode` into `src` at `range` and syntax-check before returning.
--- If `src` already failed to compile elsewhere, validate `newCode` standalone so
--- broken functions can be repaired one at a time.
 function Ollama.applyPatch(src, range, newCode, filename)
   if type(newCode) ~= "string" or newCode == "" then
     return nil, "replacement code is empty"
@@ -326,8 +296,6 @@ function Ollama.applyPatch(src, range, newCode, filename)
   end
   return nil, "syntax check failed: " .. tostring(serr)
 end
-
---------------------------------------------------------------- file audit --
 
 function Ollama.auditPath(filePath)
   local p = tostring(filePath or "script.lua"):gsub("\\", "/")

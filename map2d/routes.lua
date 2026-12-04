@@ -1,13 +1,5 @@
--- Routes: pure data helpers shared by the editor (route lines) and your game's map loader.
---
--- A route is the set of `waypoint` entities with the same `route` prop. An entity with a `route` prop
--- follows the waypoints of the route it names, in `order`, then loops back to the first.
---   * Names match ignoring case and surrounding spaces ("Lobby " == "lobby").
---   * Waypoints with the same `order` keep the order they were placed in the map.
---   * A waypoint with an empty route name belongs to no route and is ignored.
 local Routes = {}
 
--- normalised name, or nil for "no route"
 function Routes.key(name)
   if type(name) == "number" then name = tostring(name) end
   if type(name) ~= "string" then return nil end
@@ -16,7 +8,6 @@ function Routes.key(name)
   return k
 end
 
--- { [key] = { name = "lobby", points = { { x, y, z, order, index, entity }, ... sorted } } }
 function Routes.collect(entities)
   local routes = {}
   for i, e in ipairs(entities or {}) do
@@ -41,14 +32,12 @@ function Routes.collect(entities)
   return routes
 end
 
--- the plain { {x, y}, ... } list of a route, handy for an AI's patrol path
 function Routes.xy(route)
   local out = {}
   for i, p in ipairs(route.points) do out[i] = { p.x, p.y } end
   return out
 end
 
--- a stable, readable colour per route name (r, g, b in 0..1)
 function Routes.color(key)
   local h = 0
   for i = 1, #key do h = (h * 31 + key:byte(i)) % 360 end

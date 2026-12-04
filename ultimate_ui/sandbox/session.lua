@@ -1,13 +1,7 @@
--- sandbox/session.lua
--- Remembers sandbox state (current screen, window size, toggles) in the save
--- folder, so a restart -- manual or from auto-reload -- puts you right back
--- where you were instead of at the main menu.
-
 local session = {}
 
 local PATH = "ultimate_ui_sandbox_session.txt"
 
--- `values` is a flat table of string/number/boolean values.
 function session.save(values)
     local lines = {}
     for k, v in pairs(values) do
@@ -18,7 +12,6 @@ function session.save(values)
     pcall(love.filesystem.write, PATH, table.concat(lines, "\n"))
 end
 
--- Returns a table of strings (empty if nothing saved yet).
 function session.load()
     local out = {}
     if not love.filesystem.getInfo(PATH) then return out end

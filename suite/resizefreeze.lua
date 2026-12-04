@@ -1,32 +1,3 @@
--- suite/resizefreeze.lua : freeze the whole window on a snapshot while it is being resized.
---
--- Dragging a window edge fires a resize event on nearly every frame. Re-laying out and redrawing every tool
--- at each new size is what made resizing (pop-out windows especially) lag and glitch. Instead:
---   * every normal frame is drawn into one offscreen canvas and that canvas is drawn to the screen
---     (the canvas IS the snapshot);
---   * on a resize event the app stops: tools get no update and no draw, love.draw only shows the last
---     snapshot stretched to the new window size, and love.resize is NOT forwarded;
---   * when the drag is over, the app gets ONE love.resize with the final size and normal drawing resumes.
--- It wraps the global love.draw / love.update / love.resize after main.lua defined them, so every tool
--- (existing and future) gets it without knowing about it.
---
--- HOW THE END OF THE DRAG IS FOUND (no "settle" timer in the normal case)
---   LÖVE has no "resize ended" event and, while the border is dragged, the cursor is OUTSIDE the window, so
---   love.mouse.isDown cannot see the button. The button state is read straight from SDL instead
---   (SDL_GetGlobalMouseState, through LuaJIT's FFI, which LÖVE already ships):
---     * Windows / X11 / macOS: frozen until the left button is released, then one resize. No timer.
---       A slow frame, a stalled event pump or the cursor leaving the window cannot end the freeze early.
---     * Wayland (and any driver where the global button state is not trustworthy): no signal exists, so it
---       falls back to "no resize event for QUIET seconds".
---     * Fail-safe on every driver: never stay frozen longer than FAILSAFE seconds without a resize event.
---
--- THE SHELL CLOCK
---   The freeze replaces love.timer.getTime / love.timer.step with a clock that
---     * does not advance while frozen, and
---     * never advances more than MAX_STEP in one frame (a stalled frame is not a time jump).
---   Tools and animations that read love.timer.getTime therefore never see a gap, so nothing restarts its
---   pop-in on resize. (ultimate_ui's helpers.getPopupTime restarts a menu's animation after a 0.1 s gap
---   between draws; that is what replayed the menus on every resize.) Real time: love.timer.getRealTime.
 local Freeze = {}
 
 Freeze.QUIET    = 0.25   -- fallback only (Wayland): seconds without a resize event before the drag counts as over
@@ -34,8 +5,6 @@ Freeze.SETTLE   = Freeze.QUIET
 Freeze.FAILSAFE = 2.0    -- never stay frozen this long without a resize event, whatever the button says
 Freeze.MAX_STEP = 0.05   -- the longest frame the shell clock shows to tools
 Freeze.TRUSTED  = { windows = true, x11 = true, cocoa = true }
-
--- ------------------------------------------------------------ SDL (optional) --
 
 local sdl = {}            -- { buttons = fn() -> bool|nil, driver = string|nil }
 
@@ -65,11 +34,9 @@ local function loadSDL()
   end
 end
 
--- Test hook: Freeze.inject{ buttons = fn, driver = "x11", realTime = fn }
 local injected
 function Freeze.inject(t) injected = t end
 
--- true = left button down, false = up, nil = cannot be known on this driver
 local function leftDown()
   local src = injected or sdl
   if not (src.buttons and src.driver and Freeze.TRUSTED[src.driver]) then return nil end
@@ -83,8 +50,6 @@ function Freeze.endDetector()
   if src.buttons and src.driver and Freeze.TRUSTED[src.driver] then return "sdl-global-mouse (" .. src.driver .. ")" end
   return "quiet-timer (" .. tostring(src.driver or "no SDL access") .. ")"
 end
-
--- ------------------------------------------------------------------ install --
 
 function Freeze.install(opts)
   opts = opts or {}
@@ -100,7 +65,6 @@ function Freeze.install(opts)
   local frozen, lastEvent = false, 0
   local off = false                -- a canvas could not be made: behave exactly as before
 
-  -- the shell clock
   local skew = 0
   timer.getRealTime = realTime
   timer.getTime = function() return realTime() - skew end

@@ -1,16 +1,5 @@
--- main.lua : Monolith entry point. Everything real lives in suite/.
---
---   love .                  start (Code tool)
---   love . --tool=map       start in another tool   (ids: code, map, ui, build)
---   love . --project=mygame            start with that project open
---
--- To add a tool: write suite/tools/<name>.lua (see the contract at the top of suite/shell.lua)
--- and add one Shell.register(...) line below.
-
 local Shell = require("suite.shell")
 
--- The main loop is Monolith's own so the Frame Limit (Code > Options > VSync / Frame Limit) is enforced after
--- every frame. See suite/framerate.lua.
 local FrameRate = require("suite.framerate")
 love.run = FrameRate.run
 
@@ -39,5 +28,4 @@ function love.filedropped(file)   Shell.filedropped(file) end
 function love.directorydropped(path) Shell.directorydropped(path) end   -- drop a game folder = open it as the project
 function love.quit()              return Shell.quit() end   -- true = abort quit (unsaved changes)
 
--- the window freezes on a snapshot while it is being resized (suite/resizefreeze.lua)
 require("suite.resizefreeze").install{ frozenUpdate = Shell.updateFrozen }

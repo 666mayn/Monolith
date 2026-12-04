@@ -1,8 +1,3 @@
--- tiled/init.lua
--- Native Tiled (.tmj / .json and Tiled .lua) loader + LÖVE2D orthogonal/isometric renderer.
--- Pure-Lua parsing & math (works headless in tests without `love`), with LÖVE2D drawing when
--- `love.graphics` is present.
-
 local Json = require("ai.json")
 
 local Tiled = {}
@@ -10,7 +5,6 @@ Tiled.__index = Tiled
 
 local floor = math.floor
 
--- Tiled GID flip flags (top 3 bits of 32-bit unsigned GID)
 local FLIP_H = 0x80000000
 local FLIP_V = 0x40000000
 local FLIP_D = 0x20000000
@@ -27,7 +21,6 @@ local function decodeGid(raw)
 end
 Tiled.decodeGid = decodeGid
 
--- Compute LÖVE draw transform (r, sx, sy, ox, oy) around tile center (tw/2, th/2).
 local function tileTransform(fh, fv, fd, tw, th)
   local r, sx, sy = 0, 1, 1
   if fd then
@@ -42,7 +35,6 @@ local function tileTransform(fh, fv, fd, tw, th)
   return r, sx, sy, tw * 0.5, th * 0.5
 end
 
--- Normalize relative paths like "maps/../assets/tiles.png" -> "assets/tiles.png"
 local function normPath(baseDir, rel)
   rel = tostring(rel or ""):gsub("\\", "/")
   if rel == "" then return "" end
@@ -100,7 +92,6 @@ function Tiled.parse(text, path)
   return t
 end
 
--- Load a Tiled map from `path` using `readFn(relPath) -> bytes`.
 function Tiled.load(path, opts)
   opts = opts or {}
   local readFn = opts.read or function(p)
@@ -162,7 +153,6 @@ function Tiled.load(path, opts)
     return { x = x, y = y, w = w, h = h, sw = sw, sh = sh }
   end
 
-  -- Build tilesets & GID quad lookup
   for _, ts in ipairs(data.tilesets or {}) do
     local firstgid = tonumber(ts.firstgid) or 1
     local tsDir = baseDir
@@ -211,7 +201,6 @@ function Tiled.load(path, opts)
         }
       end
     elseif type(ts.tiles) == "table" then
-      -- Image collection tileset
       for _, tileDef in ipairs(ts.tiles) do
         if type(tileDef) == "table" and tileDef.image then
           local tid = tonumber(tileDef.id) or 0
@@ -229,7 +218,6 @@ function Tiled.load(path, opts)
     map.tilesets[#map.tilesets + 1] = tsRec
   end
 
-  -- Flatten layers (including nested group layers)
   local function addLayers(list, parentVisible, parentOx, parentOy)
     for _, l in ipairs(list or {}) do
       local vis = parentVisible and (l.visible ~= false)
@@ -273,7 +261,6 @@ function Tiled.load(path, opts)
   return map
 end
 
--- Convert grid (gx, gy) (0-based) to pixel top-center / top-left anchor.
 function Tiled:tileToScreen(gx, gy)
   local tw, th = self.tilewidth, self.tileheight
   if self.orientation == "isometric" then
@@ -286,7 +273,6 @@ function Tiled:tileToScreen(gx, gy)
   return gx * tw, gy * th
 end
 
--- Draw all visible tile layers (and optionally object outlines) in current LÖVE transform.
 function Tiled:draw(opts)
   if not (love and love.graphics) then return end
   opts = opts or {}
@@ -306,7 +292,6 @@ function Tiled:draw(opts)
           if not tile or not tile.image then return end
           local sx, sy = self:tileToScreen(gx, gy)
           local r, scx, scy, ox, oy = tileTransform(fh, fv, fd, tile.tw, tile.th)
-          -- Anchor bottom-left for taller tiles (Tiled convention)
           local dy = self.tileheight - tile.th
           lg.draw(tile.image, tile.quad,
             sx + tile.ox + ox, sy + dy + tile.oy + oy,

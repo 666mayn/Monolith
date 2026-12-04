@@ -1,19 +1,3 @@
--- suite/wavebg.lua
--- A faint, slowly moving "lined topography" wave pattern behind the Code editor's text. Used by the Code tool
--- ONLY (Map, UI and Build never call it, so they pay nothing).
---
--- All the work is done by the GPU:
---   * a small fragment shader draws the contour lines into a full-resolution canvas (at most ~30 times a second).
---     Each line is anti-aliased analytically (its distance in pixels is worked out from the field's slope), so the
---     lines stay smooth, even-width "noodles" instead of stair-stepped.
---   * that canvas is then stretched over the wanted rectangle with one textured quad, tinted with the active
---     theme's accent colour and a tiny alpha, so it blends into every theme.
--- The CPU does nothing per pixel and nothing at all while the pattern is off, while another tool is active, or when
--- the shader cannot be built (then every call is a silent no-op).
---
---   wavebg.setLevel("off" | "subtle" | "medium")   wavebg.level()   wavebg.levels
---   wavebg.draw(x, y, w, h, tint)                  draw the pattern over that rectangle (window coordinates)
-
 local WaveBG = {}
 
 WaveBG.levels = {
@@ -69,9 +53,6 @@ vec4 effect(vec4 color, Image tex, vec2 uv, vec2 sc) {
 }
 ]]
 
--- Final composite: the lines are so faint that they only span a few of the 8-bit brightness levels, and that
--- quantisation shows up as stair-steps along every line. A hair of triangular noise (well under one level) added
--- just before the value is rounded turns those steps into a smooth gradient. Only line pixels get it.
 local DITHER_SRC = [[
 vec4 effect(vec4 color, Image tex, vec2 uv, vec2 sc) {
   vec4 t = Texel(tex, uv) * color;
@@ -145,7 +126,6 @@ local function render(now)
   if not ok then broken = true; print("[monolith] wave background off: " .. tostring(err)) end
 end
 
--- tint: { r, g, b } of the theme's accent. It is lifted a little toward white so a dark accent still shows.
 function WaveBG.draw(x, y, w, h, tint)
   local a = alphaOf()
   if a <= 0 or broken or w <= 1 or h <= 1 then return end

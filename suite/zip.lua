@@ -1,28 +1,9 @@
--- suite/zip.lua
--- A tiny pure-Lua ZIP writer (and a checking reader). A .love file is just a ZIP archive with main.lua at its
--- root, so this is all the "compiler" Monolith's Build tool needs.
---
---   Zip.build(entries, opts) -> bytes | nil, err
---       entries = { { name = "main.lua", data = "..." }, ... }   names use "/" and are relative (no leading "/")
---       opts.time = os.time() value stamped on every entry (default now; pass a fixed one for reproducible output)
---   Zip.read(bytes) -> { { name, size, crc, method }, ... } | nil, err
---       Reads the central directory of a ZIP and CHECKS the CRC of every stored entry. Used to verify what was just
---       built. Entries that are not "stored" (method 0) are listed but cannot be verified here.
---   Zip.extract(bytes, name) -> data | nil, err      (stored entries only)
---   Zip.crc32(str) -> number
---
--- Entries are STORED (no compression): LÖVE reads those like any other. Pure Lua, no love.*, runs on LuaJIT and 5.3+.
--- No zip64: archives up to 65535 files and 4 GB.
-
 local Zip = {}
-
--------------------------------------------------------------------- bit ops --
 
 local bxor, band, rshift
 if rawget(_G, "bit") then
   bxor, band, rshift = bit.bxor, bit.band, bit.rshift
 else
-  -- Lua 5.3+: the operators are syntax, so they are compiled from strings (LuaJIT would not parse them)
   bxor   = load("return function(a, b) return a ~ b end")()
   band   = load("return function(a, b) return a & b end")()
   rshift = load("return function(a, n) return a >> n end")()
@@ -59,8 +40,6 @@ function Zip.crc32(s)
   return bxor(crc, 0xFFFFFFFF) % 4294967296
 end
 
----------------------------------------------------------------- little-endian --
-
 local char = string.char
 local function u16(n) return char(n % 256, math.floor(n / 256) % 256) end
 local function u32(n)
@@ -69,7 +48,6 @@ end
 local function r16(s, p) local a, b = s:byte(p, p + 1); return a + b * 256 end
 local function r32(s, p) local a, b, c, d = s:byte(p, p + 3); return a + b * 256 + c * 65536 + d * 16777216 end
 
--- os.time() -> MS-DOS time, date words (the ZIP format's clock; 1980..2107, 2s resolution)
 local function dosStamp(t)
   local d = os.date("*t", t)
   local y = d.year
@@ -77,8 +55,6 @@ local function dosStamp(t)
   if y > 2107 then y = 2107 end
   return d.hour * 2048 + d.min * 32 + math.floor(d.sec / 2), (y - 1980) * 512 + d.month * 32 + d.day
 end
-
------------------------------------------------------------------------- write --
 
 local function validName(name)
   return type(name) == "string" and name ~= "" and #name < 65535
@@ -114,8 +90,6 @@ function Zip.build(entries, opts)
   return table.concat(parts)
 end
 
-------------------------------------------------------------------------- read --
-
 local function eocd(bytes)
   local from = math.max(1, #bytes - 65557)
   for p = #bytes - 21, from, -1 do
@@ -123,7 +97,6 @@ local function eocd(bytes)
   end
 end
 
--- the central directory: list of { name, size, csize, crc, method, offset }
 local function directory(bytes)
   if type(bytes) ~= "string" or #bytes < 22 then return nil, "not a zip (too short)" end
   local e = eocd(bytes)

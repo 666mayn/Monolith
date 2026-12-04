@@ -1,37 +1,6 @@
--- suite/glue.lua
--- The LÖVE adapter the code editor asks for (see the contract at the top of code/view.lua and
--- code/workspace.lua): `host`, `draw`, `fs`, key modifiers, and a clip stack. The only file in the
--- editor stack that touches love.*.
---
---   glue.host   { lineHeight, charWidth, clipboardGet, clipboardSet, fs }   (metrics update in place)
---   glue.draw   { rect, text, line, frame, clip, unclip }
---   glue.fs     { read, write, mtime }   files of the OPEN PROJECT only (see "filesystem" below)
---   glue.mods() -> { ctrl, alt, shift }  (cmd counts as ctrl on macOS)
---   glue.setFontSize(px) / glue.fontSize / glue.font
---   glue.setBaseClip(x, y, w, h | nil)   outer clip that d.clip / d.unclip never escape
---   glue.projectsDir()  real path of the folder that holds every project
---   glue.listProjects() / glue.createProject(name) / glue.setProject(name | nil)
---   glue.projectRoot()  real path of the open project, nil when none   (glue.root is an alias)
---   glue.hasProject() / glue.projectName()
---   glue.relPath(path)  project-relative form of a path, nil when it is not inside the open project
---   glue.locate(path)   real path -> project name, path inside it (nil when outside the projects folder)
---   glue.fileName(text) tidy a typed file name for saving, or nil + reason
---   glue.exists(rel, project) / glue.writeFile(project, rel, text)
---   glue.listFiles(project)    glue.listFolder(rel)
---   glue.editorRoot()   real path of Monolith's own folder (the no-project fallback, see suite/project.lua)
---   glue.sandboxRead/sandboxWrite/sandboxMtime/sandboxList   maps/ + levels/ of Monolith's own folder (no project open)
---   glue.readProjectBytes(rel) / glue.projectFileSize(rel)  binary-safe read / size of a file of the open project (the .love packer)
---   glue.writeReal(path, bytes) write ANYWHERE (build output), creating folders; glue.buildDir(name) default output folder
---   glue.startGame(root) -> job | nil, err   run `love <root>` detached, output to a log in the save folder
---   glue.stopGame(job)   glue.readLog(job) -> new text since the last call   (job = { log, pid, offset })
-
 local glue = {}
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 
-------------------------------------------------------------------------- font --
-
--- first one that exists wins; if none does the default (proportional) font is used and the
--- draw table falls back to placing every glyph on the character grid.
 glue.FONTS = {
   "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-Bold.ttf",     -- default for the Code and Map tools
   "suite/fonts/boldpixels.ttf",
@@ -40,12 +9,9 @@ glue.FONTS = {
   "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Classic.ttf",
 }
 glue.DEFAULT_SIZE = 14
--- The ONLY thing in the suite that keeps the pixel font: the MONOLITH label (top right, opens the settings
--- dropdown). It has its own font slot, "brand", so it never follows the Suite Font choice.
 glue.BRAND_FONT = "ultimate_ui/fonts/font_boldpixels/boldpixels.ttf"
 glue.BRAND_FONT_FALLBACK = "suite/fonts/boldpixels.ttf"
 
--- The fonts Options > Suite Font / Map Editor Font can pick (all of ultimate_ui/fonts/).
 glue.FONT_CHOICES = {
   { id = "boldpixels",   name = "Bold Pixels",          path = "ultimate_ui/fonts/font_boldpixels/boldpixels.ttf" },
   { id = "pixeloid",     name = "Pixeloid Sans",        path = "ultimate_ui/fonts/font_pixeloid_sans/PixeloidSans.ttf" },
@@ -59,7 +25,6 @@ glue.FONT_CHOICES = {
   { id = "psm13bold",    name = "Player Mono 8x13 Bold", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Bold.ttf" },
   { id = "psm13italic",  name = "Player Mono 8x13 Italic", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Italic.ttf" },
   { id = "psm13light",   name = "Player Mono 8x13 Light", path = "ultimate_ui/fonts/font_player_sans_mono/PlayerSansMono8x13-Light.ttf" },
-  -- JetBrains Mono: smooth vector fonts (vector = true: normal hinting, linear filter, grid-safe metrics)
   { id = "jbmbold",      name = "JetBrains Mono Bold",          vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-Bold.ttf" },
   { id = "jbmxbold",     name = "JetBrains Mono ExtraBold",     vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-ExtraBold.ttf" },
   { id = "jbmxbolditalic", name = "JetBrains Mono ExtraBold Italic", vector = true, path = "ultimate_ui/fonts/font_jetbrains/JetBrainsMono-ExtraBoldItalic.ttf" },
@@ -79,9 +44,6 @@ glue.host = host
 glue.fontSize = glue.DEFAULT_SIZE
 local font, monospaced, textDy = nil, true, 0
 
--- Two font "slots": "suite" (everything: bars, Code, prompts) and "map" (only the Map tool while it
--- runs -- map.lua switches to it with glue.useFont("map") and back). Same size, own typeface.
--- glue.host's metrics always describe the ACTIVE slot (updated in place).
 local slots, currentSlot = {}, "suite"
 glue.fontChoice = { suite = nil, map = nil }      -- font id per slot; nil = the default chain in glue.FONTS
 
@@ -103,7 +65,6 @@ local function build(slot, px)
   for _, path in ipairs(paths) do
     if love.filesystem.getInfo(path) then
       vector = isVector(path)
-      -- pixel fonts: "mono" hinting; vector fonts (JetBrains): normal hinting so glyphs stay crisp
       local ok, res = pcall(love.graphics.newFont, path, px, vector and "normal" or "mono")
       if ok then f = res; break end
     end
@@ -111,8 +72,6 @@ local function build(slot, px)
   if not f then f = love.graphics.newFont(px); vector = false end
   f:setFilter(vector and "linear" or "nearest", vector and "linear" or "nearest")
   local mw = f:getWidth("M")
-  -- the string fast path needs a whole-pixel advance (the editor places the cursor on a charWidth grid);
-  -- a fractional advance falls back to placing every glyph on the grid.
   local lhMul = vector and 1.0 or 1.2          -- JetBrains already has generous line spacing
   local lh = floor(f:getHeight() * lhMul + 0.5)
   slots[slot] = {
@@ -139,10 +98,8 @@ function glue.setFontSize(px)
   return slots.suite.font
 end
 
--- sizes offered by Options > Suite Font Size (the Code tool and the Map editor share the one size)
 glue.FONT_SIZES = { 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24 }
 
--- pick a typeface (an id from glue.FONT_CHOICES, or nil for the default) for "suite" or "map"
 function glue.setFontChoice(slot, id)
   if id ~= nil and not choicePath(id) then id = nil end
   glue.fontChoice[slot] = id
@@ -150,13 +107,8 @@ function glue.setFontChoice(slot, id)
   if slot == currentSlot then activate(slot) end
 end
 
--- the id shown as "current" for a slot
 function glue.fontIdOf(slot) return glue.fontChoice[slot] or glue.DEFAULT_FONT_ID end
 
--- Hints (Options > Hints): the first-run tips ("Start here" card in the Map tool, the 3-page tutorial in the
--- UI tool). ONE switch for all of them; Off = they never show. On = they show until you press GOT IT, which
--- hides that hint for the rest of the session. Picking On again (or switching Off > On) brings them all back.
--- The On/Off choice is saved by Options (monolith_code_options.txt); the GOT IT state is never saved.
 glue.hints = { on = true }
 local hintStates = {}                              -- hint id ("map", "ui") -> { dismissed = bool, page = n }
 
@@ -167,12 +119,10 @@ end
 
 function glue.hintsOn() return glue.hints.on end
 
--- may hint `id` show right now?  (hints On, and not put away with GOT IT this session)
 function glue.hintAllowed(id) return glue.hints.on and not glue.hintState(id).dismissed end
 
 function glue.dismissHint(id) glue.hintState(id).dismissed = true end
 
--- reset in place: callers (the UI tutorial) keep holding the same state tables
 function glue.setHints(on)
   glue.hints.on = on and true or false
   if glue.hints.on then
@@ -180,7 +130,6 @@ function glue.setHints(on)
   end
 end
 
--- switch the font everything draws / measures with; returns the slot that was active
 function glue.useFont(slot)
   local prev = currentSlot
   if not slots[slot] then glue.setFontSize(glue.fontSize) end
@@ -195,8 +144,6 @@ function glue.textWidth(s)
   for _ in tostring(s):gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1 end
   return n * host.charWidth
 end
-
-------------------------------------------------------------------------- draw --
 
 local function setColor(c) love.graphics.setColor(c[1], c[2], c[3], c[4] or 1) end
 
@@ -238,7 +185,6 @@ function draw.text(s, x, y, color)
   end
 end
 
--- 1px-ish line between two points
 function draw.line(x1, y1, x2, y2, color, width)
   setColor(color)
   love.graphics.setLineWidth(width or 1)
@@ -246,7 +192,6 @@ function draw.line(x1, y1, x2, y2, color, width)
   love.graphics.setLineWidth(1)
 end
 
--- rectangle outline drawn INSIDE x,y,w,h
 function draw.frame(x, y, w, h, color, t)
   t = t or 1
   setColor(color)
@@ -271,11 +216,8 @@ end
 
 function draw.unclip() applyScissor(base) end
 
------------------------------------------------------------------------- input --
-
 function glue.mods()
   local down = love.keyboard.isDown
-  -- Cmd counts as Ctrl on macOS only; on Windows / Linux the Win / Super key must not fire save, paste, ...
   local mac = love.system and love.system.getOS and love.system.getOS() == "OS X"
   return {
     ctrl = down("lctrl", "rctrl") or (mac and down("lgui", "rgui")) or false,
@@ -286,19 +228,6 @@ end
 
 host.clipboardGet = function() return love.system.getClipboardText() or "" end
 host.clipboardSet = function(s) love.system.setClipboardText(s or "") end
-
-------------------------------------------------------------------- filesystem --
--- Monolith's own source code is NOT editable from inside Monolith.
---
--- Every project is a folder inside <Monolith folder>/my_projects/. The editor tools can list, read,
--- write and run files there and nowhere else: all of it goes through this section, which only
--- accepts paths inside the OPEN project.
---
--- love.filesystem can list and read that folder but only writes to LÖVE's save folder, so files are
--- written with io.open on the real path. This needs Monolith to run from a folder (`love .`), not
--- from a .love file or fused exe.
--- love.filesystem shows the Monolith folder and the save folder as one merged tree, so anything that
--- resolves to the SAVE folder is treated as not existing (see info()).
 
 glue.PROJECTS = "my_projects"
 
@@ -324,7 +253,6 @@ function glue.projectsDir()
   return slashes(src):gsub("/+$", "") .. "/" .. glue.PROJECTS
 end
 
--- love.filesystem.getInfo, limited to things that really live in Monolith's folder
 local function info(vpath)
   local i = love.filesystem.getInfo(vpath)
   if not i then return nil end
@@ -334,21 +262,16 @@ local function info(vpath)
   return i
 end
 
--- names Windows refuses (or worse, maps to a device) whatever the extension: con, nul, com1, con.txt ...
 local RESERVED = { con = 1, prn = 1, aux = 1, nul = 1 }
 for i = 1, 9 do RESERVED["com" .. i], RESERVED["lpt" .. i] = 1, 1 end
--- The console devices, and COM/LPT with a superscript digit (UTF-8 for 1 2 3: C2 B9, C2 B2, C2 B3).
--- Paper test only: not yet checked on a real Windows machine.
 RESERVED["conin$"], RESERVED["conout$"] = 1, 1
 for _, sup in ipairs({ "\194\185", "\194\178", "\194\179" }) do RESERVED["com" .. sup], RESERVED["lpt" .. sup] = 1, 1 end
 
--- "a/./b" -> "a/b"; nil for anything that could climb out of a folder or confuse the OS
 local function safeRel(p)
   local out = {}
   for seg in slashes(p):gmatch("[^/]+") do
     if seg ~= "." then
       if seg:find('[%c:*?"<>|]') or seg:find("[%. ]$") then return nil end   -- covers ".."
-      -- Windows ignores spaces between the name and its dot, so "con .lua" is CON
       if RESERVED[((seg:match("^([^%.]*)") or ""):gsub(" +$", "")):lower()] then return nil end
       out[#out + 1] = seg
     end
@@ -357,7 +280,6 @@ local function safeRel(p)
   return table.concat(out, "/")
 end
 
--- an absolute path with the projects folder taken off the front, or nil when it is somewhere else
 local function underProjects(path)
   local base = glue.projectsDir()
   if not base then return nil end
@@ -373,7 +295,6 @@ local function shellQuote(sv)
   return "'" .. (sv:gsub("'", "'\\''")) .. "'"
 end
 
--- make a REAL folder (and its parents) if it is missing. Returns true when it exists afterwards.
 local function mkdirs(real)
   local function exists()
     local f = io.open(real .. "/.monolith_probe", "wb")
@@ -386,8 +307,6 @@ local function mkdirs(real)
   return exists()
 end
 
-------------------------------------------------------------------- projects --
-
 function glue.makeProjectsFolder()
   local dir = glue.projectsDir()
   return dir ~= nil and mkdirs(dir)
@@ -397,7 +316,6 @@ local function validListed(name)
   return name:sub(1, 1) ~= "." and safeRel(name) == name and not name:find("/")
 end
 
--- every project, alphabetically
 function glue.listProjects()
   local out = {}
   if not info(glue.PROJECTS) then return out end
@@ -409,7 +327,6 @@ function glue.listProjects()
   return out
 end
 
--- the listed spelling of a project name (case-insensitive, as Windows folders are), or nil
 function glue.findProject(name)
   name = tostring(name or ""):lower()
   for _, p in ipairs(glue.listProjects()) do
@@ -417,7 +334,6 @@ function glue.findProject(name)
   end
 end
 
--- Returns the new project's name, or nil + a message that is fit for a toast.
 function glue.createProject(name)
   name = tostring(name or ""):match("^%s*(.-)%s*$")
   if name == "" then return nil, "Type a name for the project" end
@@ -433,10 +349,6 @@ function glue.createProject(name)
   return name
 end
 
--- Every new project starts hot-reload ready: a main.lua that requires "hotagent" first. The agent itself is NOT
--- copied into the project (users could edit or delete it and sabotage their own reloader): it stays in Monolith's
--- libs/ and Run puts it on the game's LUA_PATH (see suite/runner.lua).
--- Best effort (the project is already created).
 glue.HOT_MAIN = [[pcall(require, "hotagent")   -- live reload while you press F5 in Monolith (does nothing otherwise)
 
 function love.load()
@@ -455,7 +367,6 @@ function glue.seedProject(name)
   end)
 end
 
--- Open a project by name (nil closes it). Returns true, or nil + message.
 function glue.setProject(name)
   if name ~= nil then
     local found = glue.findProject(name)
@@ -472,7 +383,6 @@ function glue.projectName() return projectName_ end
 function glue.projectRoot() return projectName_ and (glue.projectsDir() .. "/" .. projectName_) or nil end
 glue.root = glue.projectRoot
 
--- real path (e.g. a dropped file) -> project name, path inside it ("" for the project folder itself)
 function glue.locate(path)
   local rest = underProjects(path)
   if not rest then return nil end
@@ -486,7 +396,6 @@ function glue.locate(path)
   return name, rel
 end
 
--- the project-relative form of a path, or nil when it is not inside the open project
 function glue.relPath(path)
   if not projectName_ or type(path) ~= "string" then return nil end
   if isAbsolute(path) then
@@ -497,9 +406,6 @@ function glue.relPath(path)
   return safeRel(path)
 end
 
----------------------------------------------------------------------- files --
-
--- editable text files: what Open lists, and what Save As will create
 glue.TEXT_EXT = { lua = 1, md = 1, txt = 1, json = 1, glsl = 1, frag = 1, vert = 1, cfg = 1, toml = 1,
                   csv = 1, ini = 1, yml = 1, yaml = 1, bat = 1, sh = 1, py = 1, gitignore = 1 }
 glue.SKIP_DIRS = { [".git"] = 1, node_modules = 1, build = 1, dist = 1, [".idea"] = 1, [".vscode"] = 1 }
@@ -510,7 +416,6 @@ local function wantedFile(name)
 end
 glue.isTextFile = function(name) return wantedFile(name) and true or false end
 
--- a typed Save As name -> clean project-relative path (".lua" added when there is no extension)
 function glue.fileName(text)
   text = slashes(tostring(text or ""):match("^%s*(.-)%s*$"))
   if text == "" then return nil, "Type a file name" end
@@ -523,16 +428,12 @@ end
 
 local function vpath(project, rel) return glue.PROJECTS .. "/" .. project .. "/" .. rel end
 
--- is there a file or folder at rel in `project` (default: the open one)?
 function glue.exists(rel, project)
   project = project or projectName_
   rel = project and safeRel(rel)
   return rel ~= nil and info(vpath(project, rel)) ~= nil
 end
 
--- Write `text` to the REAL file `path` so an interrupted or failed write can never leave a half-written or
--- empty file behind: the bytes go to a sibling temp file first, are read back (size check), and only then
--- replace the target. If the replace is refused the target is untouched and the temp file is removed.
 local function atomicWrite(path, text)
   if type(path) ~= "string" or path == "" then return nil, "no path to write" end
   if type(text) ~= "string" then return nil, "nothing to write (expected text, got " .. type(text) .. ")" end
@@ -552,8 +453,6 @@ local function atomicWrite(path, text)
   if size ~= #text then os.remove(tmp); return nil, "write failed (disk full?)" end
   local renamed = os.rename(tmp, path)
   if not renamed then
-    -- Windows will not rename over an existing file: move the old one aside, swap, and put it back on failure.
-    -- Only ever for a regular file: a FOLDER at `path` must never be moved aside (or deleted) by a save.
     local probe = io.open(path, "rb")
     local isFile = false
     if probe then
@@ -584,7 +483,6 @@ end
 
 local function writeAt(project, rel, text) return writeUnder(glue.projectsDir() .. "/" .. project, rel, text) end
 
--- write into a named project, which need not be the open one (Save As into another project)
 function glue.writeFile(project, rel, text)
   local name = glue.findProject(project)
   if not name then return nil, "No project named " .. tostring(project) end
@@ -593,13 +491,11 @@ function glue.writeFile(project, rel, text)
   return writeAt(name, clean, text)
 end
 
--- Monolith's own folder (where main.lua lives). The "no project" fallback of suite/project.lua.
 function glue.editorRoot()
   local src = love.filesystem.getSource()
   return src and (slashes(src):gsub("/+$", "")) or nil
 end
 
--- Real-path helpers for the build tool: the output folder can be anywhere the user names.
 glue.mkdirs = mkdirs
 
 function glue.writeReal(path, bytes)
@@ -611,8 +507,6 @@ function glue.writeReal(path, bytes)
   return atomicWrite(path, bytes)
 end
 
--- "/root//suite", "/root/./suite", "/root/suite/." and backslash spellings all mean the same folder, so they
--- are collapsed (compare-only: the caller keeps the path as typed) before the Monolith-folder rule looks at the prefix.
 local function collapsePath(p)
   p = slashes(p):gsub("/+", "/")
   repeat local n; p, n = p:gsub("/%./", "/") until n == 0
@@ -620,8 +514,6 @@ local function collapsePath(p)
   return p
 end
 
--- Is `dir` somewhere a build may be written? Absolute, no "..", and never inside Monolith's own folder
--- (suite/, code/, ultimate_ui/ ...) apart from build/ and my_projects/. Returns true, or nil + reason.
 function glue.checkOutputDir(dir)
   dir = slashes(dir)
   if dir == "" or not isAbsolute(dir) then return nil, "Type an absolute folder path, like C:/builds or /home/me/builds" end
@@ -641,14 +533,12 @@ function glue.checkOutputDir(dir)
   return true
 end
 
--- default folder for a project's build output: <Monolith folder>/build/<project>/ (already in .gitignore)
 function glue.buildDir(name)
   local root = glue.editorRoot()
   if not root then return nil end
   return root .. "/build/" .. tostring(name or "game"):gsub("[^%w_%-]+", "_")
 end
 
--- binary-safe read of one file of the open project (project-relative), nil + reason when it is not there
 function glue.readProjectBytes(rel)
   if not projectName_ then return nil, "No project open" end
   rel = safeRel(rel or "")
@@ -661,7 +551,6 @@ function glue.readProjectBytes(rel)
   return data, i.size
 end
 
--- size in bytes of one file of the open project, nil when it is not there
 function glue.projectFileSize(rel)
   if not projectName_ then return nil end
   rel = safeRel(rel or "")
@@ -669,8 +558,6 @@ function glue.projectFileSize(rel)
   return i and i.type == "file" and (i.size or 0) or nil
 end
 
--- NO PROJECT OPEN: Monolith's own maps/ and levels/ stay usable so the Map tool can be tried standalone. This is
--- deliberately limited to those two data folders (Monolith's source is never editable from inside Monolith).
 local SANDBOX_AREAS = { maps = true, levels = true }
 
 local function sandboxRel(path)
@@ -704,7 +591,6 @@ function glue.sandboxMtime(path)
   return i and i.modtime and (i.modtime .. ":" .. tostring(i.size or "")) or nil
 end
 
--- one folder (project-relative style, "maps" or "maps/sub") of Monolith's own folder: dirs, files
 function glue.sandboxList(dirRel)
   local dirs, files = {}, {}
   dirRel = slashes(dirRel or ""):gsub("/+$", "")
@@ -724,12 +610,6 @@ host.fs = fs
 
 local function refuse() return nil, projectName_ and "That file is outside the open project" or "No project open (make or open one from File in the Code tool)" end
 
--- The UI editor's BACKUP copies (<Monolith folder>/ultimate_ui/exports/) can be opened and edited from the Code
--- tool's explorer. (With a project open the UI editor ALSO writes each export straight into the project, see
--- suite/project.lua and suite/tools/ui.lua; this folder is the safety copy.) They are addressed as
--- "exports:<path>" -- the colon can never appear in a project path (safeRel refuses it), so the two can not be confused.
--- Similarly, "tools:<path>" addresses <Monolith folder>/tools/ (always enabled) and "dev:<path>" addresses
--- Monolith's own codebase when Dev Mode is enabled (Options > Dev Mode > On).
 glue.EXPORTS = "ultimate_ui/exports"
 glue.TOOLS = "tools"
 glue.devMode = false
@@ -778,7 +658,6 @@ local function vJoin(base, rel)
   return rel ~= "" and (base .. "/" .. rel) or base
 end
 
--- Opening reads, splits, lints and lexes the whole text, so a huge .csv / .json / .txt would freeze or exhaust memory.
 glue.MAX_OPEN_BYTES = 8 * 1024 * 1024
 local function tooBig(i, path)
   if i and type(i.size) == "number" and i.size > glue.MAX_OPEN_BYTES then
@@ -811,7 +690,6 @@ function fs.read(path)
 end
 
 function fs.write(path, text)
-  -- Check the body BEFORE the CRLF gsub below, which would throw on nil / number / table
   if type(text) ~= "string" then return nil, "nothing to write (expected text, got " .. type(text) .. ")" end
   local vt = virtualTarget(path)
   if vt then
@@ -837,7 +715,6 @@ function fs.mtime(path)
   return i.modtime .. ":" .. tostring(i.size or "")
 end
 
--- one folder of the open project (project-relative, "" = the root): returns dirs, files (names only)
 function glue.listFolder(rel)
   local dirs, files = {}, {}
   if not projectName_ then return dirs, files end
@@ -876,13 +753,10 @@ local function listVirtualDir(base, rel, skipRoot)
   return dirs, files
 end
 
--- one folder of exports/ ("" = the root): dirs, files (names only). Empty when there is no exports/ yet.
 function glue.listExports(rel) return listVirtualDir(glue.EXPORTS, rel) end
 
--- one folder of tools/ ("" = the root): dirs, files (names only). Always available by default.
 function glue.listTools(rel) return listVirtualDir(glue.TOOLS, rel) end
 
--- one folder of Monolith's own root ("" = the root): dirs, files (names only). Only populated when Dev Mode is on.
 local DEV_SKIP_ROOT = { my_projects = true, tools = true }
 function glue.listDev(rel)
   if not glue.devMode then return {}, {} end
@@ -891,7 +765,6 @@ end
 
 local MAX_DEPTH = 10
 
--- project-relative paths of the editable files in `project` (default: the open one; none open: empty)
 function glue.listFiles(project, limit)
   project = project and glue.findProject(project) or (project == nil and projectName_) or nil
   limit = limit or 5000
@@ -916,9 +789,6 @@ function glue.listFiles(project, limit)
   return out
 end
 
------------------------------------------------------------------- run a game --
--- The process handling lives in suite/runner.lua (standalone). Here: the project checks, then delegate.
-
 local Runner = require("suite.runner")
 
 glue.loveExe = Runner.loveExe
@@ -935,6 +805,5 @@ end
 function glue.stopGame(job) return Runner.stop(job, isWindows) end
 
 function glue.readLog(job) return Runner.readLog(job) end
-
 
 return glue

@@ -1,6 +1,3 @@
--- tests/test_hotagent.lua : libs/hotagent.lua, the live-reload agent a game requires.
--- Real files in a temp folder, a mocked `love`. Run with LuaJIT (the runtime LÖVE uses):
---   luajit tests/test_hotagent.lua        (from the Monolith folder)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -10,12 +7,10 @@ end
 local function ok(n, c) eq(n, not not c, true) end
 local function has(n, text, needle) ok(n .. " (" .. tostring(needle) .. ")", tostring(text):find(needle, 1, true)) end
 
------------------------------------------------------------------------------------------- mock LOVE --
 local ROOT = "/tmp/monolith_hot_test"
 os.execute(("rm -rf %s && mkdir -p %s/lib"):format(ROOT, ROOT))
 local FILES, MT, clockN = {}, {}, 0
 local function read(rel) local f = io.open(ROOT .. "/" .. rel, "rb"); if not f then return nil end local s = f:read("*a"); f:close(); return s end
--- write a file; `sameSecond` keeps its modtime (and so exercises the content comparison)
 local function put(rel, text, sameSecond)
   local f = assert(io.open(ROOT .. "/" .. rel, "wb")); f:write(text); f:close()
   FILES[rel] = true
@@ -56,7 +51,6 @@ local LOG = {}
 local function logText() return table.concat(LOG, "\n") end
 local function clearLog() for i = #LOG, 1, -1 do LOG[i] = nil end end
 
------------------------------------------------------------------------------------------- inert by default --
 local realRequire = require
 local defaultUpdate = function() end
 love.update = defaultUpdate
@@ -68,7 +62,6 @@ eq("not switched on: require untouched", require, realRequire)
 eq("not switched on: no metatable on love", getmetatable(love), nil)
 love.update = nil
 
------------------------------------------------------------------------------------------- project --
 local PLAYER_V1 = [[
 local Player = {}
 Player.__index = Player
@@ -120,7 +113,6 @@ ok("HOTAGENT flag switches it on", Hot.active)
 ok("require is wrapped", require ~= realRequire)
 ok("watching the project's lua files", Hot.status().files >= 4)
 
--- the game's callbacks, defined AFTER the agent (as in main.lua)
 local userUpdates, userDrawn = 0, 0
 love.update = function(dt) userUpdates = userUpdates + 1 end
 love.draw = function() userDrawn = userDrawn + 1 end
@@ -139,7 +131,6 @@ clearLog(); tick()
 eq("no change -> no reload", logText(), "")
 eq("user update still runs", userUpdates, 4)
 
------------------------------------------------------------------------------------------- plain reload --
 put("player.lua", player(2))
 tick()
 has("reload is announced", logText(), "[hot] reloaded player.lua")
@@ -155,11 +146,9 @@ eq("module local table keeps its entries", Player.enemyCount(), 2)
 eq("an untouched local table takes the edited value", Player.gravity(), 20)
 has("log says locals were kept", logText(), "kept")
 
--- the module's own `Player` upvalue must be the LIVE table: a write inside new code lands in package.loaded
 Player.touch()
 eq("new code writes into the live module table", package.loaded.player.touched, 1)
 
------------------------------------------------------------------------------------------- runtime edits win --
 Player.SPEED = 123                               -- runtime change of a plain field
 Player.setGravity(77)                            -- runtime change inside a module-local table
 clearLog()
@@ -169,7 +158,6 @@ eq("a field the game changed is not overwritten by the source", Player.SPEED, 12
 eq("a local table the game changed is not overwritten", Player.gravity(), 77)
 eq("function edits still apply", Player.version(), "v3")
 
------------------------------------------------------------------------------------------- bad saves --
 clearLog()
 put("player.lua", player(3):gsub("function Player.version%(%) return \"v3\" end", "function Player.version( return \"broken\" end"))
 tick()
@@ -195,7 +183,6 @@ eq("a fixed save loads", Player.version(), "fixed")
 eq("failure state is cleared", Hot.status().failure, nil)
 eq("state still intact after the failed attempts", Player.enemyCount(), 2)
 
------------------------------------------------------------------------------------------- runtime errors --
 put("lib/risky.lua", "local R = {}\nfunction R.go() return 'fine' end\nreturn R\n")
 tick(); -- picks the new file up
 local Risky = require("lib.risky")
@@ -218,7 +205,6 @@ has("resume is logged", logText(), "[hot] resumed")
 love.draw()
 eq("draw runs again", userDrawn, 1)
 
------------------------------------------------------------------------------------------- main.lua --
 local MAIN_V1 = [[
 local frames = 0
 local SPEED = 10
@@ -227,7 +213,6 @@ function love.draw() end
 ]]
 put("main.lua", MAIN_V1)
 local function runMain() local c = assert(loadfile(ROOT .. "/main.lua")); c() end
--- first definition goes through the agent's proxy, exactly like a real main.lua body
 runMain()
 tick(5)                                        -- main.lua itself is picked up as a change at start: skip noise
 clearLog()
@@ -248,8 +233,6 @@ has("a broken main.lua is rejected", logText(), "could not reload main.lua")
 local n0 = LASTFRAMES; tick(2)
 ok("the previous main callbacks keep running", LASTFRAMES > n0)
 
------------------------------------------------------------------------------------------- timing edge cases --
--- same second, same size: stat() cannot tell, the content comparison can
 put("lib/num.lua", "return { n = 200 }\n")
 tick()
 local Num = require("lib.num")
@@ -259,7 +242,6 @@ put("lib/num.lua", "return { n = 300 }\n", true)
 tick(3)
 eq("a same-second same-size save is still noticed", Num.n, 300)
 
--- a half-written file is not loaded: the signature changes between two polls, the reload waits
 put("lib/slow.lua", "return { v = 1 }\n")
 tick(); local Slow = require("lib.slow"); tick(3)
 clearLog()
@@ -270,7 +252,6 @@ tick(3)
 eq("the finished file loads", Slow.v, 2)
 eq("the half-written text never produced an error", logText():find("could not reload", 1, true), nil)
 
------------------------------------------------------------------------------------------- directives + hooks --
 put("lib/once.lua", "-- hot: skip\nlocal O = { v = 1 }\nreturn O\n")
 tick(); local Once = require("lib.once"); tick(3); clearLog()
 put("lib/once.lua", "-- hot: skip\nlocal O = { v = 2 }\nreturn O\n")
@@ -302,7 +283,6 @@ eq("a module returning a function is replaced", package.loaded["lib.ctor"](1), 1
 eq("holders of the old function keep it", ctor(1), 2)
 has("and the log says so", logText(), "not a table")
 
--- files that are not loaded modules, and extra extensions
 Hot.setup{ exts = { "lua", "glsl" } }
 local changed = {}
 Hot.onChange = function(p) changed[#changed + 1] = p end
@@ -322,8 +302,6 @@ put("conf.lua", "function love.conf(t) t.window = nil end\n")
 tick(3)
 has("conf.lua says a restart is needed", logText(), "restart")
 
------------------------------------------------------------------------------------------- shared state --
--- a function ADDED by an edit must use the same module-local cell as the old functions (one local, one cell)
 put("lib/shared.lua", "local S = {}\nlocal count = 0\nlocal function bump() count = count + 1 end\nfunction S.a() bump(); return count end\nfunction S.get() return count end\nreturn S\n")
 tick(); local Shared = require("lib.shared"); tick(3)
 Shared.a(); Shared.a(); Shared.a()
@@ -333,7 +311,6 @@ eq("an added function sees the kept local", Shared.b(), 13)
 eq("and the old functions see what the added one wrote", Shared.get(), 13)
 eq("and the other way round", (function() Shared.a(); return Shared.b() end)(), 24)
 
--- a local helper shared by several functions keeps ITS locals even when the edit adds an earlier caller of it
 put("lib/helper.lua", "local M = {}\nlocal total = 0\nlocal function tally(n) total = total + n; return total end\nfunction M.b() return tally(1) end\nfunction M.c() return tally(2) end\nreturn M\n")
 tick(); local Helper = require("lib.helper"); tick(3)
 Helper.b(); Helper.b(); Helper.b()
@@ -342,8 +319,6 @@ tick(3)
 eq("a shared helper keeps its state when callers are added", Helper.b(), 4)
 eq("and the new caller shares it", Helper.a(), 104)
 
------------------------------------------------------------------------------------------- saves that delete + recreate --
--- some editors save by deleting and recreating the file: a poll in between must not lose the baseline
 put("lib/atomic.lua", "return { v = 1 }\n")
 tick(); local Atomic = require("lib.atomic"); tick(3)
 FILES["lib/atomic.lua"] = nil                  -- gone for a moment
@@ -352,7 +327,6 @@ put("lib/atomic.lua", "return { v = 2 }\n")   -- recreated with new content
 tick(3)
 eq("a delete + recreate save is still noticed", Atomic.v, 2)
 
------------------------------------------------------------------------------------------- forced reload --
 put("lib/forced.lua", "return { v = 1 }\n")
 tick(); local Forced = require("lib.forced"); tick(3)
 put("lib/forced.lua", "return { v = 2 }\n")
@@ -361,7 +335,6 @@ eq("hot.reload applies the file now", Forced.v, 2)
 clearLog(); tick(4)
 eq("the poll does not reload it a second time", logText():find("reloaded lib/forced.lua", 1, true), nil)
 
------------------------------------------------------------------------------------------- unsupported Lua --
 do
   local savedJoin, savedPrint, printed = debug.upvaluejoin, print, {}
   debug.upvaluejoin = nil
@@ -372,7 +345,6 @@ do
   has("and says why", table.concat(printed, "\n"), "debug.upvaluejoin")
 end
 
------------------------------------------------------------------------------------------- callbacks stay transparent --
 local got
 love.keypressed = function(k, sc, rep) got = k .. "|" .. tostring(sc) .. "|" .. tostring(rep) end
 love.keypressed("a", "a", false)

@@ -1,18 +1,3 @@
--- code/lexer.lua
--- Lua tokenizer for syntax highlighting. PURE LUA.
---
--- Works line by line and carries a small state across lines, so multi-line comments
--- (--[[ ]]), long strings ([[ ]]) and backslash-continued strings colour correctly.
---
---   local toks, endState = Lexer.lexLine(line, startState)
---     toks = { {s, e, type}, ... }   s/e are 1-based inclusive BYTE indices into `line`
---     type = "keyword" | "builtin" | "name" | "number" | "string" | "comment"
---          | "operator" | "bracket" | "space"
---
---   local cache = Lexer.newCache()          -- one per open file
---   buffer:listen(function(l) cache:invalidate(l) end)
---   local toks = cache:get(buffer.lines, lineNumber)   -- lexes lazily, only as far as asked
-
 local Lexer = {}
 
 local function set(list) local t = {} for _, v in ipairs(list) do t[v] = true end return t end
@@ -20,7 +5,6 @@ local function set(list) local t = {} for _, v in ipairs(list) do t[v] = true en
 Lexer.KEYWORDS = set { "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
   "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while" }
 
--- Names worth colouring differently: Lua's standard library + LÖVE + LuaJIT.
 Lexer.BUILTINS = set { "love", "self", "require", "print", "pairs", "ipairs", "type", "tostring",
   "tonumber", "table", "string", "math", "os", "io", "assert", "error", "pcall", "xpcall", "select",
   "unpack", "setmetatable", "getmetatable", "rawget", "rawset", "rawequal", "next", "jit", "bit", "ffi",
@@ -28,14 +12,12 @@ Lexer.BUILTINS = set { "love", "self", "require", "print", "pairs", "ipairs", "t
 
 local KEYWORDS, BUILTINS = Lexer.KEYWORDS, Lexer.BUILTINS
 
--- Lex one line. state = nil | { long = <level>, comment = bool } | { quote = '"' or "'" }
 function Lexer.lexLine(line, state)
   local toks, n = {}, 0
   local pos, len = 1, #line
   local function push(s, e, t) n = n + 1; toks[n] = { s, e, t } end
   local endState = nil
 
-  -- continue something that started on an earlier line
   if state then
     if state.long then
       local close = "]" .. string.rep("=", state.long) .. "]"
@@ -47,7 +29,6 @@ function Lexer.lexLine(line, state)
         return toks, state
       end
     elseif state.quote then
-      -- a string continued with a trailing backslash
       local q = state.quote
       local pat = "[\\" .. q .. "]"
       local i = 1
@@ -135,8 +116,6 @@ function Lexer.lexLine(line, state)
   return toks, endState
 end
 
---------------------------------------------------------------------- cache --
-
 local Cache = {}
 Cache.__index = Cache
 
@@ -144,12 +123,10 @@ function Lexer.newCache()
   return setmetatable({ toks = {}, endState = {}, valid = 0 }, Cache)
 end
 
--- line `l` (and everything below) changed
 function Cache:invalidate(l)
   if l <= self.valid then self.valid = l - 1 end
 end
 
--- tokens of line i, lexing forward from the last valid line if needed
 function Cache:get(lines, i)
   if i > #lines then return {} end
   if i > self.valid then

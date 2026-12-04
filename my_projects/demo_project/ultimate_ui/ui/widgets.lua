@@ -1,88 +1,3 @@
--- ui/widgets.lua
--- Widget data model + renderer (prototype).
---
--- A screen is described as DATA (a plain Lua table). One layout pass turns it
--- into rectangles, and the same rectangles are used for drawing, hover and
--- click hit-testing, so the three can never drift apart. This is the format
--- the future drag-and-drop editor will read, edit, and export.
---
--- All sizes/offsets are in 1080p reference pixels and are multiplied by
--- uiScale (height / 1080) at layout time.
---
--- Screen definition:
---   {
---     id      = "mainMenu",        -- popup-animation key (see ui/helpers.lua)
---     file    = "ui/main_menu.lua",-- where this screen lives, relative to the ultimate_ui folder (the editor exports a replacement for it)
---     api     = "MainMenu",        -- names the functions the module provides: draw<Api>, handle<Api>Click
---     dim     = 180/255,           -- optional full-screen black overlay alpha (0..1)
---     background = { image = "ultimate_ui/background/your_image.png", blur = 8 },   -- path from the game root
---                                  -- optional picture behind everything (see ui/background.lua).
---                                  -- Leave it out to inherit the shared menu background
---                                  -- (config.menuBackground) that every menu page uses.
---     widgets = { <widget>, ... }  -- laid out IN ORDER; a widget may reference earlier ones
---   }
---
--- Widget types:
---   label  { id, type="label", text=<string|function>, fontSize=72, color=<"rainbow"|{r,g,b}|nil = config.textColor>,
---            relativeTo=<widget id>, offset={dx,dy}, pop={delay,duration},
---            showIf="config.subtitle" | visible=<function> }
---          Centered across the full screen width. y = (top of relativeTo) + offset[2].
---   stack  { id, type="stack", size={w,h}, spacing=20, color=<...>,
---            pop={delay,stagger,duration}, items={ {text, action, color, gapBefore}, ... } }
---          A vertical column of buttons, centered on screen. Each item is one
---          keyboard/gamepad row, in order. `gapBefore` adds extra space above an item;
---          an item's own `color` overrides the stack's.
---
---   stats  { id, type="stats", x=40, y=140, lineHeight=40, fontSize=30, color=<...>, items={ {}, {}, ... } }
---          A left-aligned column of "LABEL:  value" lines for an in-game HUD. The game feeds the
---          rows each frame with widgets.setData(screenId, widgetId, { {"LABEL", value}, ... }).
---          items[i] is an optional override for row i: { text = "NEW LABEL", color = ... } (the value
---          always comes from the game). Keep a few empty {} entries so the editor can select rows.
---
--- Screen flag  static = true  marks an overlay that draws OVER the game (the HUD): no shared
--- background, no dim, no pop-in animation, never a menu.
---
--- Text may contain {module.field} (e.g. "{config.title}"): it is looked up live every
--- frame, so the screen follows your config. `showIf = "module.field"` hides a widget while
--- that value is nil / false / "". Both stay plain data, so the editor can export them.
--- (A text or visible FUNCTION still works in hand-written screens, but can't be exported.)
---
--- widgets.screenModule(screen) turns a screen table into the module a ui/ file returns
--- (draw<Api>, handle<Api>Click, getRowCount, getActionAt) and registers it in
--- widgets.screens, which is the list of pages the editor can edit and export.
---
--- widgets.textPage{...} is the lighter sibling of screenModule for the HAND-CODED pages
--- (Settings, Keyboard, Controller, Other, Textures, Loading): their layout and logic stay in
--- Lua, but every title / button / row label / hint line is described as data so the sandbox
--- editor (F11) can edit it too. See the "Text pages" section below.
---
--- FONTS: every widget (label, stack, stats) and every stack item / stats row may carry
---   font = "fibberish"      one font for just this element (any name fonts.lua knows; an item's
---                           font beats its stack's)
---   role = "title"          which ROLE the element belongs to (labels default to "title", the
---                           "subtitle" / "hint" ids to their own, stack buttons to "button",
---                           stats to "stat" / "hud"); config.fontRoles = { title = "boldpixels" }
---                           then sets the font of every element with that role at once.
--- With neither, the element uses its role's font, else the project font (config.font).
--- See ultimate_ui/fonts.lua.
---
--- CORNERS: a button (a stack, or one stack item) may carry  radius = 12  -- rounded corners, in 1080p
--- reference pixels like every other size here (0 / nil = square). An item's radius beats its stack's,
--- which beats config.buttonRadius. The F11 editor's ROUND slider sets it. See ui/helpers.lua.
---
--- SHAPE / COLOR OF A BUTTON: a stack (all its buttons) or one stack item may also carry
---   shape = "round" | "triangle" | "none"   -- round (default, corners from `radius`), pointed ends, or just the text
---   fill = { r, g, b }                       -- the button's own color (0..1); nil = the template grey
---   shapeAlpha = 0.6                         -- how see-through the box is, 0..1 (text stays solid)
--- An item's value beats its stack's. The F11 editor's SHAPE / FILL / ALPHA fields set them.
--- (The text color of a button is its `color`, as before.) See helpers.drawButtonBox.
---
--- POSITION: a stack item (button) or a label (title) may carry  dy = -40  -- slides it up (-) or down (+)
--- in 1080p reference pixels. Centered on X always. The F11 editor's MOVE slider sets it. The hand-coded
--- pages (textPage) take the same dy per title / hint / row from ui/page_texts.lua.
---
--- Colors: none = the default text color (config.textColor), "rainbow" (animated), or { r, g, b } with each 0..1.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local helpers = require(ROOT .. ".ui.helpers")
 local background = require(ROOT .. ".ui.background")
@@ -93,8 +8,6 @@ local widgets = {}
 
 local function floor(n) return math.floor(n) end
 
--- Resolve a color spec to 0-255 r,g,b (the unit helpers.drawScaledButton takes).
--- nil = the project's default text color (config.textColor); "rainbow" = the animated rainbow.
 local function resolveColor(spec)
     local time = ui_state.getState().pulseTime
     if spec == "rainbow" then return helpers.getRainbowColor(time) end
@@ -102,10 +15,6 @@ local function resolveColor(spec)
     return spec[1] * 255, spec[2] * 255, spec[3] * 255
 end
 
--- module.field lookup for {bindings} and showIf (nil when the module/field is missing).
--- The module name is tried inside this library first ("config" -> <lib>.config),
--- then as a plain module of your own, so {game.score} still works for a game.lua
--- in your project. Results (including misses) are cached: this runs every frame.
 local modCache = {}
 local function lookup(mod, field)
     local m = modCache[mod]
@@ -122,7 +31,6 @@ end
 local function resolveText(t)
     if type(t) == "function" then return t() end
     if type(t) == "string" and t:find("{", 1, true) then
-        -- unknown bindings are left as typed, so a typo is visible instead of blank
         return (t:gsub("{([%w_%.]+)%.([%w_]+)}", function(mod, field)
             local v = lookup(mod, field)
             if v ~= nil then return tostring(v) end
@@ -143,17 +51,11 @@ local function shown(w)
     return true
 end
 
--- Live data for "stats" widgets, kept OUTSIDE the screen table so exports never
--- contain it. Key: "<screen id>.<widget id>".
 widgets.data = {}
 function widgets.setData(screenId, widgetId, list)
     widgets.data[screenId .. "." .. widgetId] = list
 end
 
--- Layout pass. Returns:
---   items  : flat draw-ordered list of { kind, x, y, w, h, ... } rects
---   rows   : the interactive items only, in keyboard/gamepad row order
--- Interactive item i has `index == i`, which equals the menu selection value.
 function widgets.layout(def, screenWidth, screenHeight, uiScale)
     local items, rows, byId = {}, {}, {}
     local centerX = floor(screenWidth / 2)
@@ -179,9 +81,6 @@ function widgets.layout(def, screenWidth, screenHeight, uiScale)
                 local y = startY
                 for i, it in ipairs(w.items) do
                     y = y + gaps[i]
-                    -- `dy` (1080p px, + = down) slides this one button along the vertical axis. X stays
-                    -- locked to the center, the flow of the other buttons is untouched, and since the
-                    -- box, its text, the hit-box and the pop-in all derive from this one y, they move together.
                     local item = {
                         kind = "button", widget = w, id = w.id,
                         text = resolveText(it.text), action = it.action,
@@ -198,7 +97,6 @@ function widgets.layout(def, screenWidth, screenHeight, uiScale)
                     rows[#rows + 1] = item
                     y = y + bh + spacing
                 end
-                -- Remember where the block starts so other widgets can hang off it.
                 byId[w.id] = { x = centerX - bw / 2, y = startY, w = bw, h = totalHeight }
 
             elseif w.type == "label" then
@@ -217,8 +115,6 @@ function widgets.layout(def, screenWidth, screenHeight, uiScale)
                     popDelay = pop.delay or 0, popDuration = pop.duration or 0.5,
                 }
                 items[#items + 1] = item
-                -- Widgets that hang off this one use its UNMOVED spot, so sliding a title does not
-                -- drag its subtitle along: every title moves on its own.
                 byId[w.id] = { x = item.x, y = baseY, w = item.w, h = item.h }
 
             elseif w.type == "stats" then
@@ -251,14 +147,10 @@ local function hit(item, mx, my)
     return mx >= item.x and mx <= item.x + item.w and my >= item.y and my <= item.y + item.h
 end
 
--- Draws a screen. `selection` is the keyboard/gamepad row index; mouseX/mouseY
--- may be nil (no mouse). Hover wins over selection while the mouse is on a row.
 function widgets.draw(def, screenWidth, screenHeight, selection, mouseX, mouseY, uiScale)
     local static = def.static               -- overlay on the game (HUD): no backdrop, no pop-in
     local t = static and 0 or helpers.getPopupTime(def.id)
 
-    -- A screen's own `background` wins; otherwise it shows the shared menu
-    -- background (config.menuBackground), with that background's dim.
     if not static then
         local dim = def.dim
         if def.background then
@@ -308,12 +200,10 @@ function widgets.draw(def, screenWidth, screenHeight, selection, mouseX, mouseY,
     end
     love.graphics.setColor(1, 1, 1, 1)
 
-    -- Remember what was just drawn so dev tools (the sandbox editor) can see it.
     widgets.last = { def = def, items = items, uiScale = uiScale,
                      width = screenWidth, height = screenHeight, time = love.timer.getTime() }
 end
 
--- Returns the `action` of the interactive row under (x, y), or nil.
 function widgets.click(def, x, y, screenWidth, screenHeight, uiScale)
     local _, rows = widgets.layout(def, screenWidth, screenHeight, uiScale)
     for _, row in ipairs(rows) do
@@ -342,12 +232,8 @@ function widgets.getActionAt(def, index)
     return nil
 end
 
--- The list of screens the editor can edit, filled by screenModule().
 widgets.screens = {}
 
--- Wraps a screen table into a ui/ module: the four functions ui/init.lua and
--- menu_input.lua call, named after screen.api ("MainMenu" -> drawMainMenu, ...).
--- Calls go through `widgets.draw` at call time so dev tools can hook it.
 function widgets.screenModule(screen)
     local api = screen.api or (screen.id:sub(1, 1):upper() .. screen.id:sub(2))
     local replaced = false
@@ -368,35 +254,6 @@ function widgets.screenModule(screen)
     return m
 end
 
--- ---------------------------------------------------------------------------
--- Text pages
--- ---------------------------------------------------------------------------
--- A text page is a hand-coded screen (its own layout, its own clicks) whose STRINGS are
--- still data. The page keeps drawing itself, but reads every piece of text through the page
--- object, and reports the boxes it drew, so the sandbox editor (F11) can select and edit
--- them exactly like a widget screen:
---
---   local page = widgets.textPage{
---       id = "settingsMenu", file = "ui/settings_menu.lua",
---       labels = {                                   -- fixed texts, by id
---           { id = "title", text = "S E T T I N G S", fontSize = 60, color = "rainbow" },
---           { id = "hint",  text = "Esc to go back",  fontSize = 18, color = { 0.6, 0.6, 0.6 } },
---       },
---   }
---   local item = page.item("keyboard", "K E Y B O A R D")   -- a button / row label, by stable key
---   item.text                                               -- what to draw (edits already applied)
---   local r, g, b = page.rgb(item, r, g, b)                  -- 0-255; the item's own color if it has one
---   page.report(items, w, h, uiScale)                        -- call at the end of draw (see below)
---
--- Row keys must be stable (an action name, a row id, ...), not a position, so a saved edit
--- keeps following its row when rows are added or reordered.
---
--- Edits survive a restart in two layers: the sandbox remembers them in the save folder, and
--- Ctrl+E (or Ctrl+Shift+E) writes them ALL to exports/<lib>/ui/page_texts.lua. Drop that file
--- over ui/page_texts.lua and every text page picks the texts up at startup, with no editor.
-
--- ui/page_texts.lua, loaded once: { [screenId] = { [key] = { text =, color =, font =, radius =, shape =, fill =, shapeAlpha = } } }.
--- It is optional; a missing file (or one with an error, which is printed) means "no overrides".
 local pageTexts
 local function loadPageTexts()
     if pageTexts == nil then
@@ -413,8 +270,6 @@ end
 
 function widgets.pageTexts() return loadPageTexts() end
 
--- target -> { text =, color = } as the CODE wrote it (before page_texts.lua). The editor
--- compares against this to export only what really differs from the template.
 widgets.defaults = setmetatable({}, { __mode = "k" })
 
 local function giveOverrides(def, key, target)
@@ -447,16 +302,12 @@ function widgets.textPage(spec)
         byId[w.id] = w
     end
 
-    -- One stack ("rows") holds every button / row label; items are created on first use.
     local stack = { id = "rows", type = "stack", size = { 0, 0 }, items = {} }
     def.widgets[#def.widgets + 1] = stack
     local byKey = {}
 
     function page.label(id) return byId[id] end
 
-    -- MOVE: vertical slide of a title / hint (page.dy(label, uiScale)) or of a row by its key
-    -- (page.rowDy(key, uiScale)), in screen pixels. Pages add it to the y they computed, in the
-    -- drawing AND in the click handler, so the box, its text and its hit-box stay together.
     function page.dy(entry, uiScale)
         return math.floor(((entry and entry.dy) or 0) * (uiScale or 1))
     end
@@ -483,8 +334,6 @@ function widgets.textPage(spec)
         return it
     end
 
-    -- Color of an item / label in 0-255. A { r, g, b } is used as is, "rainbow" is the animated
-    -- rainbow, and no color gives the caller's r, g, b (the pages pass helpers.textColor()).
     function page.rgb(entry, r, g, b)
         local c = entry and entry.color
         if type(c) == "table" then return c[1] * 255, c[2] * 255, c[3] * 255 end
@@ -492,10 +341,6 @@ function widgets.textPage(spec)
         return r, g, b
     end
 
-    -- Tell the editor what was drawn. `items` is a list of
-    --   { kind = "label", id = "title", text, fontSize, x, y, w, h, color }          (a label)
-    --   { kind = "button", id = "rows", key = <row key>, text, x, y, w, h, color }   (a button / row)
-    -- in screen pixels (the hit box the editor outlines). Cheap: one table per frame.
     function page.report(items, screenWidth, screenHeight, uiScale)
         widgets.last = { def = def, items = items, uiScale = uiScale,
                          width = screenWidth, height = screenHeight, time = love.timer.getTime() }

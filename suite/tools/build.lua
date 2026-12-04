@@ -1,19 +1,3 @@
--- suite/tools/build.lua
--- The Build tool (Alt+4): packs the open project into a clean `<name>.love` and nothing else.
---
---   B / Enter   build the .love          R   rescan the project          O   choose the output folder
---   C           copy the output path     Mouse wheel scrolls the lists
---
--- The packing rules live in suite/build.lua (an ALLOWLIST: main.lua, conf.lua, code, assets, exported UI / map
--- files, licences; Monolith itself and every editor file stay out). This tool is only the screen: it shows what
--- WILL go in, what stays out and why, runs the build, and reports. A .love is a ZIP with main.lua at its root;
--- run it with `love MyGame.love`, or fuse it with the LÖVE executable for a standalone build.
---
--- The project is read from disk, so unsaved work is refused (save it in Code / Map first). Default output
--- folder: <Monolith folder>/build/<project>/ ; a folder chosen with O is remembered per project
--- (monolith_build.txt in the save folder). UNTESTED inside a real LÖVE window, like the other new tools:
--- the packing core is covered by tests/test_build.lua.
-
 local glue = require("suite.glue")
 local Project = require("suite.project")
 local Build = require("suite.build")
@@ -33,8 +17,6 @@ local fs = {
   size = function(rel) return glue.projectFileSize(rel) end,
   read = function(rel) return glue.readProjectBytes(rel) end,
 }
-
------------------------------------------------------------------- settings --
 
 local function loadSettings()
   outDirs = {}
@@ -59,15 +41,12 @@ local function outPath()
   return (outDir():gsub("[/\\]+$", "")) .. "/" .. Build.fileName(Project.name())
 end
 
------------------------------------------------------------------------- scan --
-
 local function rescan()
   scroll = 0
   scan = Project.hasProject() and Build.collect(fs) or nil
   stale = true
 end
 
--- tools with unsaved work that belongs to the project, in EVERY window (the build reads the files on disk)
 local function unsaved()
   return shell.unsaved(B.id)
 end
@@ -113,8 +92,6 @@ local function copyPath()
   shell.toast("Copied " .. outPath(), 2.5, "ok")
 end
 
---------------------------------------------------------------------- content --
-
 local function theme()
   local T = shell.theme
   return { text = T.text, dim = T.dim, ok = T.ok, err = T.error, accent = T.accent, bar = T.bar, bg = T.bg,
@@ -141,7 +118,6 @@ local function buildLines()
 
   add(("PACKED  -  %d files, %s"):format(#scan.files, Build.sizeText(scan.bytes)), C.accent)
   add(("code %d   assets %d   data %d   licences %d"):format(scan.counts.code, scan.counts.asset, scan.counts.data, scan.counts.license), C.dim, 1)
-  -- one line per top-level folder (root files together)
   local groups, order = {}, {}
   for _, f in ipairs(scan.files) do
     local top = f.path:match("^([^/]+)/") or "(root)"
@@ -154,7 +130,6 @@ local function buildLines()
   end
   add("")
   add(("LEFT OUT  -  %d"):format(scan.excludedCount), C.accent)
-  -- group the reasons
   local byReason, reasons = {}, {}
   for _, e in ipairs(scan.excluded) do
     if not byReason[e.reason] then byReason[e.reason] = {}; reasons[#reasons + 1] = e.reason end
@@ -171,8 +146,6 @@ local function buildLines()
   if scan.excludedCount == 0 then add("nothing: every file in the project is a game file", C.dim, 1) end
   return L
 end
-
-------------------------------------------------------------------- contract --
 
 function B.load(sh)
   shell = sh
@@ -232,7 +205,6 @@ function B.draw(x, y, w, h)
   d.text("Output    " .. outPath(), cx, cy, C.text)
   cy = cy + lh * 1.8
 
-  -- buttons
   buttons = {}
   local bx, bh = cx, lh + 10
   for _, spec in ipairs{ { "build", "Build .love  (B)" }, { "rescan", "Rescan  (R)" }, { "output", "Output folder...  (O)" }, { "copy", "Copy path  (C)" } } do
@@ -246,7 +218,6 @@ function B.draw(x, y, w, h)
   end
   cy = cy + bh + lh
 
-  -- the scrolling lists
   if stale or not lines then lines = buildLines(); stale = false end
   local viewH = y + h - pad - cy
   if viewH < lh then return end

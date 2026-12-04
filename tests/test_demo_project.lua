@@ -1,10 +1,3 @@
--- tests/test_demo_project.lua : plain Lua, no LOVE needed (a mock `love` stands in).
--- Run (from the Monolith folder):   luajit tests/test_demo_project.lua     (texlua works too)
---
--- Covers my_projects/demo_project: the map reader, movement + walls, gems, enemies, win / lose, and main.lua
--- running against the REAL ultimate_ui template (menus, HUD, end-of-run screen, input) on a mock `love`,
--- plus the promise the tour in main.lua makes about BREAK_ON_PURPOSE.
-
 local DIR = "my_projects/demo_project/"
 package.path = "./?.lua;" .. DIR .. "?.lua;" .. DIR .. "?/init.lua;" .. package.path
 
@@ -18,7 +11,6 @@ local function eq(name, got, want)
 end
 local function ok(name, cond) eq(name, not not cond, true) end
 
------------------------------------------------------------------- mock love --
 local drawCalls = 0
 local keysDown = {}
 local fsItems = { "demo_level.lua" }          -- what maps/ "contains" for the fallback test
@@ -78,7 +70,6 @@ local Game = require("game")
 
 local function freshMapFile() return assert(loadfile(DIR .. "maps/demo_level.lua"))() end
 
------------------------------------------------------------------- the map --
 do
   local level, why = Game.load()
   ok("load: the shipped map reads (" .. tostring(why) .. ")", level)
@@ -99,7 +90,6 @@ do
   for _, s in ipairs(level.spawns) do kinds[s.kind] = true end
   ok("parse: a guard and a slime", kinds.guard and kinds.slime)
 
-  -- patrol waypoints come back sorted by "order", whatever order they were placed in
   local m = freshMapFile()
   local wps = {}
   for _, e in ipairs(m.entities) do if e.type == "waypoint" then wps[#wps + 1] = e end end
@@ -107,7 +97,6 @@ do
   local l2 = Game.parse(m)
   for i = 1, 4 do eq("parse: waypoint " .. i .. " in order", l2.patrol[i].order, i) end
 
-  -- every gem and enemy can be reached on foot (cell flood fill from the start)
   local seen, q, qi = {}, { { math.floor(level.start.x), math.floor(level.start.y) } }, 1
   local function key(x, y) return (x + 2048) * 4096 + (y + 2048) end
   seen[key(q[1][1], q[1][2])] = true
@@ -122,7 +111,6 @@ do
   for i, g in ipairs(level.gems) do ok("reach: gem " .. i, seen[key(math.floor(g.x), math.floor(g.y))]) end
   for i, s in ipairs(level.spawns) do ok("reach: spawn " .. i, seen[key(math.floor(s.x), math.floor(s.y))]) end
 
-  -- bad maps give a reason instead of crashing
   local _, e1 = Game.parse({})
   ok("parse: not a map -> reason", e1 and e1:find("not a Monolith map"))
   local noStart = freshMapFile()
@@ -133,7 +121,6 @@ do
   local _, e3 = Game.parse(empty)
   ok("parse: no blocks -> reason", e3 and e3:find("no blocks"))
 
-  -- fallback: demo_level.lua gone -> the first .lua in maps/ is used
   Game.MAP_PATH = "maps/does_not_exist.lua"
   local fb = Game.load()
   ok("load: falls back to the first map in maps/", fb and fb.path == "maps/demo_level.lua")
@@ -144,7 +131,6 @@ do
   Game.MAP_PATH = "maps/demo_level.lua"
 end
 
-------------------------------------------------------------- the simulation --
 local level = Game.load()
 
 do -- walls stop you, and you slide along them
@@ -244,7 +230,6 @@ do -- no guard route in the map: guards fall back to wandering instead of crashi
   eq("no route: still running", w.status == "playing" or w.status == "lost", true)
 end
 
--------------------------------------------------------------------- main.lua --
 local function loadMain(src)
   src = src or assert(io.open(DIR .. "main.lua", "rb")):read("*a")
   love.load, love.update, love.draw, love.keypressed, love.mousepressed, love.gamepadpressed = nil, nil, nil, nil, nil, nil
@@ -253,7 +238,6 @@ local function loadMain(src)
   chunk()
 end
 
--- spy on Game.update so the test can reach the run main.lua keeps private
 local captured
 do
   local real = Game.update
@@ -262,15 +246,12 @@ end
 
 local function frame(n)
   for _ = 1, n or 1 do clock = clock + 1 / 60; love.update(1 / 60) end
-  -- draw ~1.2 s of frames without updating, so the template's pop-in animations have finished (they restart
-  -- whenever a screen was not drawn for a moment); only the last frame's text is kept
   for _ = 1, 72 do clock = clock + 1 / 60; drawCalls = 0; lastPrinted = {}; love.draw() end
 end
 local function saw(text)
   for _, t in ipairs(lastPrinted) do if t:find(text, 1, true) then return true end end
   return false
 end
--- click the middle of the n-th button of a centred stack of `count` buttons (960 x 600 window, uiScale 600/1080)
 local function clickRow(n, count)
   local scale = 600 / 1080
   local bh, spacing = math.floor(60 * scale), math.floor(20 * scale)
@@ -323,13 +304,11 @@ do
   frame()
   ok("main: ... and Esc walks back out to the game", not saw("PAUSED") and not saw("SETTINGS"))
 
-  -- restart key
   captured.score = 50
   love.keypressed("r")
   frame()
   eq("main: R restarts the run", captured.score, 0)
 
-  -- winning: the Ultimate UI end-of-run screen
   captured.gems = {}
   frame(2)
   ok("main: collecting everything shows the end-of-run screen", saw("YOU GOT THEM ALL") and saw("PLAY AGAIN") and saw("EXIT TO MENU"))
@@ -338,7 +317,6 @@ do
   frame()
   ok("main: PLAY AGAIN starts a new run at once", saw("GEMS:  0 / 7") and not saw("YOU GOT THEM ALL"))
 
-  -- losing
   captured.lives = 1
   captured.hurt = 0
   captured.enemies = { { x = captured.player.x, y = captured.player.y, kind = "slime", angle = 0 } }
@@ -353,17 +331,14 @@ do
   ok("main: EXIT quits the game", love.quit_called)
   love.quit_called = nil
 
-  -- gamepad: start on the main menu, A on PLAY
   frame()
   love.gamepadpressed(nil, "a")
   frame()
   ok("main: gamepad A on PLAY starts the game", saw("GEMS:"))
 
-  -- a long run through the real update + draw loop
   for _ = 1, 60 * 20 do clock = clock + 1 / 60; love.update(1 / 60); love.draw() end
   ok("main: long run survives update + draw", true)
 
-  -- a map problem shows a message on the end screen instead of crashing
   fsItems = {}
   Game.MAP_PATH = "maps/gone.lua"
   love.keypressed("r")
@@ -392,12 +367,10 @@ do -- the tour: "set BREAK_ON_PURPOSE to true ... the Console shows a main.lua:N
   loadMain()                                              -- leave the real one loaded
 end
 
--------------------------------------------------------------------- the files --
 do
   local f = io.open(DIR .. "main.lua", "rb"); ok("project: main.lua exists (a project is a folder with main.lua)", f); if f then f:close() end
   f = io.open(DIR .. "game.lua", "rb"); ok("project: game.lua exists", f); if f then f:close() end
 
-  -- conf.lua parses the way Monolith's Project view reads it
   love.graphics = love.graphics
   local Project = require("suite.project")
   local text = assert(io.open(DIR .. "conf.lua", "rb")):read("*a")

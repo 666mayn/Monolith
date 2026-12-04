@@ -1,5 +1,3 @@
--- tests/test_framerate.lua : VSync + Frame Limit (suite/framerate.lua) against a mock love + simulated clock.
---   texlua tests/test_framerate.lua      (from the Monolith folder)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -7,7 +5,6 @@ local function eq(n, got, want)
 end
 local function ok(n, c) eq(n, not not c, true) end
 
--- mock window: records every VSync change in order, so ordering can be checked
 local win = { vsync = 1, calls = {}, hasSetVSync = true }
 love = {
   window = {
@@ -21,7 +18,6 @@ love = {
 
 local F = require("suite.framerate")
 
------------------------------------------------------------------------ the list --
 eq("limits are exactly 60,144,240,360,500", table.concat(F.LIMITS, ","), "60,144,240,360,500")
 for _, bad in ipairs({ 0, -1, 1, 59, 61, 143, 144.5, 501, 1000, 5000, 1e9, math.huge, -math.huge, 0 / 0 }) do
   ok("not allowed: " .. tostring(bad), not F.isAllowed(bad))
@@ -38,7 +34,6 @@ for _, v in ipairs(F.LIMITS) do
 end
 ok("no unlimited entry in the list", (function() for _, v in ipairs(F.LIMITS) do if type(v) ~= "number" or v <= 0 or v == math.huge then return false end end return true end)())
 
------------------------------------------------------------------- defaults + rules --
 eq("starts with VSync on", F.vsyncOn(), true)
 eq("limit defaults to 60", F.limit(), 60)
 eq("limit not selectable while VSync is on", F.limitSelectable(), false)
@@ -74,7 +69,6 @@ eq("saved limit survives VSync on", F.limit(), 240)
 eq("limiter inactive with VSync on", F.limiterActive(), false)
 eq("setLimit refused again", F.setLimit(60), false)
 
-------------------------------------------- a driver that ignores VSync cannot go uncapped --
 win.vsync = 0                                  -- driver says "off" although the setting says On
 F.setVSync(true)
 win.vsync = 0
@@ -89,7 +83,6 @@ F.vsyncEffective(true)
 eq("adaptive vsync counts as on", F.limiterActive(), false)
 win.vsync = 1
 
---------------------------------------------------------------------- restore / file --
 F.restore("off", 360)
 eq("restore off", F.vsyncOn(), false); eq("restore 360", F.limit(), 360)
 F.restore("on", "144")
@@ -110,14 +103,12 @@ eq("option line vsync", lines[1], "vsync=off")
 eq("option line framelimit", lines[2], "framelimit=500")
 F.restore("on", 144)
 
--- ordering: when restoring "off", the limit is already valid when the window stops syncing
 local seenLimit
 love.window.setVSync = function(v) if v == 0 then seenLimit = F.limit() end win.vsync = v end
 F.restore("off", 360)
 eq("limit already 360 when VSync went off", seenLimit, 360)
 love.window.setVSync = function(v) win.calls[#win.calls + 1] = "set:" .. v; if win.refuse then return end win.vsync = v end
 
--- fallback to updateMode when love.window.setVSync does not exist
 local saved = love.window.setVSync
 love.window.setVSync = nil
 win.calls = {}
@@ -127,7 +118,6 @@ eq("fallback uses updateMode", win.calls[#win.calls], "mode:0")
 love.window.setVSync = saved
 F.restore("on", 60)
 
--- a window that refuses the change reports failure
 win.refuse = true
 F.restore("on", 60)
 local r = F.setVSync(false)
@@ -135,8 +125,6 @@ eq("refused window change reports failure", r, false)
 win.refuse = nil
 F.restore("on", 60)
 
---------------------------------------------------------------------- the pacer --
--- Simulated clock. Reading the clock costs 2us; sleep() overshoots by up to 1.2ms like a real OS.
 local function simulate(fps, frames, workFn, seed)
   math.randomseed(seed or 7)
   local t = 0
@@ -154,7 +142,6 @@ end
 
 for _, fps in ipairs(F.LIMITS) do
   local frame = 1 / fps
-  -- light, jittery work: far below the budget
   local s = simulate(fps, 3000, function() return math.random() * frame * 0.4 end)
   local minGap, maxGap = math.huge, 0
   for i = 2, #s do minGap = math.min(minGap, s[i] - s[i - 1]); maxGap = math.max(maxGap, s[i] - s[i - 1]) end
@@ -163,26 +150,22 @@ for _, fps in ipairs(F.LIMITS) do
   ok(("%d fps: average rate never above the limit (%.1f)"):format(fps, avg), avg <= fps + 1e-6)
   ok(("%d fps: and close to it (%.1f)"):format(fps, avg), avg >= fps * 0.9)
 
-  -- a stall (one frame takes 10 frames' time) must NOT be followed by a catch-up burst
   local stall = simulate(fps, 400, function(i) if i == 100 then return frame * 10 end return frame * 0.1 end)
   local worst = math.huge
   for i = 102, #stall do worst = math.min(worst, stall[i] - stall[i - 1]) end
   ok(("%d fps: no catch-up burst after a stall"):format(fps), worst >= frame - 1e-9)
 
-  -- heavy work (over budget): the pacer adds nothing and never blocks
   local heavy = simulate(fps, 200, function() return frame * 1.5 end)
   local gapH = (heavy[#heavy] - heavy[1]) / (#heavy - 1)
   ok(("%d fps: over-budget frames are not slowed further (%.3fms)"):format(fps, gapH * 1000), gapH <= frame * 1.5 + 1e-4)
 end
 
--- zero-work frames (an empty app) are the worst case for runaway rates
 for _, fps in ipairs(F.LIMITS) do
   local s = simulate(fps, 2000, function() return 0 end)
   local avg = (#s - 1) / (s[#s] - s[1])
   ok(("%d fps: empty frames are capped (%.1f fps)"):format(fps, avg), avg <= fps + 1e-6)
 end
 
--- reset forgets the schedule
 do
   local t = 0
   local pacer = F.newPacer(function() t = t + 1e-6; return t end, function(s) t = t + s end)
@@ -191,8 +174,6 @@ do
   eq("first frame after reset does not wait", waited, 0)
 end
 
--------------------------------------------------------- the loop wiring (love.run) --
--- FrameRate.run must call the pacer after every frame, drawing or not.
 do
   local calls = { sleep = 0, present = 0, draw = 0 }
   local t = 0
@@ -215,7 +196,6 @@ do
   eq("an inactive window is still paced (no busy loop)", calls.present, 10)
   ok("sleep was used while limiting", calls.sleep > 0)
 
-  -- quitting returns exactly what stock LÖVE returns: the exit code AND the restart argument
   local fired = false
   love.event.poll = function() return function() if fired then return nil end; fired = true; return "quit", 0, "restart" end end
   love.quit = nil

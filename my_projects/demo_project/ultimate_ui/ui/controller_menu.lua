@@ -1,7 +1,3 @@
--- ui/controller_menu.lua
--- The "CONTROLLER" screen one level below Settings (Settings -> Controller),
--- sibling of ui/keyboard_menu.lua -- same row-based layout and capture flow,
--- just driven by controller.lua's binds instead of keybinds.lua's.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
@@ -11,8 +7,6 @@ local rowFont            -- per-row font override for the row being drawn (entry
 local rowStyle           -- per-row shape / fill / shapeAlpha for the row being drawn (the entry itself), see helpers.drawButtonBox
 local rowRadius          -- per-row corner radius for the row being drawn (entry.radius), see helpers.cornerRadius
 
--- The page's texts as data, so the sandbox editor (F11) can edit them. Row labels are
--- keyed by the row id (an action name), so a saved edit follows its row.
 local page = widgets.textPage{
     id = "controllerMenu", file = "ui/controller_menu.lua",
     labels = {
@@ -48,9 +42,6 @@ local function rowY(startY, rowHeight, rowSpacing, index)
     return startY + (index - 1) * (rowHeight + rowSpacing)
 end
 
--- Shared renderer for label+value rows (keybind/slider). Left-aligned
--- label, right-aligned value, same box chrome as helpers.drawScaledButton
--- so it matches every other menu without duplicating that code.
 local function drawRow(label, valueText, centerX, y, rowWidth, rowHeight, isSelected, isHovered, uiScale, r, g, b, alpha, isCapturing)
     local highlight = isHovered or (isSelected and not isCapturing and helpers.selectionVisible())
     helpers.drawButtonBox(centerX - rowWidth / 2, y, rowWidth, rowHeight, highlight, uiScale, alpha, rowRadius, rowStyle, isCapturing)
@@ -74,9 +65,6 @@ function controller_menu.drawControllerMenu(screenWidth, screenHeight, selection
     local rows, rowHeight, rowWidth, rowSpacing, startY = layout(screenHeight, uiScale)
     local capturingAction = controller.getCapturingAction()
 
-    -- Positioned relative to startY (not a fixed offset like the shorter
-    -- Keyboard menu uses) because this list has more rows (7 binds vs 5)
-    -- and was clipping into the row list at a fixed -340 offset.
     local title = page.label("title")
     local titleGap = 90 * uiScale
     local titleY = startY - titleGap + page.dy(title, uiScale)
@@ -88,7 +76,6 @@ function controller_menu.drawControllerMenu(screenWidth, screenHeight, selection
         love.graphics.setFont(getFont(52 * uiScale, "title", title.font))
         love.graphics.printf(titleText, 0, titleY, screenWidth, "center")
     end)
-    -- What was drawn, for the sandbox editor (see widgets.textPage).
     local reported = {
         { kind = "label", id = "title", text = titleText, fontSize = 52, color = title.color,
           x = 0, y = titleY, w = screenWidth, h = 52 * uiScale },
@@ -144,11 +131,6 @@ function controller_menu.drawControllerMenu(screenWidth, screenHeight, selection
     page.report(reported, screenWidth, screenHeight, uiScale)
 end
 
--- Returns:
---   { action = "rebind", id = "<row id>" }
---   { action = "reset" }
---   { action = "back" }   -- one level up, back to the Settings category list
---   nil
 function controller_menu.handleControllerMenuClick(x, y, screenWidth, screenHeight, uiScale)
     local rows, rowHeight, rowWidth, rowSpacing, startY = layout(screenHeight, uiScale)
     local centerX = math.floor(screenWidth / 2)
@@ -172,8 +154,6 @@ function controller_menu.getRowCount()
     return #buildRows()
 end
 
--- Lets input_gamepad.lua resolve an 'a' press on the currently-selected
--- row without duplicating the row list / ordering logic.
 function controller_menu.getRowAt(index)
     local rows = buildRows()
     return rows[index]

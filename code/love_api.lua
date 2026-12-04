@@ -1,12 +1,6 @@
--- code/love_api.lua
--- Compact LÖVE 11.x API signatures, return types, object methods, and short docs.
--- Pure Lua, used by code/emmylua.lua for typed completion, signature hints, and hover docs.
-
 local LoveAPI = {}
 
--- Function signatures: [fullName] = { sig = "(...)", ret = "Type", doc = "..." }
 LoveAPI.funcs = {
-  -- love.graphics
   ["love.graphics.draw"] = { sig = "(drawable, x?, y?, r?, sx?, sy?, ox?, oy?, kx?, ky?)", doc = "Draws a Drawable object (Image, Canvas, SpriteBatch, Text, etc.)." },
   ["love.graphics.drawInstanced"] = { sig = "(mesh, instancecount, x?, y?, r?, sx?, sy?, ox?, oy?)", doc = "Draws multiple instances of a Mesh." },
   ["love.graphics.drawLayer"] = { sig = "(texture, layerindex, x?, y?, r?, sx?, sy?, ox?, oy?)", doc = "Draws a layer of an ArrayImage." },
@@ -50,13 +44,11 @@ LoveAPI.funcs = {
   ["love.graphics.rotate"] = { sig = "(angle)", doc = "Rotates the coordinate system in radians." },
   ["love.graphics.scale"] = { sig = "(sx, sy?)", doc = "Scales the coordinate system." },
 
-  -- love.audio
   ["love.audio.newSource"] = { sig = "(filename, type)", ret = "love.Source", doc = "Creates a new audio Source ('static' or 'stream')." },
   ["love.audio.play"] = { sig = "(source)", doc = "Plays the specified Source." },
   ["love.audio.stop"] = { sig = "(source?)", doc = "Stops the specified Source or all sources." },
   ["love.audio.setVolume"] = { sig = "(volume)", doc = "Sets the master volume (0.0 to 1.0)." },
 
-  -- love.filesystem
   ["love.filesystem.read"] = { sig = "(name, size?)", ret = "string, number", doc = "Reads the contents of a file." },
   ["love.filesystem.write"] = { sig = "(name, data, size?)", ret = "boolean, string", doc = "Writes data to a file in the save directory." },
   ["love.filesystem.getInfo"] = { sig = "(path, filtertype?)", ret = "table", doc = "Gets info (type, size, modtime) about a file or directory." },
@@ -64,12 +56,10 @@ LoveAPI.funcs = {
   ["love.filesystem.load"] = { sig = "(name)", ret = "function, string", doc = "Loads a Lua file without running it." },
   ["love.filesystem.newFile"] = { sig = "(filename, mode?)", ret = "love.File", doc = "Creates a new File object." },
 
-  -- love.keyboard / love.mouse
   ["love.keyboard.isDown"] = { sig = "(key, ...)", ret = "boolean", doc = "Checks whether one or more keys are currently pressed." },
   ["love.mouse.getPosition"] = { sig = "()", ret = "number, number", doc = "Returns the current x and y position of the mouse." },
   ["love.mouse.isDown"] = { sig = "(button, ...)", ret = "boolean", doc = "Checks whether a mouse button is down." },
 
-  -- love.math / love.timer / love.window / love.event / love.physics
   ["love.math.random"] = { sig = "(min?, max?)", ret = "number", doc = "Generates a pseudo-random number." },
   ["love.math.noise"] = { sig = "(x, y?, z?, w?)", ret = "number", doc = "Generates Simplex or Perlin noise in [0, 1]." },
   ["love.timer.getDelta"] = { sig = "()", ret = "number", doc = "Returns the time between the last two frames." },
@@ -83,7 +73,6 @@ LoveAPI.funcs = {
   ["love.physics.newFixture"] = { sig = "(body, shape, density?)", ret = "love.Fixture", doc = "Creates and attaches a Fixture to a Body." },
 }
 
--- LÖVE object types and their methods (for `obj:` / `obj.` completion & signatures)
 LoveAPI.types = {
   ["love.Image"] = {
     getWidth = { sig = "()", ret = "number", doc = "Gets the width of the Image." },

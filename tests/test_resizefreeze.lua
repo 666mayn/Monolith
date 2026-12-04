@@ -1,5 +1,3 @@
--- tests/test_resizefreeze.lua : freeze on a snapshot while resizing (suite/resizefreeze.lua).
--- Run from the project root:   luajit tests/test_resizefreeze.lua
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function ok(name, cond) if cond then passed = passed + 1 else failed = failed + 1; print("FAIL  " .. name) end end
@@ -31,13 +29,11 @@ local function frame(dt) now = now + dt; pendingDt = dt; local d = love.timer.st
 love.resize(800, 600); ok("start-up resize forwarded", #resized == 1)
 frame(0.016); ok("app drawn into snapshot", drawn == 1 and #blits == 1 and blits[1].onScreen)
 
--- real popup helper from ultimate_ui: must not restart its pop-in across a freeze
 package.loaded["ultimate_ui.ui.helpers"] = nil
 local okH, helpers = pcall(require, "ultimate_ui.ui.helpers")
 local t0
 if okH and helpers.getPopupTime then helpers.getPopupTime("m"); frame(0.016); t0 = helpers.getPopupTime("m") end
 
--- drag with the cursor OUTSIDE the window, button held, long stalls included
 button = true
 local d0, u0 = drawn, updated
 for i = 1, 40 do
@@ -51,7 +47,6 @@ ok("stretched snapshot shown", blits[#blits].sx > 1 and blits[#blits].onScreen)
 ok("no canvas per resize event", canvasesMade == 1)
 ok("stalls do NOT thaw while button is held", F.isFrozen())
 
--- release: ONE resize at the final size, no timer involved (0 ms later)
 button = false; frame(0.016)
 ok("one resize on release", #resized == 2 and resized[2][1] == W and resized[2][2] == H)
 ok("thawed", not F.isFrozen())
@@ -64,17 +59,14 @@ if t0 then
   ok("pop-in NOT restarted by resize (clock continuous)", t1 >= t0 and t1 < 0.5)
 else print("note: ultimate_ui helpers not loadable headless; popup check skipped") end
 
--- shell clock: a frozen drag and a stalled frame are not time jumps
 local a = love.timer.getTime(); frame(5.0); ok("5 s stall shows as <= MAX_STEP", love.timer.getTime() - a <= F.MAX_STEP + 1e-9)
 ok("real time still real", love.timer.getRealTime() > love.timer.getTime())
 
--- fail-safe: a stuck button cannot freeze the window forever
 button = true; love.resize(900, 700); frame(0.016)
 ok("frozen again", F.isFrozen())
 now = now + F.FAILSAFE + 0.1; frame(0.016)
 ok("fail-safe thaws a stuck button", not F.isFrozen())
 
--- unknown driver (Wayland): falls back to quiet period, still no early thaw while events keep coming
 F.inject{ buttons = function() return true end, driver = "wayland", realTime = function() return now end }
 love.resize(950, 720); frame(0.016); ok("frozen (wayland)", F.isFrozen())
 now = now + 0.1; love.resize(960, 725); frame(0.016); ok("events keep it frozen (wayland)", F.isFrozen())

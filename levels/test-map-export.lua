@@ -1,4 +1,3 @@
--- g3d-mapedit map. Edit it with the editor; load it with mapedit.Map.load().
 return {
   format = "g3d-mapedit", version = 1,
   name = "test-map-export",

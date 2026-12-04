@@ -1,6 +1,3 @@
--- tests/test_write_safety.lua : file-write safety, workspace boundaries and state edge cases (v0.0.8 audit):
--- atomic writes, refused bad bodies, Save As state, build output folder, run/stop pid, quit guard.
--- Mocked LOVE over a real temp folder.   texlua tests/test_write_safety.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -46,7 +43,6 @@ glue.setFontSize(16)
 assert(glue.setProject("game"))
 local G = ROOT .. "/my_projects/game/"
 
-------------------------------------------------------------- atomic writes --
 put(G .. "main.lua", "ORIGINAL")
 ok("fs.write writes", glue.fs.write("main.lua", "new text\n"))
 eq("... the new text is on disk", slurp(G .. "main.lua"), "new text\n")
@@ -58,27 +54,22 @@ eq("... and the file is untouched", slurp(G .. "main.lua"), "new text\n")
 r = glue.fs.write("main.lua", 42)
 eq("a number body is refused", r, nil)
 eq("... file still untouched", slurp(G .. "main.lua"), "new text\n")
--- a folder where the file should go: the write fails and nothing is clobbered
 os.execute("mkdir -p " .. G .. "isdir.lua")
 r = glue.fs.write("isdir.lua", "x")
 eq("writing onto a folder fails", r, nil)
 ok("... the folder survives", isDir(G .. "isdir.lua"))
--- a read-only temp location: simulate by making the temp path a directory
 os.execute("mkdir -p " .. G .. "locked.lua.monolith-tmp")
 put(G .. "locked.lua", "KEEP ME")
 r = glue.fs.write("locked.lua", "overwrite")
 eq("temp file that cannot be created fails the save", r, nil)
 eq("... and the ORIGINAL is intact", slurp(G .. "locked.lua"), "KEEP ME")
--- nested folders are created
 ok("a new nested path is created", glue.fs.write("a/b/c.lua", "return 1\n"))
 eq("... and holds the text", slurp(G .. "a/b/c.lua"), "return 1\n")
--- crlf kept
 put(G .. "crlf.lua", "a\r\nb\r\n")
 glue.fs.read("crlf.lua")
 glue.fs.write("crlf.lua", "a\nb\nc\n")
 eq("CRLF files are written back with CRLF", slurp(G .. "crlf.lua"), "a\r\nb\r\nc\r\n")
 
------------------------------------------------------------------ boundaries --
 eq("relPath refuses ..", glue.relPath("../x.lua"), nil)
 eq("relPath refuses a nested ..", glue.relPath("a/../../x.lua"), nil)
 eq("relPath refuses an absolute path elsewhere", glue.relPath("/etc/passwd"), nil)
@@ -93,7 +84,6 @@ eq("writeFile refuses an unknown project", (glue.writeFile("nope", "a.lua", "x")
 eq("writeFile refuses ..", (glue.writeFile("game", "../a.lua", "x")), nil)
 eq("writeFile refuses a nil body", (glue.writeFile("game", "a.lua", nil)), nil)
 
--------------------------------------------------------------- output folders --
 eq("output dir: relative refused", (glue.checkOutputDir("builds")), nil)
 eq("output dir: empty refused", (glue.checkOutputDir("")), nil)
 eq("output dir: .. refused", (glue.checkOutputDir("/tmp/a/../b")), nil)
@@ -109,7 +99,6 @@ eq("writeReal refuses a nil body", (glue.writeReal("/tmp/monolith_write_safety_e
 ok("writeReal writes", glue.writeReal("/tmp/monolith_write_safety_elsewhere/a.love", "zip"))
 eq("... the bytes", slurp("/tmp/monolith_write_safety_elsewhere/a.love"), "zip")
 
---------------------------------------------------------------------- run log --
 local logp, pidp = ROOT .. "/save/job.log", ROOT .. "/save/job.pid"
 put(logp, "hello\n"); put(pidp, "4242\n")
 local job = { log = logp, pid = pidp, offset = 0 }
@@ -128,7 +117,6 @@ eq("readLog with a junk job is safe", glue.readLog({}), "")
 put(pidp, "1\n")
 eq("pid 1 is never killed", glue.stopGame({ log = logp, pid = pidp, offset = 0 }), false)
 
--------------------------------------------------------------------- workspace --
 local Workspace = require("code.workspace")
 local written, failNext = {}, false
 local host = {

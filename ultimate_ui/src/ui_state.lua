@@ -1,9 +1,3 @@
--- ui_state.lua
--- Menu navigation / pause / screen-flag state. Deliberately has zero
--- knowledge of your gameplay -- it only tracks which screen is showing and
--- menu cursor positions, so menu flow changes can't accidentally touch
--- gameplay state and vice versa.
-
 local ui_state = {}
 
 local DEFAULTS = {
@@ -33,12 +27,10 @@ function ui_state.init()
     for k, v in pairs(DEFAULTS) do state[k] = v end
 end
 
--- Called every frame; just accumulates the menu "pulse" animation clock.
 function ui_state.update(dt)
     state.pulseTime = state.pulseTime + dt
 end
 
--- Enter the actual game screen (called once loading finishes).
 function ui_state.enterPlayScreen()
     state.showMainMenu = false
     state.gamePaused = false
@@ -49,10 +41,6 @@ function ui_state.enterPlayScreen()
     state.showTextureFilterMenu = false
 end
 
--- Single source of truth for "go back to the main menu" from anywhere
--- (pause, game over, ...). Clears every screen flag that could otherwise be
--- left true alongside showMainMenu, which would keep an overlay rendering
--- (and accepting clicks) underneath the main menu.
 function ui_state.exitToMainMenu()
     state.showMainMenu = true
     state.gamePaused = false

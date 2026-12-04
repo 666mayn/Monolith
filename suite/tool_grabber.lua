@@ -1,8 +1,3 @@
--- suite/tool_grabber.lua
--- Tool call wirer & auto-integrator for Monolith.
--- Validates, wraps (via suite/tool_suite_template.lua), manifests (suite/installed_tools.lua),
--- and wires Shell.register(...) calls for curated and manually added tools.
-
 local Template = require("suite.tool_suite_template")
 local glue = require("suite.glue")
 
@@ -121,7 +116,6 @@ function ToolGrabber.saveManifest(root, entries)
   return writeFile(root .. "/" .. MANIFEST_REL, table.concat(lines, "\n") .. "\n")
 end
 
--- Wire a Shell.register(require(...)) call directly into main.lua (idempotent).
 function ToolGrabber.wireMain(mainPath, toolId, modPath)
   local id = Template.sanitizeId(toolId)
   if Template.RESERVED_IDS[id] then
@@ -145,7 +139,6 @@ function ToolGrabber.wireMain(mainPath, toolId, modPath)
   return writeFile(mainPath, updated)
 end
 
--- Remove a wired Shell.register(...) call from main.lua.
 function ToolGrabber.unwireMain(mainPath, toolId)
   local id = Template.sanitizeId(toolId)
   local raw = readFile(mainPath)
@@ -165,8 +158,6 @@ function ToolGrabber.unwireMain(mainPath, toolId)
   return writeFile(mainPath, joined)
 end
 
--- Install a curated or manual tool into suite/tools/installed/<id>.lua,
--- verify it compiles & conforms to the Shell contract, and update the manifest.
 function ToolGrabber.installTool(root, spec, sourceCode, opts)
   root = root or glue.editorRoot()
   opts = opts or {}
@@ -210,7 +201,6 @@ function ToolGrabber.installTool(root, spec, sourceCode, opts)
     return false, "no sourceCode or innerModule provided"
   end
 
-  -- Smoke-load the generated suite in a protected call before committing to manifest
   local prevPath = package.path
   package.path = root .. "/?.lua;" .. root .. "/?/init.lua;" .. prevPath
   package.loaded[rawModPath] = nil
@@ -317,7 +307,6 @@ local function fileExists(p)
   return false
 end
 
--- Detect the Lua entry module inside a cloned repository folder.
 function ToolGrabber.detectRepoEntry(repoDir, id)
   local baseMod = "suite.tools.installed." .. id .. "_repo"
   local candidates = {
@@ -335,8 +324,6 @@ function ToolGrabber.detectRepoEntry(repoDir, id)
   return nil, "no Lua entry point (init.lua / " .. id .. ".lua / main.lua) found"
 end
 
--- Inspect a staged cloned repo to auto-detect the clean library folder/file
--- (e.g. `g3d/` inside groverburger/g3d) or return top-level candidates for user selection.
 function ToolGrabber.inspectRepoContents(repoDir, id)
   id = Template.sanitizeId(id)
   if fileExists(repoDir .. "/" .. id .. "/init.lua") then
@@ -417,8 +404,6 @@ local function removeDir(dir)
   end
 end
 
--- Extract ONLY the chosen library folder/file from a staged repo clone, install it,
--- and clean up the staging directory so no demo/test/asset bloat remains.
 function ToolGrabber.extractAndInstall(root, spec, stagingDir, chosenRel, chosenKind)
   root = root or glue.editorRoot()
   if not root or type(spec) ~= "table" then return false, "invalid args" end
@@ -441,7 +426,6 @@ function ToolGrabber.extractAndInstall(root, spec, stagingDir, chosenRel, chosen
 
   local innerMod = "suite.tools.installed." .. id .. "_lib"
   if not fileExists(libDir .. "/init.lua") then
-    -- Create a thin stub if the folder doesn't have init.lua
     local stubCode = ([[return {
   title = %q,
   version = %q,
@@ -465,7 +449,6 @@ function ToolGrabber.extractAndInstall(root, spec, stagingDir, chosenRel, chosen
   })
 end
 
--- Wrap and register a cloned GitHub repo located at suite/tools/installed/<id>_repo.
 function ToolGrabber.installFromRepo(root, spec, repoDir)
   root = root or glue.editorRoot()
   if not root or type(spec) ~= "table" then return false, "invalid args" end
@@ -473,7 +456,6 @@ function ToolGrabber.installFromRepo(root, spec, repoDir)
   repoDir = repoDir or (root .. "/" .. INSTALLED_DIR_REL .. "/" .. id .. "_repo")
   local entryMod, err = ToolGrabber.detectRepoEntry(repoDir, id)
   if not entryMod then
-    -- Fallback: create a stub info wrapper so the repo is still accessible & inspectable
     local stubCode = ([[return {
   title = %q,
   version = %q,
@@ -496,7 +478,6 @@ function ToolGrabber.installFromRepo(root, spec, repoDir)
   })
 end
 
--- Discover manually dropped .lua tools in <root>/tools/ (excluding built-in helpers like profile_gc.lua).
 function ToolGrabber.scanManualTools(root)
   root = root or glue.editorRoot()
   if not root then return {} end
@@ -522,7 +503,6 @@ function ToolGrabber.scanManualTools(root)
   return items
 end
 
--- Called by main.lua at startup: safely loads and registers all enabled installed tools.
 function ToolGrabber.registerAll(Shell, root)
   if not Shell or type(Shell.register) ~= "function" then return 0 end
   root = root or glue.editorRoot()

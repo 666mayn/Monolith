@@ -1,13 +1,3 @@
--- Entity type definitions. Pass your own list to Editor.new{ entityTypes = ... }
--- (same shape) to describe your game's objects.
---
---   name       string, stored in the map file as entity.type
---   color      {r,g,b} used for the editor box
---   size       {w, d, h}  extent in x, y, z  (x,y centred on the entity, z = bottom)
---   sizeProps  optional {"w","d","h"}: read the size from these props instead
---   group      optional heading the entity panel files this type under
---   unique     optional: only one allowed per map (placing again moves it)
---   props      list of {name=, kind="number"|"string"|"bool"|"choice", default=, options=}
 local Entities = {}
 
 Entities.defaults = {
@@ -36,9 +26,6 @@ Entities.defaults = {
       { name = "target", kind = "string", default = "" },
       { name = "once", kind = "bool", default = false },
     } },
-  --   waypoint    one stop on a path. Any entity with a `route` prop (give your own entity types one) follows the
-  --               waypoints whose `route` is the same, in `order` (1, 2, 3 ...), then loops. Same order = placement
-  --               order. The editor draws each route as coloured lines (see routes.lua).
   { name = "waypoint", group = "Paths", color = { 0.25, 0.85, 0.95 }, size = { 0.5, 0.5, 0.5 },
     props = {
       { name = "route", kind = "string", default = "" },
@@ -57,14 +44,12 @@ function Entities.index(list)
   return by
 end
 
--- fresh props table for a new entity of this type
 function Entities.newProps(def)
   local p = {}
   for _, pd in ipairs(def.props or {}) do p[pd.name] = pd.default end
   return p
 end
 
--- Entity extent w, d, h
 function Entities.size(def, e)
   def = def or {}
   local s = def.size or { 1, 1, 1 }
@@ -74,7 +59,6 @@ function Entities.size(def, e)
     d = tonumber(e.props[def.sizeProps[2]]) or d
     h = tonumber(e.props[def.sizeProps[3]]) or h
   end
-  -- keep boxes pickable / drawable even if someone types 0
   return math.max(w, 0.1), math.max(d, 0.1), math.max(h, 0.1)
 end
 

@@ -1,13 +1,3 @@
--- crt_filter2.lua  --  "NEON ARCADE"
--- A bright, glowing arcade-monitor look, deliberately the opposite of the
--- classic filter: no green tint, no VHS wobble. Instead:
---   * Bloom: bright pixels bleed light into their neighbours (2 blur rings)
---   * RGB aperture-grille phosphor mask (vertical R/G/B stripes)
---   * Beam scanlines that fade out on bright pixels, like a real CRT beam
---   * Rounded screen corners, soft vignette, gentle curvature
---   * Slow rolling brightness band + faint power flicker
---   * Saturation boost for that vivid cabinet look
--- All tunables are exposed through M.settings (Settings -> CRT Filters).
 local M = {}
 
 local shaderCode = [[
@@ -103,7 +93,6 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
 function M.init()
     M.shader = love.graphics.newShader(shaderCode)
     M.time = 0
-    -- Defaults (keep in sync with the defaultIndex of each setting below)
     M.curve = 0.1
     M.glow = 0.5
     M.maskStrength = 0.35

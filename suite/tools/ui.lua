@@ -1,21 +1,3 @@
--- suite/tools/ui.lua
--- The UI tool: the FULL Ultimate_UI editor. It runs the template's complete demo (menus, loading screen,
--- HUD, game canvas, texture filter + CRT) with the template's own input code, fullscreen, and has the
--- template's whole sandbox attached, exactly like the old standalone `love . --sandbox`:
---
---   F1 (or `)  help / state panel, then 1..8 jump to a screen     F2  window size    F3  fake gamepad
---   F4  event log     F5  restart the preview   F6  auto-reload    F7  loading screen preview
---   F8  reset saved settings + edits (press twice)   F9  open save folder   F10  hide overlay   F12  screenshot
---   F11 EDIT MODE: click any text / button, edit text, color, font, shape, roundness, position ...
---       Ctrl+E export this page      Ctrl+Shift+E export all pages     (see ultimate_ui/sandbox/README.md)
---       EXPORT = DUAL WRITE: with a project open every export goes straight into <project>/ultimate_ui/... (zero copy:
---       the Code explorer shows it at once) AND a backup copy goes to <Monolith>/ultimate_ui/exports/.
---       With no project open only the backup copy is written (suite/project.lua has the rules).
---
--- Monolith keys still work: Alt+1..3 switch tool, Ctrl+, Monolith settings (fullscreen lives there).
--- EXIT / Esc on the main menu returns to the previous tool (it does not quit Monolith).
--- The sandbox only ever wraps this tool's own callbacks (see sandbox.attach{ host = ... }), never LÖVE's.
-
 local glue = require("suite.glue")
 local paths = require("suite.paths")
 local Project = require("suite.project")
@@ -39,9 +21,6 @@ local function updateUIScale()
   uiScale = math.max(0.5, math.min(2, h / 1080))
 end
 
-------------------------------------------------------------------- the demo game --
--- Same placeholder game as the template's main.lua: a checkerboard on a 1920x1080 canvas that the bound
--- keys scroll. It exists so the HUD, the Keyboard/Controller pages and the Textures page have something to act on.
 local game = {}
 local GAME_W, GAME_H = 1920, 1080
 local CELL = 120
@@ -98,8 +77,6 @@ local function gameDraw(w, h)
   love.graphics.printf("Move with your bound keys -- [Esc] to pause", 0, h - 50 * uiScale, w, "center")
 end
 
-------------------------------------------------------------- the callbacks (as main.lua) --
--- Built fresh by boot(). The sandbox wraps these (attach{ host = H }) before H.load runs.
 local function buildHost()
   local h = {}
 
@@ -182,8 +159,6 @@ local function buildHost()
 
   return h
 end
-
--------------------------------------------------------------------------- boot / reload --
 
 local function compileLua(src, chunkName)
   local fn, err = (loadstring or load)(src, "@" .. chunkName)
@@ -285,7 +260,6 @@ local function syncChangedUiFiles()
   return changed[1].rel:match("([^/]+)$") or changed[1].rel
 end
 
--- (re)load the template from scratch, so edits made in an outside editor (or exported) show up
 local function boot()
   ready, failure, sandboxOn, H = false, nil, false, nil
   UI_TOOL.fullscreen = false
@@ -303,8 +277,6 @@ local function boot()
   local ok, err = xpcall(function()
     UI = require("ultimate_ui")
     UI.init()
-    -- the template applies its saved FULLSCREEN row on init; the window mode belongs to the shell,
-    -- so put it back and make the row mirror the real state
     if wasFullscreen ~= nil then
       if love.window.getFullscreen() ~= wasFullscreen then love.window.setFullscreen(wasFullscreen, "desktop") end
       if UI.other_settings and UI.other_settings.syncFullscreen then UI.other_settings.syncFullscreen(wasFullscreen) end
@@ -312,17 +284,14 @@ local function boot()
     ui, ui_state, menu_input, input, config = UI.ui, UI.state, UI.menu_input, UI.input, UI.config
     textures, crt, loading_screen, sounds, other_settings = UI.textures, UI.crt, UI.loading, UI.sounds, UI.other_settings
     H = buildHost()
-    -- the whole dev sandbox + widget editor, wrapping H only (never love.*)
     if UI.hasSandbox() then
       UI.sandbox.attach{
         host = H,
         watchRoot = "ultimate_ui",
         alwaysSandbox = true,
-        -- Options > Hints: the 3-page tutorial. GOT IT lasts for the session (and survives preview restarts).
         hintsOn = function() return glue.hintsOn() end,
         hintState = glue.hintState("ui"),
         onHintDismiss = function() glue.dismissHint("ui") end,
-        -- Ctrl+E / Ctrl+Shift+E: dual write (see the header). The sandbox only knows these two hooks.
         exportDir = glue.EXPORTS,
         exportMirror = function(rel, text) return Project.writeUiExport(rel, text) end,
         onExported = function()
@@ -345,23 +314,17 @@ end
 
 function UI_TOOL.reload() boot() end
 
----------------------------------------------------------------------------------- tool contract --
-
 function UI_TOOL.load(sh) shell = sh end
 
--- fullscreen toggled from the Monolith settings menu: keep the template's FULLSCREEN row truthful
 function UI_TOOL.fullscreenChanged(on)
   if ready and other_settings and other_settings.syncFullscreen then other_settings.syncFullscreen(on) end
 end
 
--- Pop-out windows: the editor's state (screen, panels, F11 edits) is kept in the session file of the save folder, which
--- every window shares. So a snapshot only has to make sure that file is current; restore() restarts the preview from it.
 function UI_TOOL.snapshot()
   if ready and H and H.quit then pcall(H.quit) end       -- the sandbox saves its session here
   return { screen = (ready and menu_input and menu_input.getCurrentScreenName()) or false }
 end
 
--- Never saves anything: this copy may be an old one that was waiting in the other window.
 function UI_TOOL.restore()
   ready, H = false, nil          -- enter() boots again and reads the saved session
   UI_TOOL.fullscreen = false

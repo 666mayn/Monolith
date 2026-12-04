@@ -1,14 +1,3 @@
--- ui/keyboard_menu.lua
--- The "KEYBOARD" screen one level below Settings (Settings -> Keyboard),
--- same relationship as MainMenu -> Settings. Lists each rebindable
--- keyboard action as a row; clicking one starts a capture (see keybinds.lua).
--- Sibling of ui/controller_menu.lua, which is the same shape but for
--- gamepad binds (see controller.lua).
---
--- Row-type engine kept generic (keybind/slider/action) even though only
--- keybind+action rows are used today, so a future category screen (e.g.
--- an AUDIO screen for the volume sliders) can copy this file's shape
--- instead of reinventing row rendering.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
@@ -18,8 +7,6 @@ local rowFont            -- per-row font override for the row being drawn (entry
 local rowStyle           -- per-row shape / fill / shapeAlpha for the row being drawn (the entry itself), see helpers.drawButtonBox
 local rowRadius          -- per-row corner radius for the row being drawn (entry.radius), see helpers.cornerRadius
 
--- The page's texts as data, so the sandbox editor (F11) can edit them. Row labels are
--- keyed by the row id (an action name), so a saved edit follows its row.
 local page = widgets.textPage{
     id = "keyboardMenu", file = "ui/keyboard_menu.lua",
     labels = {
@@ -55,9 +42,6 @@ local function rowY(startY, rowHeight, rowSpacing, index)
     return startY + (index - 1) * (rowHeight + rowSpacing)
 end
 
--- Shared renderer for label+value rows (keybind/slider). Left-aligned
--- label, right-aligned value, same box chrome as helpers.drawScaledButton
--- so it matches every other menu without duplicating that code.
 local function drawRow(label, valueText, centerX, y, rowWidth, rowHeight, isSelected, isHovered, uiScale, r, g, b, alpha, isCapturing)
     local highlight = isHovered or (isSelected and not isCapturing and helpers.selectionVisible())
     helpers.drawButtonBox(centerX - rowWidth / 2, y, rowWidth, rowHeight, highlight, uiScale, alpha, rowRadius, rowStyle, isCapturing)
@@ -80,9 +64,6 @@ function keyboard_menu.drawKeyboardMenu(screenWidth, screenHeight, selection, mo
 
     local rows, rowHeight, rowWidth, rowSpacing, startY = layout(screenHeight, uiScale)
 
-    -- Positioned relative to startY (like the other settings screens)
-    -- rather than a fixed offset, so the title stays clear of the rows
-    -- as more keybind actions get added.
     local title = page.label("title")
     local titleY = startY - 90 * uiScale + page.dy(title, uiScale)
     local titleText = widgets.resolveText(title.text)
@@ -93,7 +74,6 @@ function keyboard_menu.drawKeyboardMenu(screenWidth, screenHeight, selection, mo
         love.graphics.setFont(getFont(52 * uiScale, "title", title.font))
         love.graphics.printf(titleText, 0, titleY, screenWidth, "center")
     end)
-    -- What was drawn, for the sandbox editor (see widgets.textPage).
     local reported = {
         { kind = "label", id = "title", text = titleText, fontSize = 52, color = title.color,
           x = 0, y = titleY, w = screenWidth, h = 52 * uiScale },
@@ -150,11 +130,6 @@ function keyboard_menu.drawKeyboardMenu(screenWidth, screenHeight, selection, mo
     page.report(reported, screenWidth, screenHeight, uiScale)
 end
 
--- Returns:
---   { action = "rebind", id = "<row id>" }
---   { action = "reset" }
---   { action = "back" }   -- one level up, back to the Settings category list
---   nil
 function keyboard_menu.handleKeyboardMenuClick(x, y, screenWidth, screenHeight, uiScale)
     local rows, rowHeight, rowWidth, rowSpacing, startY = layout(screenHeight, uiScale)
     local centerX = math.floor(screenWidth / 2)
@@ -178,8 +153,6 @@ function keyboard_menu.getRowCount()
     return #buildRows()
 end
 
--- Lets input_gamepad.lua resolve an 'a' press on the currently-selected
--- row without duplicating the row list / ordering logic.
 function keyboard_menu.getRowAt(index)
     local rows = buildRows()
     return rows[index]

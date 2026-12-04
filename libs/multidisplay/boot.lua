@@ -1,7 +1,5 @@
--- Command-line handling, safe to require from conf.lua.
 local M = {}
 
---- Returns nil in the main window, or details about the tool window to create.
 function M.childInfo(args)
   local info = {}
   for _, a in ipairs(args or arg or {}) do
@@ -21,7 +19,6 @@ function M.childInfo(args)
   return nil
 end
 
---- Call at the END of love.conf(t) so tool windows open with the right shape.
 function M.conf(t, args)
   local info = M.childInfo(args)
   if not info then return false end

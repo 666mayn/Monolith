@@ -1,13 +1,3 @@
--- crt_filter3.lua  --  "HANDHELD LCD"
--- Completely different idea from filters 1 and 2: instead of imitating a
--- tube, this imitates a tiny low-res handheld screen.
---   * Pixelation: the whole frame is snapped to big chunky pixels
---   * 4-shade palette mapping (Game Boy green, amber, ice, mono) with an
---     ordered Bayer dither so gradients become that classic crosshatch
---   * LCD pixel grid: thin dark gaps between pixels
---   * "FULL COLOR" palette keeps your colors but still pixelates + grids
--- Palette mode throws away hue (only brightness survives), so if blocks
--- become hard to tell apart, switch PALETTE to FULL COLOR.
 local M = {}
 
 local shaderCode = [[
@@ -68,7 +58,6 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
 }
 ]]
 
--- 0xRRGGBB -> {r, g, b} in 0..1
 local function rgb(hex)
     return { math.floor(hex / 65536) % 256 / 255,
              math.floor(hex / 256) % 256 / 255,
@@ -80,13 +69,11 @@ local PALETTES = {
     amber   = { mode = 1, pal = { rgb(0x140a00), rgb(0x5a3200), rgb(0xb86e00), rgb(0xffb000) } },
     ice     = { mode = 1, pal = { rgb(0x0a0f24), rgb(0x27467d), rgb(0x6aa6d9), rgb(0xe6f4ff) } },
     mono    = { mode = 1, pal = { rgb(0x000000), rgb(0x555555), rgb(0xaaaaaa), rgb(0xffffff) } },
-    -- Colors unused when mode = 0, but the uniforms still need values.
     full    = { mode = 0, pal = { rgb(0x000000), rgb(0x555555), rgb(0xaaaaaa), rgb(0xffffff) } },
 }
 
 function M.init()
     M.shader = love.graphics.newShader(shaderCode)
-    -- Defaults (keep in sync with the defaultIndex of each setting below)
     M.pixelSize = 2
     M.palette = PALETTES.gameboy
     M.ditherAmount = 0.12
@@ -95,7 +82,6 @@ function M.init()
 end
 
 function M.update(dt)
-    -- Nothing animated; kept so crt_manager can call it uniformly.
 end
 
 function M.apply()

@@ -1,15 +1,3 @@
--- code/console.lua
--- The text of the console panel: a capped list of lines fed with raw output (stdout/stderr of the game
--- being run, or search results). PURE LUA. Lines that point at a Lua file (main.lua:12: ...) carry
--- `file` / `line` so the panel can jump to them; the traceback frames Errors.parse knows are the same.
---
---   local c = Console.new{ root = "C:/games/mygame", max = 2000 }
---   c:append(chunk)        -- any chunk: partial lines are kept until their newline arrives
---   c:add(text, kind, file, line)   -- one whole line (search results, Monolith's own messages)
---   c.lines[i] = { text, kind = "out" | "error" | "info", file = "main.lua"?, line = 12? }
---   c:nextJump(from, dir)  -> index of the next/previous line with a jump target, wrapping, or nil
---   c:clear()   c.version bumps on every change (so a view knows to redraw / follow)
-
 local Errors = require((((...) or "code.console"):match("^(.*)%.[^.]+$") or "code") .. ".errors")
 
 local Console = {}
@@ -20,7 +8,6 @@ function Console.new(opts)
   return setmetatable({ lines = {}, partial = "", root = opts.root, max = opts.max or 2000, version = 0 }, Console)
 end
 
--- "file:line" target of one line of text, or nil. Only real Lua files: [string "..."] / [C] frames are skipped.
 function Console:target(text)
   local e = Errors.parse(text, { root = self.root }).entries[1]
   if not e or e.isChunk then return nil end
@@ -65,7 +52,6 @@ function Console:append(chunk)
   if #self.partial > 4000 then self:add(self.partial); self.partial = "" end   -- a runaway line without newline
 end
 
--- flush a half-written last line (when the process has ended)
 function Console:flush()
   if self.partial ~= "" then self:add((self.partial:gsub("\t", "    "))); self.partial = "" end
 end
@@ -87,7 +73,6 @@ function Console:nextJump(from, dir)
   return nil
 end
 
--- the first line that looks like the game's real error (for "jump to the failing line" after a crash)
 function Console:firstError()
   for i, l in ipairs(self.lines) do if l.kind == "error" and l.file then return i end end
 end

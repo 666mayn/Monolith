@@ -1,14 +1,3 @@
--- code/errors.lua
--- Turn Lua / LÖVE error text into jump targets, and check source for syntax errors.
--- PURE LUA. This is what powers the "click an error, land on the line" panel.
---
---   local r = Errors.parse(errorText, { root = "C:/projects/mygame" })
---   r.primary  = { file = "main.lua", line = 12, message = "attempt to ...", raw = "..." }
---   r.frames   = { { file=, line=, message = "in function 'foo'" }, ... }   (traceback lines)
---   r.entries  = every file:line match, in order
---
---   local ok, entry = Errors.syntaxCheck(sourceText, "main.lua")   -- ok == true, or false + entry
-
 local Errors = {}
 
 local function normalize(file, root)
@@ -51,12 +40,10 @@ function Errors.parse(text, opts)
       end
     end
   end
-  -- a traceback with no separate message line: fall back to the first frame
   if not result.primary then result.primary = result.entries[1] end
   return result
 end
 
--- Syntax-check source without running it. Returns true, or false + an entry like parse() makes.
 function Errors.syntaxCheck(source, name, opts)
   local loader = loadstring or load
   local fn, err = loader(source, "=" .. (name or "chunk"))

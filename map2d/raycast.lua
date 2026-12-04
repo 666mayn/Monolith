@@ -1,13 +1,7 @@
--- Pure ray math. No LÖVE / g3d dependency.
 local floor, abs, huge = math.floor, math.abs, math.huge
 
 local R = {}
 
--- Walk a ray through the unit voxel grid (Amanatides & Woo DDA).
--- Direction must be normalised so `t` is a world distance.
--- isSolid(x, y, z) -> truthy when the cell blocks the ray.
--- Returns hx,hy,hz (hit cell), nx,ny,nz (face normal of the face that was
--- entered, pointing back toward the ray origin), t   -- or nil on a miss.
 function R.voxel(ox, oy, oz, dx, dy, dz, maxDist, isSolid)
   local x, y, z = floor(ox), floor(oy), floor(oz)
   if isSolid(x, y, z) then return x, y, z, 0, 0, 0, 0 end
@@ -36,7 +30,6 @@ function R.voxel(ox, oy, oz, dx, dy, dz, maxDist, isSolid)
   end
 end
 
--- Ray vs axis-aligned box (slab method). Returns entry distance or nil.
 function R.aabb(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz)
   local tmin, tmax = 0, huge
   local o = { ox, oy, oz }
@@ -58,8 +51,6 @@ function R.aabb(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz)
   return tmin
 end
 
--- Ray vs the plane  axis = coord  (axis is 1, 2 or 3 for x, y, z).
--- Returns t (> 0) and the hit point, or nil.
 function R.plane(ox, oy, oz, dx, dy, dz, axis, coord)
   local o = axis == 1 and ox or (axis == 2 and oy or oz)
   local d = axis == 1 and dx or (axis == 2 and dy or dz)

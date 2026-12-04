@@ -1,7 +1,3 @@
--- tools/profile_gc.lua : memory measuring tool (NOT a test).  lua tools/profile_gc.lua [frames]   (from the Monolith folder)
--- Runs each tool's real update+draw loop against a no-allocation mock LOVE and reports, per tool:
---   KB allocated per frame (collector stopped, so every byte counts) and live KB after a full collect
---   before/after a long run (a steady climb = something is held on to).
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local FRAMES = tonumber(arg and arg[1]) or 300
 local NOWAVE = arg and arg[3] == "nowave"      -- setup: no shader, wave background off
@@ -91,8 +87,6 @@ local function measure(label, setup)
   return perFrame
 end
 
--- allocation attribution: `lua tools/profile_gc.lua 200 where` samples the running line every 100 VM instructions and
--- credits it with the memory allocated since the previous sample (collector stopped), then prints the top lines.
 local function attribute(label, fn, n)
   local acc, last, getinfo = {}, 0, debug.getinfo
   collectgarbage("stop"); last = collectgarbage("count")
@@ -114,7 +108,6 @@ local results = {}
 for _, id in ipairs({ "code", "map", "ui", "build" }) do
   results[id] = measure("idle: " .. id, function() Shell.switch(id) end)
 end
--- the Code tool with a real file open, the panel open, and typing / cursor movement
 Shell.switch("code")
 local Code = require("suite.tools.code")
 Code.open("./my_projects/demo_project/main.lua")
@@ -135,10 +128,6 @@ do
   print(("%-34s %8.2f KB/frame"):format("code: typing a letter + frame", (kb() - m0) / FRAMES)); collectgarbage("restart")
 end
 
-
------------------------------------------------------------------------------------------------- extra runs --
--- What the first runs could not measure: the wave background ON (Lua side only: the mock has no GPU, so shader/canvas cost is
--- NOT in these numbers), pop-out open/close, a game running with console output, and a triggered error.
 local function silently(fn, ...) local rp = print; print = noop; local ok, a, b = pcall(fn, ...); print = rp; if not ok then error(a, 0) end return a, b end
 local WaveBG = require("suite.wavebg")
 local savedLevel = WaveBG.level()
@@ -159,8 +148,6 @@ if not NOWAVE then
   WaveBG.setLevel("medium")
 end
 
--- pop-out: the launch is faked (no second process), so this is the host side of open -> (window never arrives) -> cancel,
--- plus the snapshot every pop-out takes. canPopOut needs LuaSocket and a writable save folder.
 print("\n-- pop-out open / close")
 do
   local po = Shell.popout()
@@ -186,7 +173,6 @@ do
   end
 end
 
--- a running game with console output: a fake `love` that prints a lot, then exits (so the exit line is read too)
 print("\n-- running game with console output")
 local FAKE = "/tmp/monolith_profile_fake_love.sh"
 local function fakeLove(body) local f = assert(io.open(FAKE, "wb")); f:write("#!/bin/sh\n" .. body .. "\n"); f:close(); os.execute("chmod +x " .. FAKE) end
@@ -227,7 +213,6 @@ do
 end
 print(("%-34s live %8.1f KB after 21 crashing runs"):format("game error: live memory", live()))
 
--- a tool that throws every frame: the shell traps it, shows the fault, and keeps going (the fault is cleared on leave)
 do
   local map = Shell.tool("map")
   local realDraw = map.draw
@@ -244,7 +229,6 @@ do
   print(("   fault cleared after leaving: %s"):format(tostring(map.fault == nil)))
 end
 
--- the long run: every tool, typing, wave ON, many frames; live memory before and after
 print("\n-- long soak (all four tools, typing, wave " .. (NOWAVE and "off" or "on") .. ")")
 do
   local N = FRAMES * 10

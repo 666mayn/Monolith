@@ -1,19 +1,3 @@
--- keybinds.lua
--- Rebindable KEYBOARD actions. Pure data + a click-to-rebind capture flow,
--- no drawing code (ui/keyboard_menu.lua draws it).
---
--- TO USE IN YOUR GAME
---   1. Replace the placeholder entries in ACTIONS with your own (the `id`
---      is what your gameplay code asks about; `label` is what the menu
---      shows; `default` is a LOVE KeyConstant).
---   2. In gameplay:   if keybinds.isDown("placeholder_forward") then ... end
---      or for one-shot actions in love.keypressed:
---                     if keybinds.matches("placeholder_jump", key) then ... end
---   3. Rebinding is wired up by menu_input.lua (it calls startCapture /
---      handleKeyPressed for you). Binds persist to ultimate_ui_keybinds.txt.
---
--- Esc is reserved for pause / back and cannot be bound.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 
@@ -49,7 +33,6 @@ local function copyDefaults()
     for _, def in ipairs(ACTIONS) do bindings[def.id] = def.default end
 end
 
--- Friendlier names for the menu; anything not listed is just uppercased.
 local DISPLAY_NAMES = {
     space = "SPACE", lshift = "L SHIFT", rshift = "R SHIFT",
     lctrl = "L CTRL", rctrl = "R CTRL", lalt = "L ALT", ralt = "R ALT",
@@ -58,9 +41,6 @@ local DISPLAY_NAMES = {
     ["-"] = "MINUS", ["="] = "EQUALS",
 }
 
--- ==========================================
--- Queries used by gameplay
--- ==========================================
 function keybinds.getKey(id) return bindings[id] end
 
 function keybinds.isDown(id)
@@ -68,14 +48,10 @@ function keybinds.isDown(id)
     return key ~= nil and love.keyboard.isDown(key)
 end
 
--- True if `key` (from love.keypressed) is the key bound to `id`.
 function keybinds.matches(id, key)
     return bindings[id] ~= nil and bindings[id] == key
 end
 
--- ==========================================
--- Queries used by ui/keyboard_menu.lua
--- ==========================================
 function keybinds.getDisplayName(id)
     local key = bindings[id]
     if not key then return "UNBOUND" end
@@ -91,10 +67,6 @@ end
 
 function keybinds.cancelCapture() capturingAction = nil end
 
--- Feed every love.keypressed key here while isCapturing() is true.
--- Esc cancels; any other key is bound (swapping with whichever action
--- already used it, so no two actions ever share a key). Returns true if
--- the key press was consumed.
 function keybinds.handleKeyPressed(key)
     if not capturingAction then return false end
     if key == "escape" then
@@ -120,9 +92,6 @@ function keybinds.resetToDefaults()
     keybinds.save()
 end
 
--- ==========================================
--- Persistence
--- ==========================================
 function keybinds.save()
     local lines = {}
     for _, def in ipairs(ACTIONS) do
@@ -132,8 +101,6 @@ function keybinds.save()
     if not ok then debuglog.log("keybinds.save() failed: %s", tostring(err)) end
 end
 
--- love.keyboard.isDown raises on a key name LOVE does not know (typo, truncated file, another LOVE version),
--- and isDown() runs every frame: check each saved key once, here, instead.
 local function validKey(key)
     if not (love.keyboard and love.keyboard.isDown) then return true end
     return (pcall(love.keyboard.isDown, key))
@@ -150,7 +117,6 @@ function keybinds.load()
             bindings[id] = key
         end
     end
-    -- a hand-edited file can bind one key twice: the first action keeps it, the others go back to their default
     local seen = {}
     for _, def in ipairs(ACTIONS) do
         local k = bindings[def.id]

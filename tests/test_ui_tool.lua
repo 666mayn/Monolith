@@ -1,5 +1,3 @@
--- tests/test_ui_tool.lua : the UI tool boots the FULL Ultimate_UI editor (sandbox + F11 widget editor)
--- against a mocked LOVE.   texlua tests/test_ui_tool.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function ok(n, c) if c then passed = passed + 1 else failed = failed + 1; io.stderr:write("FAIL  " .. n .. "\n") end end
@@ -73,7 +71,6 @@ ok("the sandbox is loaded", sandbox ~= nil)
 ok("the widget editor is loaded", editor ~= nil)
 ok("love.* callbacks were NOT hijacked", love.keypressed == nil and love.update == nil and love.draw == nil)
 
--- ======== first-steps tutorial (Fix 7) + Options > Hints (Fix 8), through the real boot path ========
 do
   local drawn = {}
   love.graphics.print  = function(str) drawn[#drawn + 1] = tostring(str) end
@@ -121,12 +118,10 @@ ok("F11 turns it OFF again", editor.active() == false)
 UI_TOOL.keypressed("f1", "f1", false); frame()
 ok("F1 reaches the sandbox (panel does not throw)", true)
 UI_TOOL.keypressed("f1", "f1", false)
--- jump to the keyboard page via F1 panel + 4, and back out
 UI_TOOL.keypressed("f1", "f1", false); UI_TOOL.keypressed("4", "4", false); frame()
 local mi = package.loaded["ultimate_ui.src.menu_input"] or package.loaded["ultimate_ui.menu_input"]
 ok("F1 then 4 jumps to the Keyboard page", mi and mi.getCurrentScreenName() == "keyboard")
 UI_TOOL.keypressed("f1", "f1", false)
--- F5 restarts the preview inside the tool, not LÖVE
 love._quit = nil
 UI_TOOL.keypressed("f5", "f5", false)
 print = realprint
@@ -136,7 +131,6 @@ print = noop
 UI_TOOL.keypressed("f11", "f11", false)
 ok("... F11 still works after the restart", package.loaded["ultimate_ui.sandbox.editor"].active() == true)
 UI_TOOL.keypressed("f11", "f11", false)
--- F10 cannot turn off the sandbox status strip (alwaysSandbox = true)
 UI_TOOL.keypressed("f10", "f10", false)
 local drawnAfterF10 = {}
 local origPrint = love.graphics.print
@@ -145,7 +139,6 @@ frame()
 love.graphics.print = origPrint
 print = realprint
 ok("F10 does not hide the sandbox status strip", table.concat(drawnAfterF10, "\n"):find("SANDBOX", 1, true) ~= nil)
--- resizefreeze wraps love.draw in an outer snapshot canvas: overlay/editor must draw onto that canvas, not nil
 do
   local snap = { _isSnap = true }
   local activeCanvas = snap

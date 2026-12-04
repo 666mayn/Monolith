@@ -1,6 +1,3 @@
--- tests/test_ai_chunker.lua : ai/chunker.lua, the function-boundary finder for the AI Assistant.
--- Pure Lua, no `love`. Run with LuaJIT (the runtime LÖVE uses):
---   luajit tests/test_ai_chunker.lua        (from the Monolith folder)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -17,7 +14,6 @@ local function compiles(src) local f, err = compile(src, "=input"); return f ~= 
 local function byName(chunks, name) for _, c in ipairs(chunks) do if c.name == name then return c end end end
 local function lines(...) return table.concat({ ... }, "\n") .. "\n" end
 
---------------------------------------------------------------------------------- forms and names --
 do
   local src = lines(
     "local M = {}",                                           -- 1
@@ -66,7 +62,6 @@ do
   eq("complete flag", byName(chunks, "helper").complete, true)
 end
 
-------------------------------------------------------------------- keywords that must not count --
 do
   local src = lines(
     "local function tricky()",                                -- 1
@@ -87,7 +82,6 @@ do
   eq("it ends at its real end", chunks[1].line_end, 10)
 end
 
-------------------------------------------------------------------------------- block counting --
 do
   local src = lines(
     "function busy(t)",                                       -- 1
@@ -122,7 +116,6 @@ do
   eq("nested function on one line", inner.line_start .. "-" .. inner.line_end, "21-21")
 end
 
--- a `repeat` closes with `until`, never with `end`, and an `until` needs a `repeat`
 do
   local _, problems = Chunker.index(lines("function a()", "  repeat", "    x = 1", "end"))
   local kinds = {}
@@ -134,7 +127,6 @@ do
   eq("repeat ... until alone is fine", #problems, 0)
 end
 
------------------------------------------------------------------------------------------- at() --
 do
   local src = lines(
     "local x = 1",                                            -- 1
@@ -163,7 +155,6 @@ do
   eq("the closing end counts", c and c.name, "outer")
 end
 
----------------------------------------------------------------------- runtime errors (error_line) --
 do
   local src = lines(
     "function a()",                                           -- 1
@@ -182,7 +173,6 @@ do
   eq("an error outside any function gives nothing", Chunker.repair_range(lines("local x = nil", "x.y = 1"), "f.lua:2: boom"), nil)
 end
 
--------------------------------------------------------------------------- syntax: missing an end --
 do
   local src = lines(
     "local M = {}",                                           -- 1
@@ -211,7 +201,6 @@ do
   eq("range covers only the broken function", r.line_start .. "-" .. r.line_end, "2-6")
   r = Chunker.repair_range(src, nil)
   eq("also works with no error message at all", r and (r.line_start .. "-" .. r.line_end), "2-6")
-  -- splicing a corrected function back in makes the file compile
   local fixed = Chunker.splice(src, { line_start = 2, line_end = 6 }, lines(
     "function M.broken(x)", "  if x then", "    return 1", "  end", "  return 2", "end"))
   eq("the corrected file compiles", (compiles(fixed)), true)
@@ -242,7 +231,6 @@ do -- every function is missing its end and everything sits at one indent level
   eq("it never runs past the end of the file", r.line_end <= 4, true)
 end
 
-------------------------------------------------------------------------- syntax: one end too many --
 do
   local src = lines(
     "function first()",                                       -- 1
@@ -269,7 +257,6 @@ do
   eq("range runs from the function before it to the stray end", r.line_start .. "-" .. r.line_end, "4-9")
 end
 
------------------------------------------------------------------- other compile errors fall back --
 do
   local src = lines("function a()", "  local x = = 1", "end", "function b()", "  return 1", "end")
   local ok1, err = compiles(src)
@@ -279,7 +266,6 @@ do
   eq("how", r.how, "error_line"); eq("range is the function with the bad line", r.line_start .. "-" .. r.line_end, "1-3")
 end
 
---------------------------------------------------------------------------------- text and splice --
 do
   local src = lines("local a = 1", "function f()", "  return a", "end", "local b = 2")
   local r = { line_start = 2, line_end = 4 }
@@ -299,12 +285,10 @@ do
   n1 = Chunker.splice(src, { line_start = 0, line_end = 2 }, "x")
   eq("line 0 is refused", n1, nil)
 
-  -- no final newline stays that way
   local noNL = "local a = 1\nfunction f()\n  return a\nend"
   out = Chunker.splice(noNL, { line_start = 2, line_end = 4 }, "function f() return 2 end")
   eq("no final newline is kept", out, "local a = 1\nfunction f() return 2 end")
 
-  -- CRLF files (Windows) stay CRLF
   local crlf = src:gsub("\n", "\r\n")
   eq("text() hides the carriage returns", Chunker.text(crlf, r), "function f()\n  return a\nend")
   out = Chunker.splice(crlf, r, "function f()\n  return a + 1\nend")
@@ -318,9 +302,6 @@ do
   eq("guessing the end works on CRLF too", rr and (rr.line_start .. "-" .. rr.line_end), "1-2")
 end
 
--------------------------------------------------------------- the real project files, as a fuzz --
--- Every file here compiles, so the scanner must report no problems, find every function complete,
--- nest children inside parents, and each plain named function must compile on its own.
 do
   local files = { "code/buffer.lua", "code/lexer.lua", "code/view.lua", "code/init.lua", "code/complete.lua",
     "code/search.lua", "code/errors.lua", "code/console.lua", "code/workspace.lua",

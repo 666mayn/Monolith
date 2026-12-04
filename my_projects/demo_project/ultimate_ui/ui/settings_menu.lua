@@ -1,21 +1,9 @@
--- ui/settings_menu.lua
--- Settings category screen: the deeper menu that opens when the main (or
--- pause) menu's SETTINGS button is clicked. Lists categories as
--- buttons; each category owns its own deeper screen (e.g. "KEYBOARD" ->
--- ui/keyboard_menu.lua, "CONTROLLER" -> ui/controller_menu.lua,
--- "OTHER" -> ui/other_settings_menu.lua, "TEXTURE FILTER" ->
--- ui/texture_filter_menu.lua). Adding a new category later is one more
--- entry in CATEGORIES plus its own screen file -- this file's layout code
--- doesn't need to change since it's already parametric on button count,
--- same as main_menu.lua.
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local ui_state = require(ROOT .. ".src.ui_state")
 local helpers = require(ROOT .. ".ui.helpers")
 local widgets = require(ROOT .. ".ui.widgets")
 local getFont = helpers.getFont
 
--- The page's texts as data, so the sandbox editor (F11) can edit them. Each category is
--- looked up by its `action` (a stable key), so a saved edit follows its button.
 local page = widgets.textPage{
     id = "settingsMenu", file = "ui/settings_menu.lua",
     labels = { { id = "title", text = "S E T T I N G S", fontSize = 60 } },
@@ -23,8 +11,6 @@ local page = widgets.textPage{
 
 local settings_menu = {}
 
--- action: what handleSettingsMenuClick()/gamepad nav returns when this
--- button is chosen. "back" is always last.
 local CATEGORIES = {
     { label = "K E Y B O A R D",       action = "keyboard" },
     { label = "C O N T R O L L E R", action = "controller" },
@@ -32,7 +18,6 @@ local CATEGORIES = {
     { label = "T E X T U R E S", action = "texture_filter" },
     { label = "B A C K",                   action = "back" },
 }
--- The editable entry behind a category (its text / color), created on first use.
 local function entryOf(category) return page.item(category.action, category.label) end
 
 local function layout(screenWidth, screenHeight, uiScale)
@@ -40,8 +25,6 @@ local function layout(screenWidth, screenHeight, uiScale)
     local buttonHeight = math.floor(60 * uiScale)
     local buttonSpacing = math.floor(20 * uiScale)
     local centerX = math.floor(screenWidth / 2)
-    -- Extra breathing room before the last button (BACK), matching the
-    -- gap before EXIT on the main menu. Change 15 to taste.
     local extraGap = math.floor(15 * uiScale)
     local count = #CATEGORIES
     local totalHeight = count * buttonHeight + (count - 1) * buttonSpacing + extraGap
@@ -62,9 +45,6 @@ function settings_menu.drawSettingsMenu(screenWidth, screenHeight, selection, mo
     local r, g, b = helpers.textColor(ui_state.getState().pulseTime)
     local buttonWidth, buttonHeight, buttonSpacing, centerX, startY, extraGap = layout(screenWidth, screenHeight, uiScale)
 
-    -- Title sits a fixed distance above the first button, so the gap stays
-    -- consistent no matter how many categories are added. Change the 110
-    -- below to move 'SETTINGS' up/down.
     local title = page.label("title")
     local titleY = startY - 110 * uiScale + page.dy(title, uiScale)
     local titleText = widgets.resolveText(title.text)
@@ -108,7 +88,6 @@ function settings_menu.drawSettingsMenu(screenWidth, screenHeight, selection, mo
     page.report(reported, screenWidth, screenHeight, uiScale)
 end
 
--- Returns the category's `action` string ("keyboard", "back", ...) or nil.
 function settings_menu.handleSettingsMenuClick(x, y, screenWidth, screenHeight, uiScale)
     local buttonWidth, buttonHeight, buttonSpacing, centerX, startY, extraGap = layout(screenWidth, screenHeight, uiScale)
     for i, category in ipairs(CATEGORIES) do

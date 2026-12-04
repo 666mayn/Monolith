@@ -1,16 +1,3 @@
--- code/workspace.lua
--- Open files as tabs: open / save / close, reload when changed on disk, live syntax check,
--- and "jump to the file:line an error message points at". PURE LUA over an injected `fs`.
---
---   host = CodeView's host table, plus:
---   host.fs.read(path)        -> text | nil, err
---   host.fs.write(path, text) -> true | nil, err
---   host.fs.mtime(path)       -> number | nil        (optional; enables checkExternal)
---
--- NOTE for the real glue: love.filesystem can only write inside the save folder. To edit real
--- project files, implement fs with io.open on the project's real path (love.filesystem.getSource()
--- when running from a folder) or with the nativefs library.
-
 local BASE = ((...) or ""):match("^(.*%.)[^.]+$") or ""
 local Buffer = require(BASE .. "buffer")
 local CodeView = require(BASE .. "view")
@@ -82,7 +69,6 @@ function Workspace:save(doc, newPath)
   if not doc then return nil, "no document" end
   local path = newPath or doc.path
   if type(path) ~= "string" or path == "" then return nil, "no path: save as ..." end
-  -- the document only takes the new path once the write has worked: a failed Save As leaves it exactly as it was
   local ok, err = self.host.fs.write(path, doc.buffer:getText())
   if not ok then return nil, err or "write failed" end
   doc.path = path
@@ -102,7 +88,6 @@ function Workspace:saveAll()
   return n, failed
 end
 
--- false + "modified" when there are unsaved changes (unless force)
 function Workspace:close(doc, force)
   doc = doc or self.active
   if doc.buffer:isModified() and not force then return false, "modified" end
@@ -124,9 +109,6 @@ function Workspace:tabs()
   return out
 end
 
--- Poll for files changed outside the editor (e.g. an AI tool or VS Code saved them).
--- Unmodified buffers are reloaded as one undoable edit; modified ones are reported as conflicts.
--- Returns a list of { doc = , result = "reloaded" | "conflict" }.
 function Workspace:checkExternal()
   local out = {}
   local fs = self.host.fs
@@ -154,7 +136,6 @@ function Workspace:checkExternal()
   return out
 end
 
--- syntax-check a Lua doc and mark the offending line. Returns ok, entry
 function Workspace:lint(doc)
   doc = doc or self.active
   if not doc or (doc.path and not doc.path:match("%.lua$")) then
@@ -168,8 +149,6 @@ function Workspace:lint(doc)
   return false, entry
 end
 
--- Paste an error / traceback; opens the file it points at and puts the cursor on the line.
--- `resolve(file)` (optional) maps an error's file name to a path the fs can read.
 function Workspace:showError(text, resolve)
   local r = Errors.parse(text, { root = self.root })
   local e = r.primary

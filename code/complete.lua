@@ -1,22 +1,7 @@
--- code/complete.lua
--- Autocomplete for Lua / LÖVE. PURE LUA, no editor state: you give it text, it gives back names.
---
---   local idx = Complete.newIndex()
---   idx:set("main.lua", text)        -- (re)index one file: its identifiers and obj.member names
---   idx:remove(path)
---   local ctx, prefix, startCol = Complete.contextAt(line, col)   -- col = 0-based cursor byte column
---   local items = Complete.candidates(prefix, ctx, { index = idx, live = { <text>, ... }, limit = 12 })
---       items = { { text = "graphics", kind = "api" | "keyword" | "local" | "member" | "project" }, ... }
---
--- Context rules:  love.graphics.|  -> functions of that LÖVE module      string.|  -> Lua library members
---                 player.|  /  player:|  -> every name the project has ever written after "player." or ":"
---                 (nothing) -> keywords, Lua globals, LÖVE callbacks, then names from the open files + project
-
 local Complete = {}
 
 local function words(s) local t = {} for w in s:gmatch("%S+") do t[#t + 1] = w end return t end
 
--- Lua standard library ----------------------------------------------------------------------
 local LUA_LIBS = {
   string = words "byte char find format gmatch gsub len lower match rep reverse sub upper",
   table = words "concat insert remove sort unpack pack maxn getn",
@@ -36,7 +21,6 @@ local LUA_GLOBALS = words [[assert collectgarbage dofile error getmetatable ipai
 
 local KEYWORDS = words [[and break do else elseif end false for function goto if in local nil not or repeat return then true until while]]
 
--- LÖVE 11.x ---------------------------------------------------------------------------------
 local LOVE = {
   [""] = words [[audio data event filesystem font graphics image joystick keyboard math mouse physics sound system
     thread timer touch video window getVersion isVersionCompatible hasDeprecationOutput setDeprecationOutput
@@ -81,7 +65,6 @@ local LOVE = {
 }
 Complete.LOVE, Complete.LIBS = LOVE, LUA_LIBS
 
--- the member list a dotted context names ("love.graphics", "string"), or nil
 local function apiMembers(ctx)
   if ctx == "love" then return LOVE[""] end
   local mod = ctx:match("^love%.(%a+)$")
@@ -89,13 +72,10 @@ local function apiMembers(ctx)
   return LUA_LIBS[ctx]
 end
 
--- Text under the cursor -------------------------------------------------------------------
--- line, col (0-based byte column of the cursor). Returns ctx ("love.graphics" | "player" | nil), prefix, startCol
 function Complete.contextAt(line, col)
   local before = line:sub(1, col)
   local prefix = before:match("[%a_][%w_]*$") or ""
   local startCol = col - #prefix
-  -- identifier chars directly before a prefix that starts with a digit are a number, not a name
   if prefix == "" and before:match("%d$") then return nil, "", col end
   local head = before:sub(1, startCol)
   local chain = head:match("([%a_][%w_%.]*)[%.:]$")
@@ -104,12 +84,10 @@ function Complete.contextAt(line, col)
     chain = one
   end
   if chain and chain:find("%.%.") then chain = nil end
-  -- a ".." concat operator is not a member access
   if head:match("%.%.$") then chain = nil end
   return chain, prefix, startCol
 end
 
--- Index ------------------------------------------------------------------------------------
 local Index = {}
 Index.__index = Index
 function Complete.newIndex() return setmetatable({ files = {} }, Index) end
@@ -119,7 +97,6 @@ for _, k in ipairs(KEYWORDS) do SKIP_WORD[k] = true end
 
 local function scan(text)
   local names, members = {}, {}
-  -- drop comments and strings crudely so prose in them does not become "names"
   local code = text:gsub("%-%-%[(=*)%[.-%]%1%]", " "):gsub("%-%-[^\n]*", " ")
                    :gsub('"[^"\n]*"', '""'):gsub("'[^'\n]*'", "''")
   for w in code:gmatch("[%a_][%w_]*") do
@@ -142,8 +119,6 @@ end
 function Index:remove(path) self.files[path] = nil end
 function Index:count() local n = 0 for _ in pairs(self.files) do n = n + 1 end return n end
 
--- Candidates -------------------------------------------------------------------------------
--- Allocation-free: this runs once per candidate name on every keystroke, so it creates no strings or tables.
 local byte = string.byte
 local function lowerByte(b) if b >= 65 and b <= 90 then return b + 32 end return b end
 local function isUpper(b) return b >= 65 and b <= 90 end
@@ -160,9 +135,6 @@ local function matches(name, prefix, lp)
     end
     if same then return 2 end
   end
-  -- camel/snake humps: "dt" matches drawTiles / draw_tiles (2+ characters).
-  -- The humps are the first letter plus every letter after "_" or every capital that follows a non-capital;
-  -- the prefix has to match the first #prefix of them, in order.
   if np >= 2 then
     if lowerByte(byte(name, 1)) ~= byte(lp, 1) then return nil end
     local j = 2
@@ -179,9 +151,6 @@ local function matches(name, prefix, lp)
   return nil
 end
 
--- The last few scanned texts, so a file that did not change since the previous keystroke is not scanned again.
--- Bounded twice: 8 entries AND SCAN_CACHE_MAX_BYTES of cached text in total (oldest dropped first), so a few
--- huge files can never be kept alive. A single text over the byte cap is scanned but not cached at all.
 local scanCache, SCAN_CACHE_MAX, scanBytes = {}, 8, 0
 Complete.SCAN_CACHE_MAX_BYTES = 2 * 1024 * 1024
 local function cachedScan(text)
@@ -198,11 +167,9 @@ local function cachedScan(text)
   end
   return names, members
 end
--- entries, bytes of text held (for tests / the profiler)
 function Complete.scanCacheStats() return #scanCache, scanBytes end
 function Complete.clearScanCache() scanCache, scanBytes = {}, 0 end
 
--- opts: index, live (list of text strings of the open files, scanned fresh), limit, self (word being typed is excluded)
 function Complete.candidates(prefix, ctx, opts)
   opts = opts or {}
   local limit = opts.limit or 12
@@ -225,7 +192,6 @@ function Complete.candidates(prefix, ctx, opts)
     end
   end
 
-  -- live names/members of the open files; they are only READ below, so a single file's cached tables are used as they are
   local live
   if opts.live and #opts.live == 1 then
     local n, m = cachedScan(opts.live[1])

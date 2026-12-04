@@ -1,14 +1,3 @@
--- warmup.lua
--- A queue of one-time set-up jobs (rasterize fonts, build the blurred menu background, ...) that
--- would otherwise run on the first frames you actually look at and freeze the window for a moment.
--- main.lua queues them and runs one every few frames WHILE THE INTRO VIDEO PLAYS; whatever is left
--- when the intro ends or is skipped is finished in one go. With no intro they all run at once.
---
---   warmup.add("main menu", function() ... end)     queue a job (errors are logged, never thrown)
---   warmup.update()                                 call every frame: runs the next job when it is due
---   warmup.finish()                                 run everything that is left, now
---   warmup.isDone()  warmup.clear()
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 

@@ -1,30 +1,3 @@
--- checks.lua
--- Startup self-check. Looks for the things that most often go wrong when the
--- template is dropped into a new project, and says so in plain words -- once,
--- at startup -- instead of the menus quietly looking wrong.
---
---   UI.init() runs it for you.  Run it yourself with UI.checks.run().
---   Turn it off with  config.startupChecks = false  (config.lua).
---
--- What it checks
---   * menuBackground     image missing / won't decode, blur or dim out of range
---   * fonts              no .ttf/.otf under fonts/ (sub-folders included), or config.font /
---                        config.fontRoles names a font that is not there
---   * CRT filters        none (or some) of crt_filters/ present, or a filter file
---                        that crt_manager.lua doesn't list
---   * intro videos       a file in config.introVideos is missing / not .ogv
---   * sounds             a ui.* / loading.* / intro.* file in sounds/ that will not decode, or has an
---                        extension LOVE can't use (only .ogg / .mp3 / .wav are picked up)
---   * save folder        can't write there (settings would not persist)
---   * LOVE version       the template targets LOVE 11.x
---   * sandbox            still in the folder of a fused (shipped) build
---
--- Every finding goes through debuglog.warn(), so it shows in the console (lovec.exe,
--- or `t.console = true`) and in the sandbox's on-screen log. The list of warnings is
--- also kept in debuglog.warnings.
---
--- Nothing here ever throws: a check that errors is reported as a warning and skipped.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 
@@ -33,9 +6,6 @@ local fs = love.filesystem
 
 local checks = {}
 
--- ------------------------------------------------------------------
--- helpers
--- ------------------------------------------------------------------
 local function exists(path)
     return fs.getInfo(path) ~= nil
 end
@@ -45,7 +15,6 @@ local function isFile(path)
     return info ~= nil and info.type == "file"
 end
 
--- File names in `dir` whose lowercase name matches any of `patterns` (sorted).
 local function listFiles(dir, patterns)
     local out = {}
     if fs.getInfo(dir) then
@@ -71,9 +40,6 @@ local function warn(fmt, ...)
     debuglog.warn(fmt, ...)
 end
 
--- ------------------------------------------------------------------
--- the checks
--- ------------------------------------------------------------------
 local function checkBackground(config)
     local spec = config.menuBackground
     if spec == nil then return end
@@ -119,7 +85,6 @@ local function checkFonts(config)
     local names = {}
     for _, f in ipairs(found) do names[#names + 1] = f.name end
 
-    -- Every font name the config mentions must exist (fonts.lua also warns, but only when first drawn).
     local function verify(label, name)
         if name ~= nil and not fonts.resolve(name) then
             warn("%s = \"%s\" is not a font under %s/ -- ignored. Available: %s", label, tostring(name), dir, table.concat(names, ", "))
@@ -163,7 +128,6 @@ local function checkFilters()
         warn("screen filter file missing: %s/%s (listed in crt_manager.lua) -- it will show as unavailable in Settings -> Textures.", DIR, file)
     end
 
-    -- the other direction: a filter file nobody registered
     for _, name in ipairs(listFiles(dir, { "%.lua$" })) do
         if not registered[name:lower()] then
             warn("%s/%s is not listed in crt_manager.lua's `defs`, so it will not appear in the menu. Add one line there to use it.", dir, name)
@@ -188,13 +152,11 @@ local function checkSounds()
     local audio = require(ROOT .. ".src.audio")
     local dir = DIR .. "/sounds"
 
-    -- the file that is actually in use must decode (audio.lua warns with the path if not)
     for _, slot in ipairs({ "ui", "loading", "intro" }) do
         local path = sounds.path(slot)
         if path then audio.getSFXDuration(path) end
     end
 
-    -- a file named like a slot but with an extension that is never looked for
     for _, name in ipairs(listFiles(dir, { "^ui%.[^.]+$", "^loading%.[^.]+$", "^intro%.[^.]+$" })) do
         local ext = name:lower():match("%.([^.]+)$")
         if ext ~= "ogg" and ext ~= "mp3" and ext ~= "wav" then
@@ -228,9 +190,6 @@ local function checkSandboxShipped()
     end
 end
 
--- ------------------------------------------------------------------
--- public
--- ------------------------------------------------------------------
 local ALL = {
     { "menu background", checkBackground },
     { "fonts",           checkFonts },
@@ -242,8 +201,6 @@ local ALL = {
     { "sandbox",         checkSandboxShipped },
 }
 
--- Runs every check, prints findings, returns the number of warnings.
--- Safe to call again (e.g. after you change config at runtime).
 function checks.run()
     local config = getConfig()
     if config.startupChecks == false then return 0 end

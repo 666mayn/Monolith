@@ -1,6 +1,3 @@
--- tests/test_code_options.lua : Code page Options menu (Code colors, Suite Themes, cascading flyouts, saving).
--- the Code tool's file explorer (suite/explorer.lua) + the exports/ access in suite/glue.lua,
--- against a mocked LOVE over a real temp folder.   texlua tests/test_explorer.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -55,7 +52,6 @@ love = {
   },
 }
 
-
 local glue = require("suite.glue")
 glue.setFontSize(16)
 local View = require("code").View
@@ -70,21 +66,17 @@ local function saved() local f = io.open(ROOT .. "/save/monolith_code_options.tx
 frame()
 ok("default look is Onyx", near(View.theme.bg[1], 0.095))
 
--- keyboard: Alt+O, Down (Suite Themes), Right (flyout), Down (Midnight), Enter
 key("o", { alt = true }); key("down"); key("right"); key("down"); key("return")
 ok("Midnight applied to the editor", near(View.theme.bg[3], 0.13))
 ok("theme saved", saved():find("theme=midnight", 1, true) ~= nil)
 
--- Options > Code > Keywords > White (first color)
 key("o", { alt = true }); key("right"); key("down"); key("right"); key("return")
 ok("keyword color changed to White", near(View.theme.keyword[1], 235 / 255))
 ok("color saved", saved():find("color.keyword=#EBEEF5", 1, true) ~= nil)
 
--- Esc backs out one level, then closes
 key("o", { alt = true }); key("right"); key("escape"); key("escape")
 ok("Esc closes cleanly", true)
 
--- Custom hex goes through a prompt
 key("o", { alt = true }); key("right"); key("right")           -- Code > Text > colors
 for _ = 1, 13 do key("down") end                                 -- ... to "Custom Hex..."
 key("return")
@@ -93,13 +85,11 @@ eq("bad hex asks again", shell.lastPrompt.onSubmit("zzz"), "keep")
 shell.lastPrompt.onSubmit("#112233")
 ok("custom hex applied to text + names", near(View.theme.text[1], 0x11 / 255) and near(View.theme.name[3], 0x33 / 255))
 
--- saved choices survive a reload
 View.theme.keyword = { 1, 0, 0, 1 }; View.theme.bg = { 1, 1, 1, 1 }
 Code.load(shell); frame()
 ok("reload restores theme", near(View.theme.bg[3], 0.13))
 ok("reload restores code color", near(View.theme.keyword[1], 235 / 255))
 
--- mouse: click Options, click Suite Themes, click Graphite, then Onyx again via keys
 local lh = glue.host.lineHeight
 local th, rowH = lh + 6, lh + 6
 local ox = 4 * glue.textWidth("File") * 0 + 0
@@ -107,7 +97,6 @@ local x = 0
 for _, n in ipairs({ "File", "Edit", "View", "Run" }) do x = x + glue.textWidth(n) + 20 end
 Code.mousepressed(x + 5, 3, 1, 1); frame()
 Code.mousepressed(x + 5, th + 2 + rowH + rowH / 2, 1, 1); frame()          -- Suite Themes row: opens flyout
--- the dropdown is as wide as its widest row (label + key text), exactly as drawMenuDrop works it out (was a hard-coded label)
 local dw1 = 0
 for _, it in ipairs(Code.menuItems("Options")) do
   local kt = it.key .. (it.sub and (it.key ~= "" and "  >" or ">") or "")
@@ -119,8 +108,6 @@ ok("clicking through the flyout picks Graphite", near(View.theme.bg[1], 0.13) an
 key("o", { alt = true }); key("down"); key("right"); key("return")
 ok("Onyx restores the original look", near(View.theme.bg[1], 0.095) and near(View.theme.gutter[1], 0.075))
 
-
--- ======== fonts ========
 local Editor = require("map2d.editor")
 local MapTool = require("suite.tools.map")
 local suiteH0 = glue.host.lineHeight
@@ -128,7 +115,6 @@ local choices = glue.FONT_CHOICES
 eq("23 fonts listed", #choices, 23)
 for _, c in ipairs(choices) do ok("font file exists: " .. c.path, io.open("./" .. c.path, "rb") ~= nil) end
 
--- the Options menu has the 5 rows, in order, and the font flyouts list all 23
 local labels = {}
 do
   key("o", { alt = true })
@@ -137,7 +123,6 @@ do
 end
 local function idx(id) for i, c in ipairs(choices) do if c.id == id then return i end end end
 
--- Suite Font: Options row 3 (2 Downs from row 1) -> pick "Pixeloid Sans Bold" (3rd)
 key("o", { alt = true }); key("down"); key("down"); key("right")
 key("down"); key("down"); key("return")
 eq("suite font saved choice", glue.fontChoice.suite, "pixeloidbold")
@@ -145,14 +130,12 @@ ok("suite font persisted", saved():find("suitefont=pixeloidbold", 1, true) ~= ni
 ok("suite metrics changed", glue.host.lineHeight ~= suiteH0)
 eq("map font untouched", glue.fontChoice.map, nil)
 
--- Map Editor Font: Options row 4 -> pick "Fibberish" (4th)
 key("o", { alt = true }); key("down"); key("down"); key("down"); key("right")
 key("down"); key("down"); key("down"); key("return")
 eq("map font choice", glue.fontChoice.map, "fibberish")
 ok("map font persisted", saved():find("mapfont=fibberish", 1, true) ~= nil)
 eq("suite font unchanged by map font", glue.fontChoice.suite, "pixeloidbold")
 
--- the Map tool draws with the map font, everything else with the suite font
 local suiteNow = glue.host.lineHeight
 local seen, origDraw = {}, Editor.draw
 Editor.draw = function(self, ...) seen[#seen + 1] = glue.host.lineHeight; return origDraw(self, ...) end
@@ -165,13 +148,11 @@ ok("map editor saw a different font than the suite", seen[1] ~= suiteNow)
 eq("suite metrics restored after the Map tool", glue.host.lineHeight, suiteNow)
 MapTool.leave()
 
--- zoom keeps both slots at the same size
 local before = glue.fontSize
 glue.setFontSize(before + 2)
 eq("size applies", glue.fontSize, before + 2)
 glue.setFontSize(before)
 
--- a map font error still restores the suite font
 local ok2 = pcall(function()
   local f = Editor.draw
   Editor.draw = function() error("boom") end
@@ -181,13 +162,11 @@ Editor.draw = origDraw
 ok("error inside the Map tool propagates", ok2 == false)
 eq("... and the suite font is back", glue.host.lineHeight, suiteNow)
 
--- reload restores both fonts
 glue.setFontChoice("suite", nil); glue.setFontChoice("map", nil)
 Code.load(shell); frame()
 eq("reload restores suite font", glue.fontChoice.suite, "pixeloidbold")
 eq("reload restores map font", glue.fontChoice.map, "fibberish")
 
--- ======== Map Editor Themes: only the panels around the map ========
 local T = Editor.theme
 local mapBg, mapGrid, mapAxis = T.bg[1], T.gridA[4], T.axis[1]
 key("o", { alt = true }); for _ = 1, 5 do key("down") end; key("right"); key("down"); key("return")   -- row 6, Midnight
@@ -200,7 +179,6 @@ ok("map theme persisted", saved():find("maptheme=midnight", 1, true) ~= nil)
 key("o", { alt = true }); for _ = 1, 5 do key("down") end; key("right"); key("return")                  -- Onyx again
 ok("Onyx restores the original map panels", near(T.panel[1], 0.115) and near(T.header[1], 0.085) and near(T.primary[3], 0.72) and near(T.backdrop[1], 0.085))
 
--- ======== Options > Hints (On / Off): Map "Start here" card + the UI editor tutorial ========
 ok("hints are On by default", glue.hintsOn())
 ok("... and the Map + UI hints may show", glue.hintAllowed("map") and glue.hintAllowed("ui"))
 local uiState = glue.hintState("ui")
@@ -215,7 +193,6 @@ eq("Off survives a restart", glue.hintsOn(), false)
 key("o", { alt = true }); for _ = 1, 6 do key("down") end; key("right"); key("return")                  -- Hints > On
 eq("Hints > On turns hints back on", glue.hintsOn(), true)
 ok("hints=on persisted", saved():find("hints=on", 1, true) ~= nil)
--- GOT IT hides one hint for the session; picking On again brings it back
 glue.dismissHint("ui"); uiState.page = 3
 eq("GOT IT hides that hint", glue.hintAllowed("ui"), false)
 eq("... but not the others", glue.hintAllowed("map"), true)
@@ -224,11 +201,9 @@ eq("On again brings dismissed hints back", glue.hintAllowed("ui"), true)
 eq("... from page 1", uiState.page, 1)
 eq("... in the same state table the UI tool holds", glue.hintState("ui") == uiState, true)
 
--- ======== Options > Sound FX (On / Off): Monolith's own assets/*.ogg in the Code + Map tools only ========
 do
   local sfx = require("suite.sfx")
   ok("Sound FX is On by default", sfx.enabled == true)
-  -- Options rows: ... Hints 7, VSync 8, (Frame Limit 9 is greyed while VSync is On and skipped), Background Waves 10, Sound FX 11
   key("o", { alt = true }); for _ = 1, 9 do key("down") end; key("right"); key("down"); key("return")   -- Sound FX > Off
   eq("Sound FX > Off silences sfx", sfx.enabled, false)
   ok("sound=off persisted", saved():find("sound=off", 1, true) ~= nil)
@@ -245,7 +220,6 @@ do
   key("o", { alt = true }); for _ = 1, 9 do key("down") end; key("right"); key("return")                 -- Sound FX > On
   eq("Sound FX > On restores sfx", sfx.enabled, true)
   ok("sound=on persisted", saved():find("sound=on", 1, true) ~= nil)
-  -- an unreadable value falls back to On
   local f = assert(io.open(ROOT .. "/save/monolith_code_options.txt", "wb")); f:write("theme=onyx\nsound=banana\n"); f:close()
   sfx.enabled = false
   Code.load(shell); frame()
@@ -257,10 +231,8 @@ do
   key("o", { alt = true }); key("escape")
 end
 
--- the other menus still work
 key("f", { alt = true }); key("down"); key("escape")
 ok("File menu still opens / closes", true)
--- tab close "x": appears on hover, closes a clean tab, asks twice for a modified one
 do
   local ws = Code.workspace()
   for _, d in ipairs({ (unpack or table.unpack)(ws.docs) }) do ws:close(d, true) end
@@ -276,8 +248,6 @@ do
       tx = tx + tw + 1
     end
   end
-  -- the Explorer sidebar may shift the strip right: find the offset by sweeping clicks over the row
-  -- (a click off the x only selects a tab; the first click that lands on a clean tab's x closes it)
   local off = 0
   for o = 0, 900, 2 do
     Code.mousemoved(tabXraw(1) + o, tyy); frame()
@@ -293,7 +263,6 @@ do
   eq("second click on x discards it", #ws.docs, n0 - 2)
 end
 
--- Options > Suite Font Size: row 5 (after Map Editor Font); one size for the Code tool and the Map editor
 do
   glue.setFontSize(glue.DEFAULT_SIZE)
   key("o", { alt = true }); for _ = 1, 4 do key("down") end; key("right")          -- row 5, flyout open
@@ -313,7 +282,6 @@ do
   ok("... and the default is not written to the file", saved():find("fontsize=", 1, true) == nil)
 end
 
--- default fonts: JetBrains Mono Bold for the suite + map slots; Bold Pixels only for the MONOLITH label ("brand")
 do
   local function file(f) return f and f.path and f.path:match("[^/]+$") end
   glue.setFontChoice("suite", nil); glue.setFontChoice("map", nil)       -- earlier tests picked other fonts
@@ -326,7 +294,6 @@ do
   glue.useFont(prev)
   eq("default font id", glue.DEFAULT_FONT_ID, "jbmbold")
 
-  -- an old saved "suitefont=boldpixels" must not keep the Code suite on Bold Pixels
   local f = assert(io.open(ROOT .. "/save/monolith_code_options.txt", "wb")); f:write("theme=onyx\nsuitefont=boldpixels\n"); f:close()
   glue.fontChoice.suite = nil
   Code.load(shell); frame()

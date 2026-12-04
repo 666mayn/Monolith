@@ -1,6 +1,3 @@
--- tests/test_ai_ollama.lua : ai/json.lua, ai/ollama.lua, and suite/tools/ai.lua contract.
--- Pure Lua (mock HTTP transport). Run with LuaJIT from the Monolith folder:
---   luajit tests/test_ai_ollama.lua
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local passed, failed = 0, 0
@@ -18,7 +15,6 @@ local function has(name, text, needle) ok(name .. " (" .. tostring(needle) .. ")
 local Json   = require("ai.json")
 local Ollama = require("ai.ollama")
 
------------------------------------------------------------------------- json --
 do
   local raw = Json.encode({ model = "qwen2.5-coder:7b", stream = false, prompt = "a\n\"b\"\\c" })
   local dec, err = Json.decode(raw)
@@ -36,7 +32,6 @@ do
   eq("json unicode escape", u.s, "A\226\156\147")
 end
 
------------------------------------------------------------------- listModels --
 do
   local seenReq
   local cfg = {
@@ -67,7 +62,6 @@ do
   has("offline error mentions unreachable", res.error, "unreachable")
 end
 
------------------------------------------------- single-function + clearContext --
 do
   local src = table.concat({
     "local M = {}",
@@ -116,7 +110,6 @@ do
   eq("prompt does NOT contain M.beta", requests[1].prompt:find("M.beta", 1, true), nil)
   ok("extracted lua code block", r1.code ~= nil)
 
-  -- Second call on M.beta must also have zero carried context
   local r2 = Ollama.askFunction(cfg, {
     src = src,
     line = 6, -- inside M.beta
@@ -129,19 +122,16 @@ do
   eq("second prompt does NOT contain M.alpha", requests[2].prompt:find("M.alpha", 1, true), nil)
   eq("state cleared after second call", state.cleared, true)
 
-  -- Apply extracted patch safely back into src
   local patched, perr = Ollama.applyPatch(src, r1.range, r1.code, "player.lua")
   eq("applyPatch no error", perr, nil)
   has("patched contains new body", patched, "return x + 10")
   has("patched keeps M.beta intact", patched, "function M.beta(y)")
 
-  -- Reject broken syntax patch
   local badPatch, berr = Ollama.applyPatch(src, r1.range, "function M.alpha(x)\n  return (", "player.lua")
   eq("bad syntax patch rejected", badPatch, nil)
   has("bad syntax error message", berr, "syntax check failed")
 end
 
----------------------------------------------------------------- repair_range --
 do
   local brokenSrc = table.concat({
     "function ok_fn()",
@@ -173,8 +163,6 @@ do
   has("repair prompt includes broken_fn", sentPrompt, "function broken_fn(x)")
   eq("repair prompt excludes ok_fn", sentPrompt:find("ok_fn", 1, true), nil)
 
-  -- Patching ok_fn in a file where broken_fn is still unclosed should still succeed
-  -- as long as the replacement for ok_fn itself compiles cleanly.
   local partialPatch, partialErr = Ollama.applyPatch(
     brokenSrc,
     { line_start = 1, line_end = 3 },
@@ -185,7 +173,6 @@ do
   has("partial patch updated ok_fn", partialPatch, "return 42")
 end
 
------------------------------------------------------ tool contract (headless) --
 do
   local AI = require("suite.tools.ai")
   eq("tool id", AI.id, "ai")
@@ -212,7 +199,6 @@ do
   eq("restore preserves lastResult reply", snap2.lastResult and snap2.lastResult.reply, "Looks clean.")
 end
 
------------------------------------------------------------------- default none --
 do
   eq("default model is none", Ollama.DEFAULT_MODEL, "none")
   local called = false
@@ -224,7 +210,6 @@ do
   has("generate with none explains why", res.error, "No Ollama model selected")
 end
 
----------------------------------------------------------- multi-select & limit --
 do
   local src = table.concat({
     "local M = {}",
@@ -264,7 +249,6 @@ do
   eq("multi-select excludes M.three", sentPrompt:find("M.three", 1, true), nil)
   eq("multi-select matches returned patch range by name", res.range and res.range.name, "M.two")
 
-  -- Line limit enforcement on multi-select (> 120 lines across 2+ functions)
   local bigLines = { "function big1()" }
   for i = 1, 70 do bigLines[#bigLines + 1] = "  local x = " .. i end
   bigLines[#bigLines + 1] = "end"
@@ -283,7 +267,6 @@ do
   eq("multi-select over 120 lines rejected", rejected.ok, false)
   has("multi-select limit error message", rejected.error, "limit 120")
 
-  -- Single function > 120 lines is still allowed on its own
   local singleBig = Ollama.askFunction(cfg, {
     src = bigSrc,
     chunks = { { name = "big1", line_start = 1, line_end = 72 } },
@@ -292,7 +275,6 @@ do
   eq("single function over limit still allowed", singleBig.ok, true)
 end
 
-------------------------------------------------------------------- file audit --
 do
   eq("auditPath in subdir", Ollama.auditPath("scripts/player.lua"), "scripts/player-Audit.txt")
   eq("auditPath at root", Ollama.auditPath("main.lua"), "main-Audit.txt")

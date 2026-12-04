@@ -1,32 +1,9 @@
--- sandbox/init.lua
--- A development sandbox for this UI template. Run it with:
---
---     love . --sandbox          (or:  UI_SANDBOX=1 love .)
---
--- It wraps your game's love.* callbacks from the OUTSIDE -- nothing in the UI
--- modules knows it exists -- and adds the tooling you want while building
--- menus: jump to any screen, a fake gamepad, window-size presets, an event
--- log, restart-and-restore, screenshots. Press F1 in the running game.
---
--- Hooked up by two lines at the bottom of main.lua. Delete those lines and
--- this folder before you ship; nothing else depends on it.
---
--- Files:  config.lua   hotkeys, presets, defaults (edit me)
---         screens.lua  jump-to-screen logic
---         overlay.lua  drawing: status strip, F1 panel, log
---         watcher.lua  auto-reload on file change
---         editor.lua   widget editor (F11): edit text/color, export to exports/
---         serialize.lua  table -> Lua source, used by the editor
---         tutorial.lua 3-page first-steps pop-up (only while the defaults are unedited)
---         session.lua  remembers screen / window across restarts
-
 local ROOT = (...):match("^(.*)%.[^.]+$")
 local config = require(ROOT .. ".sandbox.config")
 
 local sandbox = {}
 local attached = false
 
--- True if the user asked for the sandbox (flag or environment variable).
 function sandbox.requested(args)
     local env = os.getenv("UI_SANDBOX")
     if env and env ~= "" and env ~= "0" then return true end
@@ -38,12 +15,6 @@ function sandbox.requested(args)
     return false
 end
 
--- sandbox.attach()            wraps the global love.* callbacks (the standalone `love . --sandbox` way)
--- sandbox.attach{ host = H, onRestart = fn, exportDir = "...", exportMirror = fn, onExported = fn }
---     EMBEDDED (Monolith's UI tool): wraps the callbacks stored in the table H (H.load / H.update / H.draw /
---     H.keypressed / H.keyreleased / H.mousepressed / H.textinput / H.gamepadpressed / H.quit) and leaves
---     the real love.* alone. F5 / auto-reload / F8 call onRestart(reason) instead of restarting LOVE.
---     Returns H.
 function sandbox.attach(opts)
     if attached then return end
     attached = true
@@ -71,9 +42,6 @@ function sandbox.attach(opts)
     local tutorial = require(ROOT .. ".sandbox.tutorial")
     local widgets = require(ROOT .. ".ui.widgets")
 
-    -- ------------------------------------------------------------------
-    -- State
-    -- ------------------------------------------------------------------
     local clock = 0
     local panelOpen = false
     local showLog = false
@@ -89,21 +57,16 @@ function sandbox.attach(opts)
     local presets = {}               -- config.presets that fit this desktop
     local orig = {}                  -- the game's own callbacks
 
-    -- key -> action, built from config.keys
     local hotkeyOf = {}
     for action, keys in pairs(config.keys) do
         for _, k in ipairs(keys) do hotkeyOf[k] = action end
     end
 
-    -- ------------------------------------------------------------------
-    -- Logging
-    -- ------------------------------------------------------------------
     local function push(msg)
         lines[#lines + 1] = msg
         if #lines > 200 then table.remove(lines, 1) end
     end
 
-    -- Message to console + log + toast.
     local function log(fmt, ...)
         local ok, msg = pcall(string.format, tostring(fmt), ...)
         msg = ok and msg or tostring(fmt)
@@ -112,13 +75,11 @@ function sandbox.attach(opts)
         toast, toastAt = msg, clock
     end
 
-    -- Log-only (noisy things like every key press).
     local function event(fmt, ...)
         local ok, msg = pcall(string.format, tostring(fmt), ...)
         push(ok and msg or tostring(fmt))
     end
 
-    -- Mirror the template's own debuglog.log() calls into the on-screen log.
     local origDebugLog = debuglog.log
     debuglog.log = function(fmt, ...)
         local ok, msg = pcall(string.format, tostring(fmt), ...)
@@ -126,25 +87,17 @@ function sandbox.attach(opts)
         return origDebugLog(fmt, ...)
     end
 
-    -- Widget editor (F11): hand it our logger, and let it see every widget
-    -- screen as it is drawn so saved edits get applied.
     editor.setLogger(log)
-    -- First-steps tutorial (3 pages, only while the defaults are unedited). Embedded hosts can hand in
-    --   hintsOn() -> bool (master switch), hintState = { dismissed, page } (kept across restarts), onHintDismiss().
     tutorial.configure{
         enabled = opts.hintsOn, state = opts.hintState, onDismiss = opts.onHintDismiss,
         hasEdits = editor.hasEdits,
     }
-    -- Embedded hosts can hand in  exportDir  (the backup folder, default "exports") and  exportMirror(relFile, src)
-    -- (also write each export into the host's open project), plus  onExported()  (called once an export finished,
-    -- e.g. to refresh a file tree). See editor.setExportTarget.
     editor.setExportTarget{ dir = opts.exportDir, mirror = opts.exportMirror }
     editor.setOnExported(function()
         if autoReload then watcher.start(config.watchIgnore, opts.watchRoot) end
         if opts.onExported then pcall(opts.onExported) end
     end)
     editor.setNotifier(function(text, kind) saveToast, saveToastAt = { text = text, kind = kind }, clock end)
-    -- Edit mode holds the loading screen open (timer frozen) so its title can be clicked and edited.
     loading_screen.holdWhile(function() return editor.active() end)
     local origWidgetsDraw = widgets.draw
     widgets.draw = function(def, ...)
@@ -152,9 +105,6 @@ function sandbox.attach(opts)
         return origWidgetsDraw(def, ...)
     end
 
-    -- ------------------------------------------------------------------
-    -- Window presets
-    -- ------------------------------------------------------------------
     local function buildPresets()
         local dw, dh = love.window.getDesktopDimensions()
         presets = {}
@@ -169,7 +119,6 @@ function sandbox.attach(opts)
             return false
         end
         love.window.updateMode(w, h, {})
-        -- main.lua recomputes its UI scale in love.resize; make sure it ran.
         if love.resize then love.resize(love.graphics.getDimensions()) end
         return true
     end
@@ -185,11 +134,6 @@ function sandbox.attach(opts)
         if setWindowSize(p[1], p[2]) then log("window %dx%d", p[1], p[2]) end
     end
 
-    -- ------------------------------------------------------------------
-    -- Virtual gamepad
-    -- ------------------------------------------------------------------
-    -- Make controller.isDown() also see the fake pad's held buttons, so the
-    -- D-pad can move the demo square exactly like real hardware would.
     local origIsDown = controller.isDown
     controller.isDown = function(id)
         if padMode then
@@ -205,9 +149,6 @@ function sandbox.attach(opts)
         log("virtual gamepad %s", on and "ON (arrows=D-pad Z=A X=B C=X V=Y Enter=Start)" or "off")
     end
 
-    -- ------------------------------------------------------------------
-    -- Session (restart / restore)
-    -- ------------------------------------------------------------------
     local function saveSession()
         local w, h = love.graphics.getDimensions()
         session.save({
@@ -261,9 +202,6 @@ function sandbox.attach(opts)
         end
     end
 
-    -- ------------------------------------------------------------------
-    -- Hotkey actions
-    -- ------------------------------------------------------------------
     local function wipeSaves()
         if clock > wipeArmedUntil then
             wipeArmedUntil = clock + 3
@@ -274,15 +212,12 @@ function sandbox.attach(opts)
         for _, file in ipairs(config.saveFiles) do
             if love.filesystem.getInfo(file) then love.filesystem.remove(file) end
         end
-        -- Re-run each module's own init so the running game picks up defaults.
         texture_filter_manager.init()
         crt_manager.init()
         keybinds.init()
         controller.init()
         other_settings.init()
         log("saved settings + editor edits wiped -- restarting at the placeholder defaults (exports/ untouched)")
-        -- The editor changes the loaded screens in memory, so a clean restart is what puts them
-        -- back to what the files say. The session (window size, open panel) is kept.
         restart("reset everything")
     end
 
@@ -298,7 +233,6 @@ function sandbox.attach(opts)
             log("auto-reload %s", autoReload and "ON" or "off")
         end,
         loading = function()
-            -- Same length rule as the real PLAY button: as long as the loading sound (3s if none).
             local seconds = ui_sounds.loadingDuration(3)
             loading_screen.start("sandbox-preview", seconds, "LOADING...")
             log("loading screen preview (%.1fs)", seconds)
@@ -328,7 +262,6 @@ function sandbox.attach(opts)
             if not ok then log("sandbox error: %s", tostring(err)) end
             return true
         end
-        -- Number keys jump to a screen, but only while the F1 panel is open.
         local target = panelOpen and config.jump[key]
         if target then
             if screens.jump(target) then log("jumped to %s", target) end
@@ -337,9 +270,6 @@ function sandbox.attach(opts)
         return false
     end
 
-    -- ------------------------------------------------------------------
-    -- Overlay content
-    -- ------------------------------------------------------------------
     local function keyName(action)
         local k = config.keys[action] and config.keys[action][1] or "?"
         return string.upper(k)
@@ -350,7 +280,6 @@ function sandbox.attach(opts)
         local id = screens.currentId()
         local info = {}
 
-        -- Mirrors main.lua's updateUIScale(); update both if you change it.
         local uiScale = math.max(0.5, math.min(2, h / 1080))
         local flags = {}
         if padMode then flags[#flags + 1] = "PAD" end
@@ -422,9 +351,6 @@ function sandbox.attach(opts)
         return info
     end
 
-    -- ------------------------------------------------------------------
-    -- love.* wrappers. Each runs sandbox logic, then the game's own callback.
-    -- ------------------------------------------------------------------
     orig.load = host.load
     host.load = function(...)
         if orig.load then orig.load(...) end
@@ -454,14 +380,11 @@ function sandbox.attach(opts)
         editor.seenAll()
         if orig.draw then orig.draw() end
         if pendingShot then
-            -- Grab the frame before the overlay is drawn, so it's clean.
             love.graphics.captureScreenshot(pendingShot)
             log("screenshot: %s/%s", love.filesystem.getSaveDirectory(), pendingShot)
             pendingShot = nil
             return
         end
-        -- The editor drawing and the overlay are protected from each other (and from the
-        -- game): an error in one is logged instead of taking the F1 panel down with it.
         local okE, errE = pcall(editor.draw)
         if not okE then push("[draw] editor: " .. tostring(errE)) print("[sandbox] editor.draw failed: " .. tostring(errE)) end
         if alwaysSandbox then hidden = false end
@@ -470,7 +393,6 @@ function sandbox.attach(opts)
             if not okO then
                 push("[draw] overlay: " .. tostring(errO))
                 print("[sandbox] overlay failed: " .. tostring(errO))
-                -- last resort: say so on screen, in plain state
                 pcall(function()
                     love.graphics.push("all")
                     if love.graphics.getCanvas and love.graphics.getCanvas() ~= outerCanvas then
@@ -491,14 +413,10 @@ function sandbox.attach(opts)
 
     orig.keypressed = host.keypressed
     host.keypressed = function(key, scancode, isrepeat)
-        -- While a keyboard rebind waits for a key, EVERY key (F-keys included)
-        -- belongs to it, so the sandbox stays out of the way.
         if not keybinds.isCapturing() then
             if not isrepeat then event("key  %s", key) end
             if editor.keypressed(key) then return end
             if handleHotkey(key) then return end
-            -- edit mode: keys never reach the game, except Esc / arrows / Enter while nothing
-            -- is selected (so you can pause, walk the pause menu and go back)
             if editor.active() and not editor.passesKey(key) then return end
             local button = padMode and config.padMap[key]
             if button then

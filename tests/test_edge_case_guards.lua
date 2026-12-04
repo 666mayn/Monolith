@@ -1,6 +1,3 @@
--- tests/test_edge_case_guards.lua : one section per edge-case fix (v0.0.8 audit follow-up): non-string writes with CRLF files, output-folder
--- normalising, whole-group undo trimming, Windows names, readLog and scan-cache caps. Every check FAILED before its fix.
--- Mocked LOVE over a real temp folder.   texlua tests/test_edge_case_guards.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -46,7 +43,6 @@ glue.setFontSize(16)
 assert(glue.setProject("game"))
 local G = ROOT .. "/my_projects/game/"
 
------------------------------------------------- 1. non-string bodies, CRLF file open --
 put(G .. "crlf.lua", "a\r\nb\r\n")
 glue.fs.read("crlf.lua")
 for _, bad in ipairs({ "nil", "number", "table", "boolean" }) do
@@ -59,7 +55,6 @@ for _, bad in ipairs({ "nil", "number", "table", "boolean" }) do
 end
 ok("a good body still keeps CRLF", glue.fs.write("crlf.lua", "a\nb\nc\n"))
 eq("... on disk", slurp(G .. "crlf.lua"), "a\r\nb\r\nc\r\n")
--- the exports: branch
 put(ROOT .. "/ultimate_ui/exports/x.lua", "p\r\nq\r\n")
 glue.fs.read("exports:x.lua")
 for _, bad in ipairs({ "nil", "number", "table" }) do
@@ -73,7 +68,6 @@ end
 ok("exports: a good body still keeps CRLF", glue.fs.write("exports:x.lua", "p\nq\nr\n"))
 eq("... on disk", slurp(ROOT .. "/ultimate_ui/exports/x.lua"), "p\r\nq\r\nr\r\n")
 
------------------------------------------------- 2. output folders are normalized first --
 local function refused(label, dir) eq("output dir refused: " .. label, (glue.checkOutputDir(dir)), nil) end
 local function allowed(label, dir) eq("output dir allowed: " .. label, glue.checkOutputDir(dir), true) end
 refused("doubled slash", ROOT .. "//suite")
@@ -94,7 +88,6 @@ allowed("a sibling that only shares the prefix", ROOT .. "_other/out")
 allowed("a sibling that only shares the prefix, doubled slash", ROOT .. "_other//./out")
 allowed("a longer sibling name", ROOT .. "suite")
 allowed("outside Monolith entirely", "/tmp//monolith_edge_case_guards_elsewhere/./out/")
--- the Monolith root itself written sloppily
 SRC = ROOT .. "//"
 refused("root with trailing slashes (suite)", ROOT .. "/suite")
 SRC = ROOT .. "/./"
@@ -104,7 +97,6 @@ SRC = ROOT:gsub("/", "//")
 refused("root with doubled slashes (suite)", ROOT .. "/suite")
 SRC = ROOT
 
------------------------------------------------- 3. Windows names --
 local function nameRefused(n) eq("name refused: " .. n, glue.fileName(n), nil) end
 local function nameKept(n) eq("name kept: " .. n, glue.fileName(n), n) end
 nameRefused("CONIN$.lua")
@@ -137,7 +129,6 @@ eq("relPath refuses CONOUT$", glue.relPath("CONOUT$.lua"), nil)
 eq("project names: still refuse con", (glue.createProject("con")), nil)
 ok("project names: console is fine", glue.createProject("console"))
 
------------------------------------------------- 4. undo groups are trimmed whole --
 local Buffer = require("code.buffer")
 local CAP = Buffer.UNDO_MAX_BYTES
 local function groupsOf(b)                      -- ordered list of {gid, count} runs on the undo stack
@@ -184,7 +175,6 @@ do -- several groups: whatever remains is whole groups only
   local whole = true
   for _, r in ipairs(runs) do
     local g = r.gid
-    -- group ids are 1.. in creation order here, so group g was built with 1 + g % 4 entries
     if r.n ~= 1 + g % 4 then whole = false end
   end
   ok("every remaining group has all its entries", whole)
@@ -239,7 +229,6 @@ do -- randomized: the capped buffer's stack is always a WHOLE-GROUP suffix of an
         if #real.undoStack == 0 and #twin.undoStack > 0 then          -- nothing left to undo here: resync the twin
           both(function(b) b:setText(b:getText()) end)
         end
-        -- invariants
         local sum = realSum(real)
         if real.undoBytes ~= sum then bad = bad + 1; print(("  byte count off: cap %d seed %d step %d (%d vs %d)"):format(cap, seed, step, real.undoBytes, sum)) end
         if real:getText() ~= twin:getText() then bad = bad + 1; print(("  texts differ: cap %d seed %d step %d"):format(cap, seed, step)); break end
@@ -266,7 +255,6 @@ do -- randomized: the capped buffer's stack is always a WHOLE-GROUP suffix of an
   eq("randomized undo trimming: no broken invariant over 5 caps x 12 seeds x 250 steps", bad, 0)
 end
 
------------------------------------------------- 5a. Runner.readLog reads a bounded amount per poll --
 local Runner = require("suite.runner")
 ok("Runner.MAX_READ_BYTES is a sane number", type(Runner.MAX_READ_BYTES) == "number" and Runner.MAX_READ_BYTES >= 4096 and Runner.MAX_READ_BYTES <= 1048576)
 do
@@ -311,7 +299,6 @@ do -- a giant single line is still delivered in bounded pieces
   eq("... and complete", #a + #b + #c, cap * 2 + 5)
 end
 
------------------------------------------------- 5b. autocomplete scan cache is bounded by size too --
 local Complete = require("code.complete")
 ok("Complete exposes its size cap", type(Complete.SCAN_CACHE_MAX_BYTES) == "number")
 Complete.clearScanCache()
@@ -328,7 +315,6 @@ do
   Complete.candidates("q", nil, { live = { huge, "x = 1\n" }, limit = 5 })
   local _, bytes2 = Complete.scanCacheStats()
   ok("a single text larger than the cap is not kept at all", bytes2 <= cap)
-  -- still correct and still cached for normal sizes
   Complete.clearScanCache()
   local items = Complete.candidates("hel", nil, { live = { "local hello_world = 1\n" }, limit = 5 })
   local found = false
@@ -338,7 +324,6 @@ do
   ok("a small text is cached", c3 >= 1)
 end
 
------------------------------------------------- 6. the stray global "_" in the lexer --
 do
   local before = rawget(_G, "_")
   _G._ = nil
@@ -349,13 +334,11 @@ do
   _G._ = before
 end
 
------------------------------------------------- 7. Map.writeFile plain fallback is atomic --
 do
   local Map = require("map2d.map")
   Map.io = nil
   local dir = ROOT .. "/mapout"
   os.execute("mkdir -p " .. dir)
-  -- pure Lua (no love at all)
   local savedLove = love
   love = nil
   put(dir .. "/a.lua", "ORIGINAL")
@@ -376,7 +359,6 @@ do
   eq("a nil body is still refused", (Map.writeFile(dir .. "/d.lua", nil)), false)
   eq(".. is still refused", (Map.writeFile(dir .. "/../d.lua", "x")), false)
   love = savedLove
-  -- the love.filesystem source branch
   love.filesystem.isFused = function() return false end
   local src = SRC
   SRC = ROOT

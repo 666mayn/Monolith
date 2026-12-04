@@ -1,13 +1,5 @@
--- ai_tests/ai_error_tester.lua
--- Sandbox file for testing Monolith's AI Assistant (Alt+5) and Chunker.
--- Not required by demo_project/main.lua, so the demo game still runs normally.
--- Longer, realistic LOVE2D-style functions to test scrolling, 14B review quality,
--- single-function context isolation, Audit File (B), and Apply Patch (A).
-
 local Tester = {}
 
--- 1. Clean reference function (~35 lines): enemy patrol, aggro, and attack state machine.
---    Good for testing "Explain (E)" and Context scrolling.
 function Tester.update_patrol_and_aggro(enemy, player, dt, world)
   if not enemy or not enemy.alive then return "dead" end
 
@@ -55,9 +47,6 @@ function Tester.update_patrol_and_aggro(enemy, player, dt, world)
   return "patrol"
 end
 
--- 2. Logic bugs:
---    a) Forward `for i = 1, #drops` loop calls `table.remove(drops, i)`, skipping elements.
---    b) Off-by-one loop `for k = 1, #inventory.slots + 1` reads past the end of `slots`.
 function Tester.process_wave_drops(drops, player, inventory, dt)
   local collected = 0
   for i = 1, #drops do
@@ -88,11 +77,6 @@ function Tester.process_wave_drops(drops, player, inventory, dt)
   return collected
 end
 
--- 3. Runtime nil-index & edge-case bugs:
---    a) `attacker.stats`, `target.stats`, and `hit.modifiers` are indexed without nil guards.
---    b) `target.buffs` may be nil when checking resistance.
---    c) Armor divisor `100 + armor` can hit 0 if `armor == -100`.
---    Intended behavior: return 0 if attacker/target/stats are missing, clamp final damage >= 1.
 function Tester.resolve_combat_hit(attacker, target, hit)
   local base = attacker.stats.attackPower
   local critMult = 1.0
@@ -123,8 +107,6 @@ function Tester.resolve_combat_hit(attacker, target, hit)
   return finalDamage
 end
 
--- 4. Syntax bug: missing `end` inside the nested `if` / `for` block (tests Chunker.repair_range).
---    Intended behavior: tick active status effects, apply DoT/HoT, and remove expired ones.
 function Tester.apply_status_effects(entity, dt)
   if not entity or not entity.effects then return 0 end
   local netHpDelta = 0

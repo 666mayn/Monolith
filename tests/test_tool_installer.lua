@@ -1,5 +1,3 @@
--- tests/test_tool_installer.lua : tests for suite/tool_suite_template.lua,
--- suite/tool_grabber.lua, and suite/tools/tool_installer.lua.
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -49,7 +47,6 @@ local ToolGrabber = require("suite.tool_grabber")
 local ToolInstaller = require("suite.tools.tool_installer")
 local Shell = require("suite.shell")
 
--- 1. Template.build wraps minimal tool & function
 local suiteA = Template.build({ draw = function() end }, { id = "My Tool!", title = "My Tool", version = "1.2.0" })
 eq("template: sanitizes id", suiteA.id, "my_tool")
 eq("template: title", suiteA.title, "My Tool")
@@ -59,7 +56,6 @@ ok("template: draw() does not error", pcall(suiteA.draw, 0, 0, 400, 300))
 local suiteFn = Template.build(function() error("boom") end, { id = "fn_tool", title = "Fn Tool" })
 ok("template: draw() isolates inner errors", pcall(suiteFn.draw, 0, 0, 400, 300))
 
--- 2. ToolGrabber validation & reserved ID guard
 local synOk, synErr = ToolGrabber.verifySource("return { invalid = ")
 eq("grabber: rejects syntax error", synOk, false)
 ok("grabber: syntax error message", tostring(synErr):find("syntax", 1, true) ~= nil)
@@ -68,7 +64,6 @@ local resOk, resErr = ToolGrabber.installTool(ROOT, { id = "code", title = "Fake
 eq("grabber: refuses reserved core id", resOk, false)
 ok("grabber: reserved id message", tostring(resErr):find("reserved", 1, true) ~= nil)
 
--- 3. Install curated tool & registerAll
 local instOk, instEntry = ToolGrabber.installTool(ROOT, {
   id = "palette_gen", title = "Palette Gen", version = "0.2.0", author = "666mayn",
 }, "return { draw = function() end }")
@@ -88,7 +83,6 @@ package.path = prevPath
 eq("grabber: registerAll registers installed tool", regCount, 1)
 eq("grabber: registered tool id", registered[1] and registered[1].id, "palette_gen")
 
--- 4. Static main.lua call wiring & unwiring
 local wOk = ToolGrabber.wireMain(ROOT .. "/main.lua", "palette_gen", "suite.tools.installed.palette_gen")
 eq("grabber: wireMain succeeds", wOk, true)
 ok("grabber: main.lua contains Shell.register call", slurp("main.lua"):find('Shell.register(require("suite.tools.installed.palette_gen"))', 1, true) ~= nil)
@@ -98,12 +92,10 @@ eq("grabber: wireMain reports already wired", msg2, "already wired")
 ToolGrabber.unwireMain(ROOT .. "/main.lua", "palette_gen")
 eq("grabber: unwireMain removes call", slurp("main.lua"):find("palette_gen", 1, true), nil)
 
--- 5. Manual tool scan & ToolInstaller registry filtering (tested == true only)
 local manual = ToolGrabber.scanManualTools(ROOT)
 eq("grabber: scanManualTools skips profile_gc.lua and finds sprite_packer.lua", #manual, 1)
 eq("grabber: manual id", manual[1] and manual[1].id, "sprite_packer")
 
--- 5. awesome-love2d & 666mayn parsers + [experimental] <-> [tested] tag toggling
 local awesomeItems = ToolInstaller.parseAwesomeReadme([[
 ## Table of Contents
 * [UI](#ui)
@@ -135,7 +127,6 @@ eq("installer: openUpdater pops out updater", ToolInstaller.openUpdater(), true)
 eq("installer: openUpdater target id", poppedOut, "updater")
 eq("installer: builtin refuses double-install", ToolInstaller.installRepoItem(maynItems[2]), false)
 
--- 6. Smart library extraction (groverburger/g3d style repo with extra demo/assets/tests)
 local g3dStage = ROOT .. "/suite/tools/installed/_staging_g3d"
 os.execute(("mkdir -p '%s/g3d' '%s/assets' '%s/tests'"):format(g3dStage, g3dStage, g3dStage))
 put("suite/tools/installed/_staging_g3d/g3d/init.lua", "return { title = 'g3d', draw = function() end }\n")
@@ -154,7 +145,6 @@ eq("grabber: staging dir cleaned up", isDir(g3dStage), false)
 ok("grabber: extracted g3d/init.lua exists", slurp("suite/tools/installed/g3d_lib/init.lua") ~= nil)
 eq("grabber: demo assets excluded", slurp("suite/tools/installed/g3d_lib/assets/cube.obj"), nil)
 
--- 7. Tag toggle & installFromRepo
 eq("installer: effectiveTag starts experimental for awesome", ToolInstaller.effectiveTag(awesomeItems[1]), "experimental")
 eq("installer: toggleTag flips to tested", ToolInstaller.toggleTag(awesomeItems[1]), "tested")
 eq("installer: persisted tag override", ToolGrabber.loadTags(ROOT)["suit"], "tested")

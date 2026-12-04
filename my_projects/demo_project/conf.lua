@@ -1,4 +1,3 @@
--- conf.lua : window settings for the Gem Run demo (LOVE reads this before main.lua).
 function love.conf(t)
     t.identity = "monolith-demo-gem-run"   -- the folder LOVE saves to (this demo saves nothing)
     t.version  = "11.5"

@@ -1,5 +1,3 @@
--- Host-authoritative replicated key/value store plus events.
--- Host and peer expose the same methods: get, set, default, on, emit, listen, poll.
 local PREFIX = (...):match("^(.-)[^%.]+$") or ""
 local serial = require(PREFIX .. "serial")
 local net = require(PREFIX .. "net")
@@ -12,7 +10,6 @@ local HELLO_LIMIT = 1024
 local HELLO_TIMEOUT = 5
 local MAX_PENDING = 16
 
----------------------------------------------------------------- shared base
 local Base = {}
 
 local function init(self)
@@ -41,7 +38,6 @@ local function fire(map, name, a, b, c)
   for i = 1, #snapshot do snapshot[i].fn(a, b, c) end
 end
 
---- Treat returned tables as read-only; call set() with the new value to change them.
 function Base:get(key) return self.state[key] end
 
 function Base:on(key, fn) return subscribe(self.watchers, key, fn) end
@@ -68,11 +64,9 @@ local function apply(self, key, value, origin)
   fire(self.watchers, key, value, key, origin)
 end
 
----------------------------------------------------------------- host
 local Host = setmetatable({}, { __index = Base })
 Host.__index = Host
 
---- opts: validate(key, value, peer), authorize(peer, hello), onJoin, onLeave, onControl
 function M.host(opts)
   local self = setmetatable({ opts = opts or {}, peers = {}, pending = {}, name = "host" }, Host)
   init(self)
@@ -117,7 +111,6 @@ function Host:emit(name, data)
   return true
 end
 
---- Send a private control message to one peer.
 function Host:send(peer, data)
   local conn = self.peers[peer]
   if not conn then return false, "not connected" end
@@ -126,7 +119,6 @@ end
 
 function Host:isConnected(peer) return self.peers[peer] ~= nil end
 
---- Drop a peer without firing onLeave.
 function Host:disconnect(peer)
   local conn = self.peers[peer]
   if not conn then return end
@@ -228,11 +220,9 @@ function Host:close()
   if self.server then self.server:close(); self.server = nil end
 end
 
----------------------------------------------------------------- peer
 local Peer = setmetatable({}, { __index = Base })
 Peer.__index = Peer
 
---- opts: port, token, name, extra (table), onReady, onControl, onClose
 function M.connect(socket, opts)
   local client, err = socket.tcp()
   if not client then return nil, err end
@@ -275,7 +265,6 @@ function Peer:poll()
   if self.closed then return end
   for _, m in ipairs(self.conn:receive()) do
     if (m.t == "set" or m.t == "init") and type(m.k) == "string" then
-      -- While our own writes are in flight, the host's ack settles the order.
       if not self.dirty[m.k] then apply(self, m.k, m.v, "host") end
     elseif m.t == "ack" and type(m.k) == "string" then
       local n = (self.dirty[m.k] or 1) - 1

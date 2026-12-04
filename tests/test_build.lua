@@ -1,6 +1,3 @@
--- tests/test_build.lua : Focus items 1-3 -- the shared project context (suite/project.lua), the UI editor's dual-write
--- export (project + ultimate_ui/exports/ backup), and the .love packer (suite/zip.lua, suite/build.lua, the Build tool).
--- Mocked LOVE over a real temp folder.   texlua tests/test_build.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -76,7 +73,6 @@ local Zip = require("suite.zip")
 local Build = require("suite.build")
 local Project = require("suite.project")
 
----------------------------------------------------------------------------- zip --
 eq("crc32 of the standard check string", string.format("%08x", Zip.crc32("123456789")), "cbf43926")
 eq("crc32 of empty", Zip.crc32(""), 0)
 local big = {}; for i = 0, 255 do big[#big + 1] = string.char(i) end; big = table.concat(big):rep(40)
@@ -96,7 +92,6 @@ local zf = ROOT .. "/save/t.love"; local fh = io.open(zf, "wb"); fh:write(z); fh
 local r = os.execute("unzip -tq '" .. zf .. "' >/dev/null 2>&1")
 ok("zip: the real unzip accepts the archive", r == true or r == 0)
 
----------------------------------------------------------------------- classify --
 local function cls(p) local a, b = Build.classify(p); return tostring(a) end
 eq("main.lua packs", cls("main.lua"), "true")
 eq("code packs", cls("scripts/player.lua"), "true")
@@ -116,7 +111,6 @@ eq("hidden files never", cls("scripts/.DS_Store"), "false")
 eq("a runtime ui module packs", cls("ultimate_ui/ui/main_menu.lua"), "true")
 eq("zip files never", cls("assets/backup.zip"), "false")
 
------------------------------------------------------------------ project context --
 local P = Project.get()
 eq("no project: loaded=false", P.loaded, false); eq("no project: sandbox", P.sandbox, true)
 eq("no project: name", P.name, "[no project]")
@@ -161,7 +155,6 @@ glue.setProject("empty")
 eq("a project without conf.lua: defaults + missing", Project.get().config.missing, true)
 glue.setProject("game")
 
-------------------------------------------------------- UI export: dual write ----
 package.preload["ultimate_ui.fonts"]=function() return {new=function() return font end,get=function() return font end,textY=function() return 0 end,uniform=function() return false end,setUniform=function() end,list=function() return {} end,names=function() return {} end} end
 package.preload["ultimate_ui.src.fonts"]=package.preload["ultimate_ui.fonts"]
 package.preload["ultimate_ui.menu_input"]=function() return {getCurrentScreenName=function() return nil end} end
@@ -172,12 +165,10 @@ package.preload["ultimate_ui.ui.background"]=function() return {shared=function(
 local eok, editor = pcall(require, "ultimate_ui.sandbox.editor")
 if not eok then print("LOAD FAIL editor", editor); os.exit(1) end
 local rel = "ultimate_ui/ui/main_menu.lua"
--- standalone: no target set -> only exports/ (unchanged behaviour of the template)
 eq("editor default export folder", editor.exportDir(), "exports")
 local shown = editor.writeExport(rel, "return 'standalone'\n")
 ok("standalone export wrote exports/", shown ~= nil)
 eq("... at <root>/exports/<file>", slurp(ROOT .. "/exports/" .. rel), "return 'standalone'\n")
--- embedded in Monolith: project + backup
 editor.setExportTarget{ dir = glue.EXPORTS, mirror = function(r, t) return Project.writeUiExport(r, t) end }
 eq("editor export folder is ultimate_ui/exports", editor.exportDir(), "ultimate_ui/exports")
 shown = editor.writeExport(rel, "return 'v2'\n")
@@ -185,19 +176,15 @@ ok("dual export returned a path", shown ~= nil)
 eq("dual: file is in the PROJECT (zero copy)", slurp(ROOT .. "/my_projects/game/" .. rel), "return 'v2'\n")
 eq("dual: backup copy is in ultimate_ui/exports/", slurp(ROOT .. "/ultimate_ui/exports/" .. rel), "return 'v2'\n")
 eq("dual: nothing new in the old exports/ place", slurp(ROOT .. "/exports/" .. rel), "return 'standalone'\n")
--- the explorer's exports section sees the backup
 local dirs = glue.listExports("")
 eq("explorer lists ultimate_ui/exports/", dirs[1], "ultimate_ui")
 eq("explorer can read a backup file", glue.fs.read("exports:" .. rel), "return 'v2'\n")
--- the file written into the project is visible to the Code explorer's project tree right away
 local pd = glue.listFolder("ultimate_ui/ui"); local pf = select(2, glue.listFolder("ultimate_ui/ui"))
 eq("project tree shows the exported file", pf[1], "main_menu.lua")
--- no project open: backup only, no error
 glue.setProject(nil)
 eq("no project: export still writes the backup", editor.writeExport("ultimate_ui/ui/pause_menu.lua", "return 'p'\n") ~= nil, true)
 eq("... backup exists", slurp(ROOT .. "/ultimate_ui/exports/ultimate_ui/ui/pause_menu.lua"), "return 'p'\n")
 eq("... and nothing leaked into any project", slurp(ROOT .. "/my_projects/game/ultimate_ui/ui/pause_menu.lua"), nil)
--- a mirror that fails must not lose the backup
 editor.setExportTarget{ dir = glue.EXPORTS, mirror = function() return nil, "disk full" end }
 local sh2 = editor.writeExport("ultimate_ui/ui/hud.lua", "return 'h'\n")
 ok("failing mirror: backup still written", sh2 ~= nil and slurp(ROOT .. "/ultimate_ui/exports/ultimate_ui/ui/hud.lua") == "return 'h'\n")
@@ -207,7 +194,6 @@ ok("throwing mirror: backup still written", sh2 ~= nil)
 editor.setExportTarget{}   -- back to standalone
 glue.setProject("game")
 
------------------------------------------------------------------------- build --
 local fs = { list = function(r) return glue.listFolder(r) end, size = glue.projectFileSize, read = glue.readProjectBytes }
 local scan = Build.collect(fs)
 local inc = {}
@@ -273,12 +259,10 @@ glue.setProject("game")
 eq("fileName tidy", Build.fileName("My Game!"), "My_Game.love")
 eq("sizeText", Build.sizeText(1536), "1.5 KB")
 
--------------------------------------------------------------------- Build tool --
 local toasts, prompts = {}, {}
 local shell = { toast = function(t, s, k) toasts[#toasts + 1] = { t, k } end, prompt = function(o) prompts[#prompts + 1] = o end,
   theme = setmetatable({}, { __index = function() return { 1, 1, 1, 1 } end }),
   tools = function() return { } end, tool = function() return nil end }
--- Shell.unsaved mirrors the real one (suite/shell.lua): titles of tools, other than exceptId, whose blocksSwitch() is true
 shell.unsaved = function(exceptId)
   local out = {}
   for _, t in ipairs(shell.tools()) do
@@ -301,14 +285,12 @@ eq("status line", BT.status(), "Build: game  >  " .. ROOT .. "/build/game/game.l
 BT.keypressed("b", nil, false, {})
 eq("pressing B builds", toasts[#toasts][2], "ok")
 ok("... into <Monolith>/build/<project>/", slurp(ROOT .. "/build/game/game.love") ~= nil)
--- unsaved work is refused
 shell.tools = function() return { { title = "Code", blocksSwitch = function() return true end } } end
 os.remove(ROOT .. "/build/game/game.love")
 BT.keypressed("b", nil, false, {})
 eq("unsaved work refuses the build", toasts[#toasts][2], "error")
 eq("... and writes nothing", slurp(ROOT .. "/build/game/game.love"), nil)
 shell.tools = function() return {} end
--- output folder prompt
 BT.keypressed("o", nil, false, {})
 eq("O opens the output prompt", #prompts, 1)
 eq("... a relative path is refused", prompts[1].onSubmit("relative/dir"), "keep")
@@ -326,7 +308,6 @@ glue.setProject(nil); BT.projectChanged(); drawn = {}; BT.draw(0, 20, 1280, 600)
 ok("no project: tool says so instead of crashing", table.concat(drawn, "\n"):find("No project open", 1, true))
 BT.keypressed("b", nil, false, {}); eq("no project: build is refused", toasts[#toasts][2], "error")
 
-------------------------------------------------------------- Map tool on Project --
 glue.setProject(nil)
 local MapTool = require("suite.tools.map")
 local mshell = { toast = function() end, prompt = function() end, promptOpen = function() return false end, contentRect = function() return 0, 20, 1280, 600 end }

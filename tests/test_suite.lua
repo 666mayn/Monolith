@@ -1,5 +1,3 @@
--- tests/test_suite.lua : the suite/ layer (glue, prompt, shell, code tool) against a MOCK `love`.
--- Plain Lua, no LÖVE:   luajit tests/test_suite.lua   (from the project root; Linux/macOS: uses /tmp and ls)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 REAL_PRINT = print
@@ -10,8 +8,6 @@ local function eq(name, got, want)
 end
 local function ok(name, cond) eq(name, not not cond, true) end
 
------------------------------------------------------------------- mock love --
--- ROOT stands in for Monolith's own folder; the project under test is ROOT/my_projects/game (current project model)
 local ROOT = "/tmp/monolith_suite_test"
 local PROJECT = ROOT .. "/my_projects/game"
 os.execute(("rm -rf %s /tmp/monolith_save_test && mkdir -p %s/sub %s/.git %s/maps %s/levels /tmp/monolith_save_test"):format(ROOT, PROJECT, PROJECT, ROOT, ROOT))
@@ -88,7 +84,6 @@ local function key(k, mods)   -- press a key with modifiers held
 end
 local function typeText(s) for ch in s:gmatch(".") do require("suite.shell").textinput(ch) end end
 
------------------------------------------------------------------------- prompt --
 local Prompt = require("suite.prompt")
 do
   local items = { "main.lua", "sub/util.lua", "notes.md", "suite/shell.lua" }
@@ -137,7 +132,6 @@ do
   ok("prompt: draw issues calls", #calls > 0)
 end
 
--------------------------------------------------------------------------- glue --
 local glue = require("suite.glue")
 do
   glue.setFontSize(13)
@@ -190,7 +184,6 @@ do
   eq("text: integer x", log.prints[1][2], 10)
 end
 
------------------------------------------------------------------- paths shim --
 do
   local paths = require("suite.paths")
   os.execute(("mkdir -p %s/libx/src && echo 'return {name=\"state\"}' > %s/libx/src/state.lua"):format(PROJECT, PROJECT))
@@ -206,7 +199,6 @@ do
   love.filesystem.getInfo = real
 end
 
------------------------------------------------------------------------ shell --
 local Shell = require("suite.shell")
 local events = {}
 local function fake(id, extra)
@@ -257,8 +249,6 @@ do
   key("z")
   eq("shell: keys reach tool after prompt closes", events[1], "a:key:z")
 
-  -- fullscreen: the shell owns the window mode, but has NO hotkey for it (F11 / F1 / Alt+Enter belong to
-  -- the tools); the Monolith settings menu (click MONOLITH, or Ctrl+,) toggles it. Tools hear about it.
   do
     local fs, modes, heard = false, {}, {}
     love.window.getFullscreen = function() return fs end
@@ -275,7 +265,6 @@ do
     eq("fullscreen: Alt+Enter does NOT toggle either", fs, false)
     eq("... and reaches the tool", events[3], "a:key:return")
     eq("... no window mode change happened", #modes, 0)
-    -- the settings menu
     eq("settings: closed at start", Shell.settingsOpen(), false)
     events = {}
     key(",", { ctrl = true })
@@ -304,7 +293,6 @@ do
     eq("fullscreen: setting the current mode is a no-op", #modes, 2)
     byTool.fullscreenChanged = nil
     Shell.closeSettings()
-    -- load() makes a windowed start fullscreen, unless --windowed
     fs = false; Shell.load({ "--tool=a", "--windowed" })
     eq("fullscreen: --windowed stays windowed", fs, false)
     Shell.load({ "--tool=a" })
@@ -320,9 +308,7 @@ do
   print = realPrint
 end
 
-------------------------------------------------------------------- code tool --
 do
-  -- fresh shell state is shared; the real tool is exercised through its own API
   local Code = require("suite.tools.code")
   Shell.register(Code)
   print = function() end
@@ -348,14 +334,12 @@ do
   ok("code: ctrl+s saves", not Code.dirty())
   eq("code: file on disk updated", glue.fs.read("main.lua"):sub(1, 2), "hi")
 
-  -- ctrl+p: opens a prompt; typing + enter opens the file
   Shell.switch("code")
   key("p", { ctrl = true })
   typeText("util")
   key("return")
   eq("code: quick open picks sub/util.lua", ws.active.path, "sub/util.lua")
 
-  -- find
   key("pageup", { ctrl = true })
   eq("code: ctrl+pageup cycles docs", ws.active.path, "main.lua")
   key("f", { ctrl = true })
@@ -364,25 +348,21 @@ do
   ok("code: find selects the match", sl == 2 and sc == 0 and ec == 5)
   key("escape")
 
-  -- go to line
   key("g", { ctrl = true })
   typeText("2")
   key("return")
   eq("code: go to line", ws.active.buffer.cl, 2)
 
-  -- error jump from clipboard
   log.clip = "Error: sub/util.lua:1: boom\nstack traceback:\n\t[C]: in function 'error'"
   key("e", { ctrl = true })
   eq("code: ctrl+e jumps to the error file", ws.active.path, "sub/util.lua")
 
-  -- unsaved close needs confirmation
   Code.textinput("x")
   key("w", { ctrl = true })
   eq("code: first ctrl+w keeps modified doc", #ws.docs, 3)   -- untitled scratch + main.lua + util.lua
   key("w", { ctrl = true })
   eq("code: second ctrl+w discards", #ws.docs, 2)
 
-  -- zoom
   local lh = glue.host.lineHeight
   local before = glue.fontSize
   key("=", { ctrl = true })
@@ -390,7 +370,6 @@ do
   key("0", { ctrl = true })
   eq("code: ctrl+0 resets", glue.fontSize, glue.DEFAULT_SIZE)
 
-  ------------------------------------------------ find / replace / search / complete / run
   local function wait(cond, secs)
     local t = 0
     while t < (secs or 5) do
@@ -406,7 +385,6 @@ do
   put("fake_love_sleep.sh", "#!/bin/sh\necho started\nexec sleep 30\n")
   os.execute("chmod +x " .. PROJECT .. "/fake_love_err.sh " .. PROJECT .. "/fake_love_sleep.sh")
 
-  -- replace all (smart-case: lower-case find ignores case)
   Code.open("work.lua")
   local d = ws.active
   key("h", { ctrl = true })
@@ -415,11 +393,9 @@ do
   eq("code: ctrl+h replaces all (case-insensitive)", d.buffer:getText(), "local bar = 1\nlocal bar = bar + bar\nprint(bar)\n")
   key("z", { ctrl = true })
   eq("code: replace all is one undo", d.buffer:getText(), "local foo = 1\nlocal Foo = foo + foo\nprint(foo)\n")
-  -- a capital in the find text makes it case sensitive
   key("h", { ctrl = true }); typeText("Foo"); key("return"); typeText("Q"); key("return")
   eq("code: capital find matches case", d.buffer:getText(), "local foo = 1\nlocal Q = foo + foo\nprint(foo)\n")
   key("z", { ctrl = true })
-  -- shift+enter replaces one at a time and keeps the prompt open
   d.buffer:setCursor(1, 0)
   key("h", { ctrl = true }); typeText("foo"); key("return")
   typeText("x"); key("return", { shift = true })      -- selects first match (nothing selected yet)
@@ -431,7 +407,6 @@ do
   key("escape")
   key("z", { ctrl = true }); key("z", { ctrl = true })
 
-  -- find in files
   key("f", { ctrl = true, shift = true })
   typeText("needle"); key("return")
   local sr = Code.searchResults()
@@ -449,13 +424,11 @@ do
   eq("code: ...and the right line", ws.active.buffer.cl, 2)
   key("f8", { shift = true })
   eq("code: shift+F8 goes back", ws.active.path, "needle1.lua")
-  -- unsaved edits are searched too
   Code.open("needle1.lua"); ws.active.buffer:setCursor(2, 0); Code.textinput("z")
   key("f", { ctrl = true, shift = true }); typeText("zreturn"); key("return")
   eq("code: search sees unsaved buffer text", Code.searchResults().lines[2] and Code.searchResults().lines[2].file, "needle1.lua")
   key("z", { ctrl = true })
 
-  -- autocomplete
   put("ac.lua", "local playerSpeed = 1\nplayerSpeed = 2\nfunction player_move() end\n")
   Code.open("ac.lua")
   local ad = ws.active
@@ -466,7 +439,6 @@ do
   Code.draw(0, 28, 1280, 664)                          -- popup draws without error
   key("tab")
   eq("code: Tab accepts the top (most-used) suggestion", ad.buffer.lines[4], "playerSpeed")
-  -- Enter is a plain newline until the user has navigated the list
   Code.textinput("\n")                                  -- ignored (control char)
   ad.buffer:setCursor(4, #ad.buffer.lines[4]); ad.buffer:newline()
   Code.textinput("p"); Code.textinput("l")
@@ -491,7 +463,6 @@ do
   for _ = 1, 30 do key("z", { ctrl = true }) end
   ws:close(ad, true); ws:close(ws:find("needle1.lua") or ad, true)
 
-  -- run: the real launcher script against a fake `love`
   arg = { [-1] = PROJECT .. "/fake_love_err.sh", [0] = "." }
   put("main.lua", "local x = 1\nprint(x)\n")
   Code.open("main.lua")
@@ -509,7 +480,6 @@ do
   eq("code: F8 jumps to the failing line (file)", ws.active.path, "main.lua")
   eq("code: F8 jumps to the failing line (line)", ws.active.buffer.cl, 2)
 
-  -- run, then stop
   arg = { [-1] = PROJECT .. "/fake_love_sleep.sh", [0] = "." }
   Code.run()
   ok("code: second run is running", Code.isRunning())
@@ -523,7 +493,6 @@ do
   local alive = pid and os.execute("kill -0 " .. pid .. " 2>/dev/null")
   ok("code: the process is really gone", alive ~= true and alive ~= 0)
 
-  -- restart while running starts a fresh run
   arg = { [-1] = PROJECT .. "/fake_love_err.sh", [0] = "." }
   Code.run()
   ok("code: run again after a stop", wait(function() return not Code.isRunning() end))
@@ -532,7 +501,6 @@ do
   Code.draw(0, 28, 1280, 664)
   key("`", { ctrl = true })
 
-  -- menus
   key("r", { alt = true })
   Code.draw(0, 28, 1280, 664)
   key("escape")
@@ -544,7 +512,6 @@ do
   print = REAL_PRINT
 end
 
-------------------------------------------------------------- map / ui tools --
 do
   print = function(...) if select(1, ...) and tostring(select(1, ...)):find("^FAIL") then REAL_PRINT(...) end end
   local Shell2 = require("suite.shell")

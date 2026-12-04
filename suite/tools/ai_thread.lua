@@ -1,7 +1,3 @@
--- suite/tools/ai_thread.lua
--- Background LÖVE thread for non-blocking HTTP calls to local Ollama.
--- Receives requests on "monolith_ai_req" and posts plain-table results on "monolith_ai_res".
-
 local Ollama = require("ai.ollama")
 
 local reqCh = love.thread.getChannel("monolith_ai_req")

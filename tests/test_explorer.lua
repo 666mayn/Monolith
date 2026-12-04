@@ -1,5 +1,3 @@
--- tests/test_explorer.lua : the Code tool's file explorer (suite/explorer.lua) + the exports/ access in suite/glue.lua,
--- against a mocked LOVE over a real temp folder.   texlua tests/test_explorer.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -44,7 +42,6 @@ local glue = require("suite.glue")
 glue.setFontSize(16)
 local Explorer = require("suite.explorer")
 
-------------------------------------------------------------------- glue: exports --
 local dirs, files = glue.listExports("")
 eq("exports root: one folder (ui)", dirs[1], "ui"); eq("... and README.md", files[1], "README.md")
 local _, uiFiles = glue.listExports("ui")
@@ -61,7 +58,6 @@ eq("a project path is still refused with no project open", (glue.fs.read("main.l
 eq("isTextFile lua", glue.isTextFile("a.lua"), true); eq("isTextFile png", glue.isTextFile("a.png"), false)
 eq("exportPath", glue.exportPath("ui/a.lua"), "exports:ui/a.lua")
 
------------------------------------------------------------------------ explorer --
 local opened, projects, notes, modified, active = {}, {}, {}, {}, nil
 local T = setmetatable({}, { __index = function() return { 1, 1, 1, 1 } end })
 local ex = Explorer.new{
@@ -76,7 +72,6 @@ local drawn = {}
 local d = { rect = function() end, text = function(s) drawn[#drawn + 1] = s end, clip = function() end, unclip = function() end }
 local function frame() drawn = {}; ex:draw(d, 0, 20, 240, 400) end
 local rowH = glue.host.lineHeight + 6
--- click the n-th row (1-based) at the current scroll
 local function click(n, x) return ex:mousepressed(x or 40, 20 + rowH + (n - 1) * rowH + 2 - ex.scroll, 1) end
 
 ex:refresh(); frame()
@@ -129,7 +124,6 @@ frame()
 eq("clicking the header folds the section", ex.rows[2].kind, "section")
 click(1)
 
--- scrolling and resizing
 for i = 1, 60 do put("my_projects/demo/f" .. i .. ".lua", "x") end
 ex:refresh(); frame()
 ex:wheel(-5); ok("wheel scrolls down", ex.scroll > 0)

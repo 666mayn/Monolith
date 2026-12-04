@@ -1,10 +1,3 @@
--- suite/resizeprobe.lua : OPTIONAL diagnostic, off unless MONOLITH_PROFILE=1 is set in the environment.
---   MONOLITH_PROFILE=1 love .        then drag a window edge for a few seconds and close it.
--- While the window is being resized it appends one line per half second to resize_profile.txt in the save
--- folder (it is also printed to the terminal). Each line splits the frame time into:
---   resize  our love.resize handler          update / draw  our code
---   present love.graphics.present: the driver / compositor / vsync wait (NOT our code)
--- plus GPU texture memory and canvas count, which jump or keep growing when canvases are being leaked.
 local Probe = {}
 
 function Probe.install()

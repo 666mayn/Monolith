@@ -1,8 +1,3 @@
--- suite/tools/ai.lua
--- The AI Assistant tool (Alt+5): connects to a local HTTP Ollama instance,
--- extracts ONE Lua function at a time via ai/chunker.lua, sends it with
--- zero prior history, and clears context immediately after each response.
-
 local glue    = require("suite.glue")
 local Project = require("suite.project")
 local themes  = require("suite.themes")
@@ -20,7 +15,6 @@ AI.window = { width = 1180, height = 740 }
 local SETTINGS = "monolith_ai.txt"
 local shell
 
--- Ollama connection & worker thread state
 local cfg = { url = Ollama.DEFAULT_URL, model = Ollama.DEFAULT_MODEL, timeout = 60 }
 local models = {}
 local connState = "idle"   -- "idle" | "checking" | "online" | "offline"
@@ -32,7 +26,6 @@ local ctxState  = Ollama.newState()
 local thread, reqCh, resCh
 local auditJob  = nil      -- { file, src, model, queue = {...}, idx = 1, entries = {} }
 
--- Project files & chunk state
 local files         = {}
 local selFileIdx    = 1
 local fileSrc       = ""
@@ -42,7 +35,6 @@ local selChunkIdx   = 1
 local checkedChunks = {}   -- idx -> true (multi-function checkbox selection)
 local LINE_LIMIT    = Ollama.DEFAULT_LINE_LIMIT
 
--- Prompt & response state
 local promptText   = "Explain what this function does and flag any bugs."
 local promptFocus  = false
 local lastResult   = nil   -- Ollama.askFunction result
@@ -51,14 +43,11 @@ local replyScroll  = 0
 local fileScroll   = 0
 local chunkScroll  = 0
 
--- Hitboxes rebuilt each draw()
 local buttons    = {}
 local fileRects  = {}
 local chunkRects = {}
 local promptBox  = nil
 local paneRects  = {}      -- { files, chunks, fnView, replyView }
-
------------------------------------------------------------------- settings --
 
 local function loadSettings()
   local ok, text = pcall(function()
@@ -75,8 +64,6 @@ local function saveSettings()
   local body = ("url=%s\nmodel=%s\n"):format(cfg.url or Ollama.DEFAULT_URL, cfg.model or Ollama.DEFAULT_MODEL)
   pcall(love.filesystem.write, SETTINGS, body)
 end
-
------------------------------------------------------------- background thread --
 
 local function ensureThread()
   if thread and thread:isRunning() then return true end
@@ -106,8 +93,6 @@ local function refreshModels()
   connInfo  = "Connecting..."
   pendingId = dispatch("listModels")
 end
-
----------------------------------------------------------- project & chunks --
 
 local SKIP_DIRS = { [".git"] = true, build = true, exports = true }
 
@@ -149,7 +134,6 @@ local function loadSelectedFile(keepSelection)
   fileSrc = (isVirtualPath(path) and glue.fs.read(path) or glue.readProjectBytes(path)) or ""
   chunks, problems = Chunker.index(fileSrc)
 
-  -- Clamp any kept checkedChunks to the new chunk list
   local validChecked = {}
   for idx in pairs(checkedChunks) do
     if chunks[idx] then validChecked[idx] = true end
@@ -168,7 +152,6 @@ local function loadSelectedFile(keepSelection)
     end
   end
 
-  -- Prefer the first named complete function if available
   for i, c in ipairs(chunks) do
     if c.complete and c.name then selChunkIdx = i; break end
   end
@@ -263,8 +246,6 @@ local function clearChecks()
   checkedChunks = {}
   fnScroll = 0
 end
-
-------------------------------------------------------------------- actions --
 
 local function clearContext()
   auditJob = nil
@@ -456,8 +437,6 @@ local function cycleModel()
   shell.toast("Model: " .. cfg.model, 2, "info")
 end
 
-------------------------------------------------------------------- helpers --
-
 local function wrapText(text, maxChars)
   local lines = {}
   maxChars = math.max(20, maxChars)
@@ -524,7 +503,6 @@ local function theme()
   }
 end
 
--- Draw one line of Lua with `code/lexer.lua` + `View.theme` colors.
 local function drawLuaLine(d, cw, line, x, y, lexState, fallback)
   local toks, nextState = Lexer.lexLine(line, lexState)
   local cx = x
@@ -546,8 +524,6 @@ local function drawScrollbar(d, rx, ry, rw, rh, scroll, contentH, col)
   local ty = ry + (rh - th) * (scroll / (contentH - rh))
   d.rect(rx + rw - 5, ty, 3, th, { col[1], col[2], col[3], 0.45 })
 end
-
------------------------------------------------------------------- contract --
 
 local pendingRestore
 
@@ -823,7 +799,6 @@ function AI.draw(x, y, w, h)
   local pad = 12
   local cx, cy = x + pad, y + pad
 
-  -- Top bar: flat Explorer/Code-style header strip
   local topH = lh + 10
   d.rect(x, y, w, topH, { C.bar[1], C.bar[2], C.bar[3], 0.92 })
   d.rect(x, y + topH, w, 1, C.divider)
@@ -836,7 +811,6 @@ function AI.draw(x, y, w, h)
   d.text(rightInfo, x + w - pad - glue.textWidth(rightInfo), y + 5, busy and C.warn or badgeColor)
   cy = y + topH + 8
 
-  -- Connection toolbar (flat buttons matching Code menu/toolbar style)
   local bh = lh + 8
   local bx = cx
   local topBtns = {
@@ -866,7 +840,6 @@ function AI.draw(x, y, w, h)
   local rightW = x + w - pad - rightX
   local hdrH   = lh + 8
 
-  -- Left column: Explorer-style flat panels with subtle dividers
   local filesH  = math.floor(bodyH * 0.44)
   local chunksY = cy + filesH + 8
   local chunksH = bodyH - filesH - 8
@@ -924,7 +897,6 @@ function AI.draw(x, y, w, h)
   d.unclip()
   drawScrollbar(d, cx, cListY, leftW, cListH, chunkScroll, maxChunksH, C.dim)
 
-  -- Right column: Code-editor-style Context (with gutter + Lua syntax highlighting)
   local fnH = math.floor(bodyH * 0.38)
   local fnRows, maxLn = {}, 1
   if #selRanges == 0 then
@@ -997,7 +969,6 @@ function AI.draw(x, y, w, h)
   d.unclip()
   drawScrollbar(d, rightX, fvY, rightW, fvH, fnScroll, contentFnH, C.dim)
 
-  -- Prompt box
   local py = cy + fnH + 8
   local pbH = lh * 2 + 12
   promptBox = { x = rightX, y = py, w = rightW, h = pbH }
@@ -1010,7 +981,6 @@ function AI.draw(x, y, w, h)
   end
   d.unclip()
 
-  -- Action buttons
   local ay = py + pbH + 8
   local abx = rightX
   local actionSpecs = {
@@ -1034,7 +1004,6 @@ function AI.draw(x, y, w, h)
     abx = abx + bw + 8
   end
 
-  -- Response pane (with syntax-highlighted ```lua blocks)
   local ry = ay + bh + 8
   local rh = y + h - pad - ry
   if rh < lh * 2 then return end
@@ -1086,7 +1055,6 @@ function AI.draw(x, y, w, h)
   d.unclip()
   drawScrollbar(d, rightX, rvY, rightW, rvH, replyScroll, contentReplyH, C.dim)
 
-  -- Auditing modal overlay
   if auditJob then
     d.rect(x, y, w, h, { 0, 0, 0, 0.72 })
     local curFn = auditJob.queue[auditJob.idx]
@@ -1116,7 +1084,6 @@ function AI.draw(x, y, w, h)
     d.frame(bx0, by0, boxW, boxH, C.accent, 1)
     d.text(title, bx0 + math.floor((boxW - glue.textWidth(title)) * 0.5), by0 + 16, C.text)
 
-    -- Subtle progress bar under title (line-weighted)
     local barW = boxW - 44
     local barX = bx0 + 22
     local barY = by0 + 18 + lh + 4

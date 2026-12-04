@@ -1,39 +1,6 @@
--- fonts.lua
--- Font registry + size cache.
---
--- Fonts live in fonts/ and may be NESTED: fonts/font_boldpixels/boldpixels.ttf,
--- fonts/my_pack/sub/thing.otf, ... Every .ttf / .otf found anywhere under fonts/ is registered.
--- Nothing is rasterized until it is asked for, so dropping in 20 families costs nothing.
---
--- NAMING A FONT -- any of these work (case-insensitive) wherever a font name is accepted:
---     "boldpixels"                         the family (folder name, "font_" prefix optional)
---     "pixeloid_sans"                      -> its main file (PixeloidSans.ttf)
---     "PixeloidSans-Bold"                  a file name without extension
---     "PixeloidSans-Bold.ttf"              a file name
---     "font_pixeloid_sans/PixeloidSans-Bold.ttf"   a path inside fonts/
---   fonts.list() prints every name that is available.
---
--- WHERE A FONT IS CHOSEN (most specific wins):
---     1. the element itself      { type = "label", font = "fibberish", ... }   (widget or stack item)
---     2. the element's ROLE      config.fontRoles = { button = "pixeloid_sans", title = "boldpixels" }
---     3. the project font        config.font = "boldpixels"      (everything that has no 1 or 2)
---     4. the first font found    (alphabetical)  /  LOVE's built-in font if fonts/ is empty
---   Roles used by the template: "title", "subtitle" (-> title), "button", "row" (-> button), "hint",
---   "stat", "hud" (-> stat), "body". A role with no font of its own uses the project font.
---   `fonts.setRole("button", "name")` / `fonts.setDefault("name")` change them live from code.
---
---   ALL AT ONCE (override): fonts.setUniform("pixeloid_sans") makes EVERY piece of text that goes through
---   fonts.get use that one font, beating element fonts and roles, until fonts.setUniform(nil). The sandbox
---   editor's Shift+F cycles it and exports it as ui/all_fonts.lua (`return nil` = off); a plain `love .`
---   reads that file at startup. It is an override, so nothing in your screens is overwritten.
---
--- Fonts keep their own filter; they are not tied to texture_filter_manager.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local fonts = {}
 
--- love.filesystem paths start at the game root, so locate fonts/ from wherever this
--- library folder lives ("ultimate_ui/fonts", "libs/ultimate_ui/fonts", ...).
 local FONT_DIR = (ROOT:gsub("%.", "/")) .. "/fonts"
 local MAX_DEPTH = 6
 local availableFontSizes = {12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 52, 60, 72, 96}
@@ -71,9 +38,6 @@ local function config()
     return configTable
 end
 
--- ---------------------------------------------------------------------------
--- scanning
--- ---------------------------------------------------------------------------
 local function scan(dir, rel, depth, out)
     local items = love.filesystem.getDirectoryItems(dir)
     table.sort(items)
@@ -93,8 +57,6 @@ local function scan(dir, rel, depth, out)
     end
 end
 
--- Picks the "main" file of a family: the one named like the folder, then a Regular/Classic/...
--- file, then the shortest name, then alphabetical.
 local PLAIN = { "regular", "classic", "normal", "book", "medium", "roman" }
 local function mainOf(list, familyKey)
     local best, bestScore
@@ -136,7 +98,6 @@ local function build()
         local list = families[fk]
         local main = mainOf(list, fk)
         local e0 = list[1]
-        -- family names: "pixeloid_sans", "font_pixeloid_sans", "pixeloidsans"
         for _, k in ipairs({ e0.family, e0.folder or e0.family, fk }) do
             local key = k:lower()
             if lookupTable[key] == nil then lookupTable[key] = main end
@@ -147,8 +108,6 @@ end
 
 local function ensure() if not registry then build() end end
 
--- Everything under fonts/, in a stable order: { { name =, path =, family =, main = bool }, ... }
--- `name` is the shortest unambiguous way to refer to the font (use it in config / widgets).
 function fonts.list()
     ensure()
     local out = {}
@@ -159,7 +118,6 @@ function fonts.list()
     return out
 end
 
--- name -> path (or nil). Accepts every spelling listed at the top of this file.
 function fonts.resolve(name)
     if name == nil or name == "" then return nil end
     ensure()
@@ -167,11 +125,6 @@ function fonts.resolve(name)
     return e and e.path or nil
 end
 
--- ---------------------------------------------------------------------------
--- the project font / roles
--- ---------------------------------------------------------------------------
--- Path of the project-wide font, or nil when fonts/ has none. Order: fonts.setDefault(), then
--- config.font, then the first font file found. An unknown name warns once and falls through.
 function fonts.path()
     ensure()
     local wanted = runtimeDefault or config().font
@@ -183,14 +136,11 @@ function fonts.path()
     return registry[1] and registry[1].path or nil
 end
 
--- A role with no font of its own borrows its sibling's before falling back to the project font.
 local FALLBACK = { row = "button", subtitle = "title", hud = "stat" }
 local ROLES = { "title", "subtitle", "button", "row", "hint", "stat", "hud", "body" }
 local isRole = {}
 for _, r in ipairs(ROLES) do isRole[r] = true end
 
--- Path for a role ("button", "title", ...): fonts.setRole(), then config.fontRoles, then the
--- sibling role (row -> button, subtitle -> title, hud -> stat), else the project font.
 function fonts.rolePath(role)
     local guard = 0
     while role and guard < 3 do
@@ -211,16 +161,9 @@ function fonts.rolePath(role)
     return fonts.path()
 end
 
--- Project-wide font from code:  fonts.setDefault("pixeloid_sans")   (nil = back to config.font)
 function fonts.setDefault(name) runtimeDefault = name end
--- One element type:             fonts.setRole("button", "fibberish") (nil = back to config.fontRoles)
 function fonts.setRole(role, name) runtimeRoles[role] = name end
 
--- ---------------------------------------------------------------------------
--- The "all fonts" override
--- ---------------------------------------------------------------------------
--- Name of the font that overrides EVERYTHING, or nil when there is none. Order: fonts.setUniform()
--- (false = explicitly off), then ui/all_fonts.lua ({ font = "name" } or `return nil`).
 function fonts.uniform()
     if runtimeUniform ~= nil then return runtimeUniform or nil end
     if uniformFile == nil then
@@ -235,9 +178,6 @@ function fonts.uniform()
     return uniformFile or nil
 end
 
--- Make every font in the project this one:  fonts.setUniform("pixeloid_sans")
---   fonts.setUniform(nil)    back to what ui/all_fonts.lua says (normally: no override)
---   fonts.setUniform(false)  no override, even if ui/all_fonts.lua names one
 function fonts.setUniform(name) runtimeUniform = name end
 
 local function uniformPath()
@@ -250,9 +190,6 @@ local function uniformPath()
     return p
 end
 
--- ---------------------------------------------------------------------------
--- Font objects
--- ---------------------------------------------------------------------------
 local meta = setmetatable({}, { __mode = "k" })   -- Font -> { path =, size = }  (for centering, below)
 
 local function make(path, size)
@@ -265,7 +202,6 @@ local function make(path, size)
     return font
 end
 
--- Fresh (uncached) Font from the project font. Used by dev tooling.
 function fonts.new(size) return make(fonts.path(), size) end
 
 local function cached(path, size)
@@ -277,8 +213,6 @@ local function cached(path, size)
     return f
 end
 
--- Call once from love.load(). Safe to call again (e.g. after a font swap): re-scans fonts/ and
--- pre-loads every size of the project font and of each role font.
 function fonts.load()
     registry, lookupTable, sizeCache, warned = nil, nil, {}, {}
     local paths, seen = { fonts.path() or false }, {}
@@ -302,13 +236,6 @@ local function snap(requestedSize)
     return best
 end
 
--- Font closest to (at or below) the requested size. `face` is optional and picks the font:
---   fonts.get(24)                    project font
---   fonts.get(24, "button")          the "button" role's font        (config.fontRoles)
---   fonts.get(24, nil, "fibberish")  a specific font name            (wins over the role)
--- A name given as `face` that is not a known role is tried as a font name, so
--- fonts.get(24, "fibberish") also works. While fonts.setUniform() / ui/all_fonts.lua is on, every
--- call returns THAT font unless `ignoreUniform` is true (the sandbox's font preview uses that).
 function fonts.get(requestedSize, face, explicit, ignoreUniform)
     if not registry then build() end
     local path
@@ -333,16 +260,8 @@ end
 
 function fonts.sizes() return availableFontSizes end
 
--- ---------------------------------------------------------------------------
--- Vertical centering
--- ---------------------------------------------------------------------------
--- Fonts do not agree on where their capital letters sit inside the line box (ascent / descent
--- differ per family), so "y + (boxHeight - fontSize) / 2" lands high in one font and low in
--- another. fonts.capCenter() measures where the middle of the capitals really is, and
--- fonts.textY() uses it, so text is centered by what you SEE, in any font you drop in.
 local capCache = setmetatable({}, { __mode = "k" })
 
--- Distance from the top of the font's line box to the middle of a capital "H", in pixels.
 function fonts.capCenter(font)
     local c = capCache[font]
     if c then return c end
@@ -363,8 +282,6 @@ function fonts.capCenter(font)
     return c
 end
 
--- config.fontNudge = { fibberish = 0.05 }: extra shift in FRACTIONS OF THE FONT SIZE (+ = down) for
--- a font that still looks off after auto-centering. The key is any font name.
 local function nudge(font)
     local m = meta[font]
     local t = config().fontNudge
@@ -375,14 +292,11 @@ local function nudge(font)
     return 0
 end
 
--- The y to hand to love.graphics.print / printf so capital letters are centered in a box that
--- starts at boxY and is boxH tall. `font` defaults to the current font.
 function fonts.textY(boxY, boxH, font)
     font = font or love.graphics.getFont()
     return math.floor(boxY + boxH / 2 - fonts.capCenter(font) + nudge(font) + 0.5)
 end
 
--- Back-compat: the project font's pre-loaded sizes, { [size] = Font }.
 function fonts.getAll()
     local out, path = {}, fonts.path()
     for _, size in ipairs(availableFontSizes) do out[size] = cached(path, size) end

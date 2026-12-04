@@ -1,23 +1,3 @@
--- suite/sfx.lua
--- Satisfaction sounds for the CODE and MAP tools only (the UI tool / ultimate_ui keeps its own sounds and
--- never touches this file). The five short .ogg files live in assets/ in Monolith's own folder:
---
---   typing       assets/typing_clicks.ogg                a character typed (code editor, and the prompts the Code/Map tools open)
---   backspace    assets/backspacing_clicks_popout.ogg   backspace
---   save         assets/filesave.ogg                    a file / map saved
---   syntax       assets/syntax_error_save.ogg           a file was saved but has a syntax error (instead of "save")
---   delete       assets/delete_close_error.ogg          something deleted, a tab closed, or an error toast
---   hint         assets/hintdismiss_popoutrehome.ogg    the Map tool's "Got it" on its Start-here card
---   popout       assets/backspacing_clicks_popout.ogg   a tool popped out into its own window
---   popoutrehome assets/hintdismiss_popoutrehome.ogg    a popped-out tool docked back into the main window
---
---   sfx.play(name)        play one (does nothing if the file or the audio module is missing)
---   sfx.wrap(shell)       a view of the shell whose toast() also plays "delete" for kind == "error"
---                         (pass a 4th argument `true` to toast() to keep one error toast silent)
---   sfx.enabled           set false to mute everything
---
--- Never raises: a missing file, no audio device or a mock `love` (the tests) just means silence.
-
 local sfx = { enabled = true, volume = 0.6, typingMode = "mechanical" }
 
 sfx.TYPING_MODES = {
@@ -82,7 +62,6 @@ function sfx.play(name)
   if pool == nil then pool = load(name); pools[name] = pool end
   if not pool then return end
   local def = FILES[name]
-  -- one voice per sound: every call stops the previous play and restarts from the top (typing, backspace)
   local src = pool.sources[pool.next]
   pool.next = pool.next % #pool.sources + 1
   pcall(function()
@@ -93,7 +72,6 @@ function sfx.play(name)
   end)
 end
 
--- the shell, with a toast() that sounds off on errors (see header)
 function sfx.wrap(shell)
   return setmetatable({
     toast = function(text, secs, kind, quiet)

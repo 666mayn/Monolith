@@ -1,12 +1,3 @@
--- sandbox/screens.lua
--- Jump straight to any screen without clicking through the menus.
---
--- The menus are driven by boolean flags in ui_state.lua (top-most flag wins,
--- see menu_input.lua). To land on e.g. Keyboard "the way a player would",
--- we raise the whole chain -- pause (or main) -> settings -> keyboard -- so
--- BACK / Esc walks out through the real parents instead of dropping you
--- into nothing.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local ui = require(ROOT .. ".ui")
 local ui_state = require(ROOT .. ".src.ui_state")
@@ -18,7 +9,6 @@ local ui_sounds = require(ROOT .. ".src.ui_sounds")
 
 local screens = {}
 
--- Flags raised (outermost first) for screens that sit on top of main/pause.
 local CHAIN = {
     settings   = { "showSettings" },
     keyboard   = { "showSettings", "showKeyboardMenu" },
@@ -27,7 +17,6 @@ local CHAIN = {
     texture    = { "showSettings", "showTextureFilterMenu" },
 }
 
--- flag -> cursor field in ui_state / popup-animation name
 local CURSOR = {
     showMainMenu = "menuSelection", gamePaused = "pauseSelection",
     showSettings = "settingsSelection", showKeyboardMenu = "keyboardSelection",
@@ -41,12 +30,10 @@ local POPUP = {
     showTextureFilterMenu = "textureFilterMenu",
 }
 
--- menu_input.getCurrentScreenName() -> our id
 local NAME_TO_ID = {
     textureFilter = "texture", otherSettings = "other", controller = "controller",
     keyboard = "keyboard", settings = "settings", pause = "pause", main = "main",
 }
--- id -> the flag that screen is "owned" by (for reading its cursor)
 local ID_TO_FLAG = {
     main = "showMainMenu", pause = "gamePaused", settings = "showSettings",
     keyboard = "showKeyboardMenu", controller = "showControllerMenu",
@@ -57,32 +44,25 @@ function screens.isValid(id)
     return id == "main" or id == "pause" or id == "game" or CHAIN[id] ~= nil
 end
 
--- Which screen is on top right now: an id above, or "game" if none is.
 function screens.currentId()
     local name = menu_input.getCurrentScreenName()
     return name and NAME_TO_ID[name] or "game"
 end
 
--- Where a sub-screen would be opened from: "main" if the main menu is up,
--- otherwise "pause" (i.e. you're in-game).
 function screens.base()
     return ui_state.getState().showMainMenu and "main" or "pause"
 end
 
--- Cursor row of the current screen (nil when in-game).
 function screens.cursor()
     local flag = ID_TO_FLAG[screens.currentId()]
     return flag and ui_state.getState()[CURSOR[flag]] or nil
 end
 
--- Jump to `id`. `base` ("main" | "pause") picks which parent a sub-screen
--- hangs off; defaults to wherever you are now.
 function screens.jump(id, base)
     if not screens.isValid(id) then return false end
     local s = ui_state.getState()
     base = base or screens.base()
 
-    -- Cancel anything half-finished so the jump lands cleanly.
     keybinds.cancelCapture()
     controller.cancelCapture()
     loading_screen.init()

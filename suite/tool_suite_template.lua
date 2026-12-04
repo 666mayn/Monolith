@@ -1,9 +1,3 @@
--- suite/tool_suite_template.lua
--- Self-building tool suite template for Monolith.
--- Wraps any minimal tool table (or standalone module) into a full Shell-contract-compliant
--- Monolith tool suite, and can also scaffold a standalone Lua suite file on disk when a
--- new tool is downloaded or added manually.
-
 local glue = require("suite.glue")
 
 local Template = {}
@@ -31,10 +25,6 @@ local function makeDefaultTheme()
   }
 end
 
--- Build a complete Monolith tool suite table from a partial tool spec or module.
--- `spec` may be:
---   - a table implementing any subset of the Shell tool contract
---   - a function(shell, glue) returning draw/update behavior
 function Template.build(spec, opts)
   opts = opts or {}
   if type(spec) == "function" then
@@ -143,7 +133,6 @@ function Template.build(spec, opts)
   return suite
 end
 
--- Generate a self-contained Lua suite file that wraps a raw tool module using ToolSuiteTemplate.
 function Template.scaffold(id, title, innerRequirePath, opts)
   opts = opts or {}
   id = sanitizeId(id)

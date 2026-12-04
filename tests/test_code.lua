@@ -1,5 +1,3 @@
--- tests/test_code.lua : plain Lua, no LÖVE needed.
--- Run:  luajit tests/test_code.lua   (from the suite_code folder)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local Buffer    = require("code.buffer")
@@ -34,7 +32,6 @@ local function types(line, state)
   return table.concat(out, " ")
 end
 
------------------------------------------------------------- buffer: basics --
 do
   local b = buf("hello", 1, 5)
   b:typeChar(" "); b:typeChar("w")
@@ -62,7 +59,6 @@ do
   eq("redo", b:getText(), "oXree")
 end
 
--------------------------------------------------------------- utf-8 safety --
 do
   local b = buf("héllo", 1, 0)
   b:moveRight(); b:moveRight()
@@ -79,7 +75,6 @@ do
   eq("cursor snaps to boundary", b.cc, 0)
 end
 
----------------------------------------------------------------- undo groups --
 do
   local b = buf("", 1, 0)
   for ch in ("hello world"):gmatch(".") do b:typeChar(ch) end
@@ -111,7 +106,6 @@ do
   ok("undo past saved state is modified", b:isModified())
 end
 
------------------------------------------------------------------- auto indent --
 do
   local b = buf("if x then", 1, 9)
   b:newline()
@@ -147,7 +141,6 @@ do
   eq("backspace in indentation removes one level", b:getText(), "    ")
 end
 
----------------------------------------------------- indent / outdent / comment --
 do
   local b = buf("a\n\nb\nc")
   b:setCursor(1, 0); b:setCursor(4, 1, true)
@@ -186,7 +179,6 @@ do
   eq("delete only line leaves one empty line", b:getText(), "")
 end
 
------------------------------------------------------------------- word motion --
 do
   local b = buf("foo.bar  baz", 1, 0)
   b:wordRight(); eq("word right 1", b.cc, 3)
@@ -202,7 +194,6 @@ do
   b:home(); eq("smart home again -> col 0", b.cc, 0)
 end
 
---------------------------------------------------------------------- search --
 do
   local b = buf("Foo foo\nbar FOO")
   local all = b:findAll("foo")
@@ -229,9 +220,7 @@ do
   eq("replaceAll is one undo step", b:getText(), "a a a\na")
 end
 
------------------------------------------------------------- buffer: robustness --
 do
-  -- a long random edit/undo session must return to the start exactly
   math.randomseed(42)
   local b = buf("alpha\nbeta\ngamma\n")
   local start = b:getText()
@@ -260,7 +249,6 @@ do
   eq("redoing everything restores the end state", b:getText(), after)
 end
 
----------------------------------------------------------------------- lexer --
 do
   eq("keywords/names/numbers", types("local x = 10"),
     "local:keyword x:name =:operator 10:number")
@@ -285,7 +273,6 @@ do
   toks, st = Lexer.lexLine([[s = "unterminated]])
   ok("unterminated string ends at end of line", st == nil)
 
-  -- cache: editing line 1 into a comment opener must recolour the lines below
   local lines = { "x = 1", "y = 2", "z = 3" }
   local cache = Lexer.newCache()
   eq("cache line 3 initially code", cache:get(lines, 3)[1][3], "name")
@@ -297,7 +284,6 @@ do
   eq("cache line 3 code again", cache:get(lines, 3)[1][3], "name")
 end
 
---------------------------------------------------------------------- errors --
 do
   local r = Errors.parse("Error\n\nmain.lua:12: attempt to index a nil value\n\n\nTraceback\n\n[C]: in function 'error'\nmain.lua:12: in function 'foo'\nsrc/player.lua:40: in main chunk")
   eq("primary file", r.primary.file, "main.lua")
@@ -327,7 +313,6 @@ do
   ok("later line reported >= 3", e.line >= 3)
 end
 
------------------------------------------------------------------------ view --
 local function makeHost()
   local clip = ""
   return { lineHeight = 16, charWidth = 8,
@@ -365,7 +350,6 @@ do
   v:mousepressed(10, 20, 1, 1, {})
   eq("gutter click selects line", b:selectedText(), "second line\n")
 
-  -- keyboard
   b:setCursor(1, 0)
   ok("shift+right handled", v:keypressed("right", { shift = true }))
   eq("shift+right selects", b:selectedText(), "f")
@@ -392,7 +376,6 @@ do
   v:keypressed("f3", {})
   eq("f3 -> findNext", fired, "findNext")
 
-  -- scrolling
   local big = {}
   for i = 1, 200 do big[i] = "line " .. i end
   local b2 = Buffer.new(table.concat(big, "\n"))
@@ -408,7 +391,6 @@ do
   v2:wheelmoved(0, 100)
   eq("wheel clamps at top", v2.scrollY, 0)
 
-  -- bracket matching ignores strings and comments
   local b3 = Buffer.new('f(")", g(1)) -- )')
   local v3 = CodeView.new(b3, host)
   b3:setCursor(1, 1)
@@ -420,7 +402,6 @@ do
   b3:setCursor(1, 4)
   ok("no bracket under cursor", v3:matchBracket() == nil or true)
 
-  -- drawing
   local d, calls = CodeView.recorder()
   v:setRect(0, 0, 400, 100)
   v:draw(d)
@@ -435,7 +416,6 @@ do
   ok("draws keyword text", joined:find("first", 1, true))
 end
 
---------------------------------------------------------------- scrollbar --
 do
   local host = makeHost()
   local big = {}
@@ -455,7 +435,6 @@ do
   _, thumb = v:scrollbarRects()
   eq("scrollbar: thumb reaches the bottom at max scroll", thumb[2] + thumb[4], 180)
 
-  -- drag the thumb
   v.scrollY = 0
   _, thumb = v:scrollbarRects()
   local gx, gy = thumb[1] + 2, thumb[2] + 4
@@ -472,19 +451,16 @@ do
   v:mousemoved(gx, gy)
   ok("scrollbar: no drag after release", v.scrollY == v:maxScrollY())
 
-  -- click the empty track: the thumb jumps there
   v.scrollY = 0
   local before = v.scrollY
   v:mousepressed(gx, 20 + 120, 1, 1, {}); v:mousereleased()
   ok("scrollbar: click on the track jumps toward the click", v.scrollY > before)
 
-  -- hover
   v:mousemoved(gx, 100)
   ok("scrollbar: hover flag on", v.sbHover == true)
   v:mousemoved(100, 100)
   ok("scrollbar: hover flag off", v.sbHover == false)
 
-  -- the text area never runs under the bar
   local d, calls = CodeView.recorder()
   v.scrollY = 0
   v:draw(d)
@@ -492,7 +468,6 @@ do
   for _, cl in ipairs(calls) do if cl[1] == "clip" then textClip = textClip or cl end end
   eq("scrollbar: text clip stops before the bar", textClip[2] + textClip[4], v.x + v.w - v:scrollbarWidth())
 
-  -- short file: track is drawn, there is no thumb, and clicks on it do not move the caret
   local b2 = Buffer.new("one\ntwo")
   local v2 = CodeView.new(b2, host)
   v2:setRect(0, 0, 400, 400)
@@ -501,7 +476,6 @@ do
   ok("scrollbar: empty track click is consumed", v2:mousepressed(t2[1] + 2, 100, 1, 1, {}))
   eq("scrollbar: ... and the caret stays", b2.cl, 1)
 
-  -- colors blend with every shipped theme
   local themes = require("suite.themes")
   local function lum(c) return 0.2126 * c[1] + 0.7152 * c[2] + 0.0722 * c[3] end
   for _, t in ipairs(themes.list) do
@@ -517,13 +491,11 @@ do
     ok(t.id .. ": thumb is opaque", cThumb[4] == 1 and cTrack[4] == 1)
   end
 
-  -- a theme can override
   local custom = { bg = { 0, 0, 0, 1 }, text = { 1, 1, 1, 1 }, scrollThumb = { 1, 0, 0, 1 } }
   local _, ct = CodeView.scrollColors(custom)
   eq("scrollbar: theme override wins", ct[1], 1)
 end
 
-------------------------------------------------------------------- workspace --
 do
   local files, mtimes, writes = {}, {}, 0
   local host = makeHost()
@@ -559,12 +531,10 @@ do
   eq("save wrote the text", files["main.lua"], "local x = 10\nreturn x")
   ok("saved doc is clean", not d.buffer:isModified())
 
-  -- ctrl+s through the view
   d.buffer:typeChar("1")
   d.view:keypressed("s", { ctrl = true })
   eq("ctrl+s saves through the workspace", files["main.lua"], "local x = 101\nreturn x")
 
-  -- external change, no local edits -> reload
   files["main.lua"] = "local x = 'changed outside'\nreturn x"; mtimes["main.lua"] = 99
   local res = ws:checkExternal()
   eq("external change detected", #res, 1)
@@ -575,14 +545,12 @@ do
   eq("reload is undoable", d.buffer:getText(), "local x = 101\nreturn x")
   d.buffer:redo()
 
-  -- external change while the user has unsaved edits -> conflict, never clobber
   d.buffer:setCursor(1, 0); d.buffer:typeChar("-")
   files["main.lua"] = "theirs"; mtimes["main.lua"] = 100
   res = ws:checkExternal()
   eq("conflict reported", res[1].result, "conflict")
   ok("local edits kept", d.buffer:getText():sub(1, 1) == "-")
 
-  -- jump to an error
   files["src/enemy.lua"] = "local a\nlocal b\nlocal c\nlocal d"; mtimes["src/enemy.lua"] = 1
   local doc, e = ws:showError("Error\n\nsrc/enemy.lua:3: attempt to call a nil value\nTraceback\n[C]: in ?")
   ok("showError opens the file", doc and doc.path == "src/enemy.lua")
@@ -590,14 +558,12 @@ do
   eq("showError marks the line", doc.view.markers[1].line, 3)
   ok("showError with no file:line fails cleanly", ws:showError("something broke") == nil)
 
-  -- closing
   local n = #ws.docs
   ok("force close", ws:close(d, true))
   eq("doc removed", #ws.docs, n - 1)
   ok("active doc still valid", ws.active == nil or ws.active.buffer ~= nil)
 end
 
------------------------------------------------------------------- console --
 do
   local c = Console.new{ root = "C:/games/mygame" }
   c:append("hello wor")
@@ -635,7 +601,6 @@ do
   eq("console: nextJump on no targets", small:nextJump(nil, 1), nil)
 end
 
-------------------------------------------------------------------- search --
 do
   local files = { main = "local Player = 1\nprint(player)\n", sub = "-- nothing\r\n  return Player\n", bin = "a\0b needle", big = ("x"):rep(50) }
   local function read(p) return files[p] end
@@ -659,7 +624,6 @@ do
   eq("search: empty needle finds nothing", #hits, 0)
 end
 
----------------------------------------------------------------- complete --
 do
   local function names(items) local t = {} for _, i in ipairs(items) do t[#t + 1] = i.text end return table.concat(t, ",") end
   local function at(line, opts, col)

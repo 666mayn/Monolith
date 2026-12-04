@@ -1,7 +1,3 @@
--- sandbox/theme.lua
--- Look shared by the sandbox's own tooling (the editor panel). Plain data + a few
--- tiny draw helpers; nothing here touches the game's UI.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local theme = {}
 
@@ -15,9 +11,6 @@ theme.color = {
     error   = { 1.00, 0.38, 0.38 },
 }
 
--- The template's own font (whatever .ttf/.otf is in fonts/, see fonts.lua), so the
--- tooling matches the UI. Sized from the window height (16px at 1080p) in even
--- steps, which keeps pixel fonts crisp.
 local cache = {}
 function theme.font(size)
     size = size or math.max(12, math.floor(love.graphics.getHeight() / 1080 * 16 / 2 + 0.5) * 2)
@@ -25,7 +18,6 @@ function theme.font(size)
     return cache[size]
 end
 
--- Dark translucent box.
 function theme.panel(x, y, w, h, alpha)
     love.graphics.setColor(0, 0, 0, alpha or 0.85)
     love.graphics.rectangle("fill", x, y, w, h)

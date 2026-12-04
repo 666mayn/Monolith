@@ -1,5 +1,3 @@
--- tests/test_ui_tutorial.lua : the UI editor's 3-page first-steps tutorial (ultimate_ui/sandbox/tutorial.lua).
--- No LOVE needed.   texlua tests/test_ui_tutorial.lua   (from the Monolith folder)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -30,13 +28,11 @@ local function drawText() local t = table.concat(drawn, "\n"); drawn = {}; retur
 local function click(x, y, b) return tutorial.mousepressed(x, y, b or 1) end
 local function center(r) return r[1] + r[3] / 2, r[2] + r[4] / 2 end
 
--- ---- the wording (Fix 7)
 eq("three pages", #tutorial.PAGES, 3)
 ok("page 1: F1, F11 and F5 hot reload", tutorial.PAGES[1]:find("F1", 1, true) and tutorial.PAGES[1]:find("F11", 1, true) and tutorial.PAGES[1]:find("F5", 1, true) and tutorial.PAGES[1]:find("hot reload", 1, true))
 ok("page 2: CTRL-E and CTRL-SHIFT-E", tutorial.PAGES[2]:find("CTRL-E", 1, true) and tutorial.PAGES[2]:find("CTRL-SHIFT-E", 1, true))
 ok("page 3: support files + README.md", tutorial.PAGES[3]:find("PRE-WIRED", 1, true) and tutorial.PAGES[3]:find("README", 1, true))
 
--- ---- plays on unedited defaults, BACK / NEXT
 local state, on, edited, dismissed = { dismissed = false, page = 1 }, true, false, 0
 local function setup()
   tutorial.configure{ state = state, enabled = function() return on end, hasEdits = function() return edited end,
@@ -74,12 +70,10 @@ ok("page 3 text is drawn", t:find("README", 1, true) and t:find("3 / 3", 1, true
 do local x, y = center(r.back); click(x, y) end
 eq("BACK goes to page 2", tutorial.page(), 2)
 
--- ---- the page survives a preview restart (the state table belongs to the host)
 setup()
 eq("a restart keeps the page", tutorial.page(), 2)
 ok("... and still shows", tutorial.visible())
 
--- ---- Options > Hints is the master switch, checked live
 on = false
 eq("Hints Off: not visible", tutorial.visible(), false)
 drawText(); tutorial.draw()
@@ -88,7 +82,6 @@ eq("Hints Off: clicks go through", click(20, 60), false)
 on = true
 ok("Hints On again: visible again", tutorial.visible())
 
--- ---- GOT IT: gone for the session, on any page
 r = show()
 do local x, y = center(r.gotit); eq("GOT IT click is swallowed", click(x, y), true) end
 eq("GOT IT hides the tutorial", tutorial.visible(), false)
@@ -102,7 +95,6 @@ eq("a restart does not bring it back", tutorial.visible(), false)
 state.dismissed, state.page = false, 1                  -- what Options > Hints > On does (glue.setHints)
 ok("resetting the state shows it again from page 1", tutorial.visible() and tutorial.page() == 1)
 
--- ---- only plays on UNEDITED defaults (decided when the preview starts)
 edited = true; setup()
 eq("edited defaults: never plays", tutorial.visible(), false)
 drawText(); tutorial.draw()
@@ -112,12 +104,10 @@ eq("... still off until the next start", tutorial.visible(), false)
 setup()
 ok("... unedited at the next start: plays", tutorial.visible())
 
--- ---- a broken host callback never takes the editor down
 tutorial.configure{ state = state, enabled = function() error("boom") end, hasEdits = function() error("boom") end }
 tutorial.start()
 eq("a failing enabled()/hasEdits() hides it instead of throwing", tutorial.visible(), false)
 
--- ---- standalone sandbox (no host): on by default
 tutorial.configure()
 tutorial.start()
 ok("standalone: plays by default", tutorial.visible())

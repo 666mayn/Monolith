@@ -1,5 +1,3 @@
--- Dockable multi-display tool host. The same code runs in the main window and
--- in each popped-out window; command-line flags decide each process's role.
 local PREFIX = (...):match("^(.-)[^%.]+$") or ""
 local serial = require(PREFIX .. "serial")
 local sync = require(PREFIX .. "sync")
@@ -47,8 +45,6 @@ local function randomHex(lv, socket, bytes)
       return table.concat(out)
     end
   end
-  -- Fallback (Windows): not cryptographic. It guards against stray local
-  -- connections, not against hostile software already running on the machine.
   local random = lv.math and lv.math.newRandomGenerator and lv.math.newRandomGenerator()
   local address = tonumber((tostring({}):match("0x(%x+)") or "0"):sub(-7), 16) or 0
   local seed = floor((socket.gettime() * 1000000) % 2147483647)
@@ -61,23 +57,6 @@ local function randomHex(lv, socket, bytes)
   return table.concat(out)
 end
 
---- opts:
----   tools    (required) id -> { title, new = function(ctx) return tool end,
----            minWidth, minHeight, window = { width, height } }
----   layout   one split tree, or
----   layouts  list of { minAspect, minWidth, tree }; first match wins
----   state    initial shared values (key -> value)
----   validate function(key, value, toolId) -> false to reject a window's write
----   area     function() -> x, y, w, h  (dock only part of the window)
----   persist  layout file name, or false      autoRestore, rememberWindow
----   placeholder (false hides the empty-dock screen)
----   executable (override the program used to open windows), spawnTimeout (10)
----   onError(message), theme, gap, headerHeight
---- A tool may define: update(dt), draw(w, h), resize(w, h), close(),
---- mousepressed, mousereleased, mousemoved, wheelmoved, keypressed,
---- keyreleased, textinput. Mouse coordinates are local to the tool.
---- ctx: id, windowed, get, set, default, emit, on(key, fn), listen(name, fn).
---- Keep anything that must survive pop-out/dock in the shared values.
 function Dock.new(opts)
   assert(type(opts) == "table" and type(opts.tools) == "table", "opts.tools is required")
   local self = setmetatable({}, Dock)
@@ -132,7 +111,6 @@ function Dock:report(message)
   else print("[multidisplay] " .. message) end
 end
 
----------------------------------------------------------------- tool instances
 local function makeContext(self, tool, unsubscribers)
   local store = self.store
   return {
@@ -182,7 +160,6 @@ local function sizeTool(tool, w, h)
   end
 end
 
----------------------------------------------------------------- window helpers
 function Dock:windowGeometry()
   local lv = self.love
   if lv.window.isMinimized and lv.window.isMinimized() then return nil end
@@ -197,7 +174,6 @@ local function sameGeometry(a, b)
     and a.w == b.w and a.h == b.h
 end
 
----------------------------------------------------------------- load
 function Dock:load()
   if self.isChild then return self:loadChild() end
   self.store = sync.host({
@@ -294,7 +270,6 @@ function Dock:restore()
   end
 end
 
----------------------------------------------------------------- pop out / dock
 function Dock:defaultGeometry(tool)
   local lv = self.love
   local _, _, here = lv.window.getPosition()
@@ -314,8 +289,6 @@ function Dock:defaultGeometry(tool)
     x = floor((dw - w) / 2) + step, y = floor((dh - h) / 2) + step })
 end
 
---- Move a tool into its own OS window. `geometry` = {display, x, y, w, h};
---- x and y are relative to that display and may point onto a neighbour.
 function Dock:popOut(id, geometry)
   local tool = self.tools[id]
   if self.isChild or not tool then return false, "unknown tool" end
@@ -347,7 +320,6 @@ function Dock:popOut(id, geometry)
   return true
 end
 
---- Close a tool's window and return it to its pane.
 function Dock:dockIn(id)
   local tool = self.tools[id]
   if self.isChild or not tool or tool.status == "docked" then return false end
@@ -366,10 +338,8 @@ end
 
 function Dock:status(id) return self.tools[id] and self.tools[id].status end
 
---- True while at least one tool occupies the main window.
 function Dock:hasDocked() return #self.panes > 0 end
 
----------------------------------------------------------------- layout
 function Dock:area()
   if self.opts.area then
     local x, y, w, h = self.opts.area()
@@ -382,7 +352,6 @@ end
 function Dock:relayout()
   local area = self:area()
   local w, h = self.love.graphics.getDimensions()
-  -- Variants are chosen by the whole window's shape, then fitted to the area.
   local variant = layout.pick(self.variants, w, h)
   self.variant = variant
   self.rect = area
@@ -414,7 +383,6 @@ local function paneAt(self, x, y)
   end
 end
 
----------------------------------------------------------------- update
 function Dock:update(dt)
   if self.isChild then return self:updateChild(dt) end
   self.store:poll()
@@ -455,7 +423,6 @@ function Dock:update(dt)
   if self.dirtyAt and now - self.dirtyAt > 1 then self:save() end
 end
 
----------------------------------------------------------------- draw
 local function color(self, name) self.love.graphics.setColor(self.theme[name]) end
 
 local function label(self, text, x, y, w, align)
@@ -518,7 +485,6 @@ function Dock:draw()
     g.print(tool.spec.title or pane.id, pane.x + 8, textY(self, pane.header))
     g.pop()
     if self.canPopOut and tool.status == "docked" then
-      -- "Open in new window" icon, drawn so no special font glyph is needed.
       local b = pane.button
       local s = floor(b.h * 0.36)
       local cx, cy = b.x + floor((b.w - s) / 2), b.y + floor((b.h - s) / 2)
@@ -558,7 +524,6 @@ function Dock:draw()
   g.pop()
 end
 
----------------------------------------------------------------- input
 local function forwardMouse(self, tool, pane, name, x, y, ...)
   return call(tool.instance, name, x - pane.body.x, y - pane.body.y, ...)
 end
@@ -574,7 +539,6 @@ function Dock:mousepressed(x, y, button, ...)
       if inside(hit, x, y) then
         self.drag = { kind = "splitter", splitter = s, x = x, y = y,
                       weightA = s.a.weight or 1, weightB = s.b.weight or 1 }
-        -- Equalise units so untouched siblings keep their share.
         s.a.weight, s.b.weight = self.drag.weightA, self.drag.weightB
         return true
       end
@@ -640,7 +604,6 @@ local function dropPane(self, drag, x, y)
     local spec = tool.spec.window or {}
     local tw = size and size.w or spec.width or 640
     local th = size and size.h or spec.height or 480
-    -- Display-relative coordinates beyond this monitor land on its neighbour.
     self:popOut(drag.id, { display = d, w = tw, h = th,
       x = floor(wx + x - tw / 2), y = floor(wy + y - 8) })
     return
@@ -680,8 +643,6 @@ function Dock:wheelmoved(dx, dy)
   return true
 end
 
---- Send a keyboard event to the focused tool. A handler may return false to let
---- the event continue to your own callbacks.
 function Dock:forward(name, ...)
   local id = self.isChild and self.child.tool or self.focused
   local tool = id and self.tools[id]
@@ -698,7 +659,6 @@ function Dock:focus(focused)
   if not focused then self.drag = nil end
 end
 
----------------------------------------------------------------- quit
 function Dock:quit()
   if self.isChild then return self:quitChild() end
   if self.closed then return false end
@@ -714,7 +674,6 @@ function Dock:quit()
   return false
 end
 
----------------------------------------------------------------- child role
 function Dock:loadChild()
   local lv, info = self.love, self.child
   local tool = self.tools[info.tool]
@@ -836,12 +795,9 @@ function Dock:quitChild()
   return false
 end
 
----------------------------------------------------------------- love wiring
 local CALLBACKS = { "update", "draw", "mousepressed", "mousereleased", "mousemoved",
   "wheelmoved", "keypressed", "keyreleased", "textinput", "focus", "quit" }
 
---- Wrap the love.* callbacks already defined. In the main window your callbacks
---- still run (input only when the dock did not use it). In tool windows they do not.
 function Dock:hook()
   assert(not self.hooked, "hook() was already called")
   self.hooked = true

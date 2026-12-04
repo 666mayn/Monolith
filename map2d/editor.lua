@@ -1,27 +1,3 @@
--- map2d/editor.lua
--- A top-down 2D editor for the same voxel map format the g3d map editor uses (g3d-mapedit v1).
--- You look straight down the Z axis at ONE layer (z) of the map; layers below it show through,
--- darkened. Maps saved here open in the 3D editor and vice versa.
---
--- Pure Lua: nothing in here touches love.*. Everything it needs from the outside comes in
--- through Editor.new(opts) (see below), so tests/test_map2d.lua can drive it headless.
---
---   opts.d          draw table: rect(x,y,w,h,color) text(s,x,y,color) line(x1,y1,x2,y2,color,w)
---                   frame(x,y,w,h,color,t) clip(x,y,w,h) unclip()          (suite/glue.lua's)
---   opts.host       { lineHeight, charWidth }
---   opts.textWidth  function(s) -> pixels        (default #s * charWidth)
---   opts.isDown     function(key, ...) -> bool   keyboard poll (love.keyboard.isDown)
---   opts.getMouse   function() -> x, y
---   opts.blocked    function() -> bool           true while a shell prompt owns the keyboard
---   opts.ask        function{label,text,items,onSubmit}   one-line prompt (Shell.prompt)
---   opts.toast      function(text, secs, kind)   kind = "error" | "ok" | nil
---   opts.listMaps   function(dir) -> { "demo", "sub/other", ... }
---   opts.mapDir ("maps")  opts.gameDir ("levels")  opts.map (path to open)
---   opts.entityTypes   list shaped like map2d/entities.lua (the built-in types)      opts.palette  function -> fresh palette
---                      Entity types made in the editor ("+ New Entity") live in the map file (map.entityTypes).
---
--- Space for you: the editor draws into the rectangle given to layout(x, y, w, h).
-
 local BASE = ((...) or ""):match("^(.*%.)[^.]+$") or ""
 local Map = require(BASE .. "map")
 local History = require(BASE .. "history")
@@ -94,7 +70,6 @@ local function toHex(c)
   return string.format("#%02x%02x%02x", floor(c[1] * 255 + 0.5), floor(c[2] * 255 + 0.5), floor(c[3] * 255 + 0.5))
 end
 
--- "#rrggbb" / "rrggbb" / "#rgb" -> r,g,b (0..1) or nil
 local function parseHex(s)
   s = (s or ""):match("^%s*#?(%x+)%s*$")
   if not s then return nil end
@@ -110,8 +85,6 @@ local function sanitize(name)
   return name
 end
 Editor.sanitize = sanitize
-
----------------------------------------------------------------- setup ----
 
 function Editor.new(opts)
   opts = opts or {}
@@ -129,11 +102,8 @@ function Editor.new(opts)
   self.gameDir = opts.gameDir or "levels"
   self.newPalette = opts.palette
   self.onExport = opts.onExport
-  -- Hints (Options > Hints). hintAllowed() -> false while hints are Off or the card was put away this session;
-  -- hintDismiss() records GOT IT for the session. Both optional: without them the card follows self.tipOff.
   self.hintAllowed = opts.hintAllowed
   self.hintDismiss = opts.hintDismiss
-  -- optional sound hook: sound("save" | "delete"); the host decides what (if anything) plays
   self.sound = opts.sound or function() end
 
   local list = {}
@@ -188,7 +158,6 @@ function Editor:setMap(map, path)
   self.cur = clamp(self.cur, 1, max(1, #map.palette))
   self.map.dirty = {}
   self.rev = self.rev + 1
-  -- open on the layer a player would stand on (so ceilings do not hide the room), else the top layer
   local start = map:firstEntity("player_start")
   local _, _, _, _, _, z2 = map:bounds()
   self.layer = start and floor(start.z) or z2 or 0
@@ -206,8 +175,6 @@ function Editor:flash(text, secs, bad)
 end
 
 function Editor:name() return self.path and (self.path:match("([^/]+)%.lua$") or self.path) or "untitled" end
-
------------------------------------------------------------------ layout ----
 
 function Editor:layout(x, y, w, h)
   self.x, self.y, self.w, self.h = x, y, w, h
@@ -245,7 +212,6 @@ function Editor:cellAt(sx, sy)
   return floor(wx), floor(wy), wx, wy
 end
 
--- screen rectangle of the world box x1..x2, y1..y2 (rounded so neighbouring cells never leave seams)
 function Editor:worldRect(x1, y1, x2, y2)
   local sx1, sy1 = self:toScreen(x1, y2)
   local sx2, sy2 = self:toScreen(x2, y1)
@@ -271,12 +237,9 @@ function Editor:zoomAt(factor, sx, sy)
   local c = self.cam
   local wx, wy = self:toWorld(sx, sy)
   c.zoom = clamp(c.zoom * factor, MIN_ZOOM, MAX_ZOOM)
-  -- keep the world point under the cursor where it was
   c.x = wx - (sx - self.vx - self.vw / 2) / c.zoom
   c.y = wy + (sy - self.vy - self.vh / 2) / c.zoom
 end
-
---------------------------------------------------------------- file ops ----
 
 function Editor:pathFor(name) return self.mapDir .. "/" .. sanitize(name) .. ".lua" end
 
@@ -344,7 +307,6 @@ function Editor:openPrompt()
   end)
 end
 
--- Export: write the saved map into gameDir/NAME.lua, where a game loads it from.
 function Editor:exportToGame()
   if not self.path then return self:flash("Save the map first (Ctrl+S); Export copies the saved map", 3, true) end
   if self:isModified() then return self:flash("Unsaved changes: Ctrl+S first, then Export", 3, true) end
@@ -385,8 +347,6 @@ function Editor:redo()
   if self.hist:redo() then self:fixSelection() else self:flash("Nothing to redo") end
 end
 
------------------------------------------------------------------ palette ----
-
 function Editor:curDef() return self.map.palette[self.cur] end
 
 function Editor:setCur(i)
@@ -401,7 +361,6 @@ function Editor:touchPalette()
   self.rev = self.rev + 1
 end
 
--- Add a tile type and select it. Returns its palette index.
 function Editor:addBlockType(name, color)
   local base = self:curDef() or { color = Editor.DEFAULT_TILE_COLOR }
   color = color or base.color
@@ -449,11 +408,6 @@ function Editor:skyDialog()
   self:openDialog{ title = "Sky colour", color = self.map.sky, okLabel = "Apply", onOK = function(_, color) self:setSky(color) end }
 end
 
------------------------------------------------------- name + colour dialog ----
--- One dialog for every "make or edit something with a name and a colour": tile types, entity types, the sky.
---   d.title  d.name (nil = no name field)  d.nameLabel  d.color {r,g,b}  d.okLabel
---   d.onOK(name, color) -> nil, or an error string (the dialog stays open and shows it)
-
 local PRESETS = {
   { 0.55, 0.55, 0.58 }, { 0.85, 0.85, 0.88 }, { 0.30, 0.30, 0.34 }, { 0.10, 0.10, 0.12 },
   { 0.90, 0.30, 0.30 }, { 0.95, 0.55, 0.20 }, { 0.95, 0.82, 0.25 }, { 0.50, 0.80, 0.30 },
@@ -473,7 +427,6 @@ local function hsv2rgb(h, s, v)
   elseif i == 3 then return p, q, v elseif i == 4 then return t, p, v else return v, p, q end
 end
 
--- hOld is kept for greys (no hue to recover), so dragging toward grey does not snap the hue to red
 local function rgb2hsv(r, g, b, hOld)
   local mx, mn = max(r, g, b), min(r, g, b)
   local dd = mx - mn
@@ -493,7 +446,6 @@ function Editor:openDialog(dlg)
   dlg.h, dlg.s, dlg.v = rgb2hsv(c[1], c[2], c[3], 0)
   dlg.orig = { c[1], c[2], c[3] }
   self.dlg = dlg
-  -- a name is the first thing you want to type; the colour has a sensible start already
   if dlg.name ~= nil and self.ask then self:dlgEditName() end
 end
 
@@ -509,8 +461,6 @@ function Editor:dlgSetHSV(h, s, v)
   dl.color = { hsv2rgb(dl.h, dl.s, dl.v) }
 end
 
--- Editing an existing name starts from it. A NEW item's default name ("Tile 2") is only a fallback:
--- the prompt starts empty, so typing replaces it, and an empty Enter keeps it.
 function Editor:dlgEditName()
   local dl = self.dlg
   if not (dl and dl.name ~= nil and self.ask) then return end
@@ -544,7 +494,6 @@ end
 
 function Editor:dlgCancel() self.dlg = nil end
 
--- mouse inside the colour square / hue bar (geometry is stored by drawDialog)
 function Editor:dlgPointer(x, y, press)
   local dl, g = self.dlg, self.dlgGeo
   if not (dl and g) then return false end
@@ -562,10 +511,6 @@ function Editor:dlgPointer(x, y, press)
   end
   return true
 end
-
------------------------------------------------------------ entity types ----
--- Built-in types (opts.entityTypes) + the ones made in the editor (map.entityTypes, saved in the map file).
--- Yours come first in the list.
 
 function Editor:rebuildEntityTypes()
   local list = {}
@@ -588,7 +533,6 @@ function Editor:entityTypeInUse(name)
   return n
 end
 
--- core of "+ New Entity": returns true, or nil + the reason
 function Editor:addEntityType(name, color)
   name = trim(name)
   if name == "" then return nil, "Give the entity a name" end
@@ -648,8 +592,6 @@ function Editor:deleteEntityType()
   self:flash("Deleted entity type '" .. rec.name .. "'")
 end
 
------------------------------------------------------------------ entities ----
-
 function Editor:fixSelection()
   if not self.sel then return end
   for _, e in ipairs(self.map.entities) do if e == self.sel then return end end
@@ -662,7 +604,6 @@ function Editor:entityBox(e)
   return w, d, h, def
 end
 
--- is world point (wx,wy) on entity e? (box grown a little so tiny ones stay clickable)
 function Editor:entityHit(e, wx, wy)
   local w, d = self:entityBox(e)
   local padW, padD = max(w, 0.6), max(d, 0.6)
@@ -727,7 +668,6 @@ end
 function Editor:setField(e, key, value) self.hist:run(function() self.map:setEntityField(e, key, value) end) end
 function Editor:setProp(e, key, value) self.hist:run(function() self.map:setEntityProp(e, key, value) end) end
 
--- click on an inspector row
 function Editor:editEntityField(e, key, kind)
   if not self.ask then return end
   self.ask{ label = key, text = tostring(e[key] or ""), onSubmit = function(t)
@@ -762,11 +702,8 @@ function Editor:editEntityProp(e, pd)
   end }
 end
 
------------------------------------------------------------ block editing ----
-
 function Editor:setBlock(x, y, id) return self.map:set(x, y, self.layer, id) end
 
--- topmost block under a cell at or below the current layer (for Pick)
 function Editor:blockAt(x, y)
   for z = self.layer, self.layer - DEPTH, -1 do
     local id = self.map:get(x, y, z)
@@ -775,7 +712,6 @@ function Editor:blockAt(x, y)
   return 0
 end
 
--- integer cells on the line between two cells (so fast drags leave no gaps)
 local function lineCells(x0, y0, x1, y1, fn)
   local dx, dy = abs(x1 - x0), abs(y1 - y0)
   local sx, sy = x0 < x1 and 1 or -1, y0 < y1 and 1 or -1
@@ -868,8 +804,6 @@ function Editor:setLayer(z)
   self.layer = clamp(z, -200, 200)
 end
 
----------------------------------------------------------------- play-test ----
-
 function Editor:startPlay()
   self:endDrag(true)
   local s = self.map:firstEntity("player_start")
@@ -917,8 +851,6 @@ function Editor:updatePlay(dt)
   self.cam.x, self.cam.y = p.x, p.y
 end
 
-------------------------------------------------------------------- update ----
-
 local PAN_KEYS = { w = { 0, 1 }, s = { 0, -1 }, a = { -1, 0 }, d = { 1, 0 },
                    up = { 0, 1 }, down = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } }
 
@@ -937,8 +869,6 @@ function Editor:update(dt)
     self.cam.y = self.cam.y + dy * speed
   end
 end
-
--------------------------------------------------------------------- input ----
 
 local TOOL_KEYS = {}
 for _, t in ipairs(Editor.TOOLS) do TOOL_KEYS[t.key] = t.id end
@@ -1106,8 +1036,6 @@ function Editor:wheelmoved(dx, dy)
   else self:zoomAt(1.18 ^ dy, x, y) end
 end
 
------------------------------------------------------------------ drawing ----
-
 function Editor:refresh()
   if next(self.map.dirty) then self.map.dirty = {}; self.rev = self.rev + 1 end
   local key = self.rev .. ":" .. self.layer .. ":" .. tostring(self.isolate)
@@ -1137,7 +1065,6 @@ function Editor:refresh()
   self.top, self.topKeys, self.topZ = top, keys, topZ
 end
 
--- one scratch colour: the only caller hands it straight to d.rect, which reads it at once (no table per block per frame)
 local shadeScratch = { 0, 0, 0, 1 }
 local function shaded(c, k, a)
   local t = shadeScratch
@@ -1192,7 +1119,6 @@ function Editor:drawWorld()
   local wx2, wy1 = self:toWorld(vx + vw, vy + vh)
   local xmin, xmax, ymin, ymax = floor(wx1) - 1, ceil(wx2) + 1, floor(wy1) - 1, ceil(wy2) + 1
 
-  -- blocks (top-most one per cell, darker the deeper it is below the current layer)
   local pal, top, topZ = self.map.palette, self.top, self.topZ
   local layer = self.layer
   for _, k in ipairs(self.topKeys) do
@@ -1206,7 +1132,6 @@ function Editor:drawWorld()
     end
   end
 
-  -- grid + axes
   if self.showGrid and zoom >= 5 then
     local step = zoom >= 10 and 1 or 4
     for x = floor(xmin / step) * step, xmax, step do
@@ -1318,8 +1243,6 @@ function Editor:overPanel(x, y)
   return false
 end
 
------------------------------------------------------------------ panels ----
-
 local function section(self, x, y, w, label)
   local d, lh = self.d, self.host.lineHeight
   d.text(label, x + 8, y, T.dim)
@@ -1361,7 +1284,6 @@ function Editor:drawToolbar()
   btn("Play", function() self:startPlay() end, { hint = "Play-test in 2D (F5)" })
   btn("Help", function() self.help = true end, { hint = "Shortcut list (F1)" })
 
-  -- layer control, right-aligned
   local label = "Layer " .. self.layer
   local lw = self.tw(label) + 16
   local rx = x0 + w - lw - 2 * (lh + 10) - 14
@@ -1386,7 +1308,6 @@ function Editor:drawToolColumn()
       { active = self.tool == t.id, hint = t.hint, left = true, keyLabel = t.key })
     by = by + bh + 3
   end
-  -- what a click will place right now
   by = section(self, x0, by + 8, w, ENTITY_TOOLS[self.tool] and "ENTITY" or "TILE")
   local def, col, alpha
   if ENTITY_TOOLS[self.tool] then def = self.entityIndex[self.entityType]; col = def and def.color
@@ -1402,7 +1323,6 @@ function Editor:scrollPaletteTo(i)
   self.palScroll = clamp(self.palScroll, i - (self.palVisible or 6), i - 1)
 end
 
--- generic scrolling list; returns nothing. rows = array of { label, color, active, onClick, dim }
 function Editor:drawList(x, y, w, h, rows, scrollKey)
   local d, lh = self.d, self.host.lineHeight
   local rowH = lh + 6
@@ -1546,8 +1466,6 @@ function Editor:drawRightPanel()
   d.unclip()
 end
 
--- First-steps card on a fresh, untouched map. Goes away on the first edit or with "Got it" (for the session),
--- and never shows while Options > Hints is Off.
 local TIP = {
   "Start here",
   "1  Pick a tile type on the right, or make your own",
@@ -1577,8 +1495,6 @@ function Editor:drawTip()
   d.rect(bx - 1, by - 1, bw + 2, bh + 2, T.accent)
   d.rect(bx, by, bw, bh, { T.panel[1], T.panel[2], T.panel[3], 0.96 })
   for i, l in ipairs(TIP) do d.text(l, bx + 16, by + 10 + (i - 1) * (lh + 3), i == 1 and T.accent or T.text) end
-  -- Register the card's blocking hit FIRST: hits are tested last-to-first, so
-  -- anything added after the button would swallow its click.
   self:addHit(bx, by, bw, bh, nil, { block = true })
   local gw = self.tw("Got it") + 20
   self:button(bx + bw - gw - 10, by + bh - lh - 16, gw, lh + 8, "Got it", function()
@@ -1586,8 +1502,6 @@ function Editor:drawTip()
     if self.hintDismiss then self.hintDismiss() end
   end, { hint = "Hide this" })
 end
-
---------------------------------------------------------------- dialog ----
 
 function Editor:drawDialog()
   local dl = self.dlg
@@ -1624,7 +1538,6 @@ function Editor:drawDialog()
     cy = cy + lh + 12
   end
 
-  -- saturation / value square
   local sx, sy = bx + pad, cy
   local N = 20
   local cs = sq / N
@@ -1640,7 +1553,6 @@ function Editor:drawDialog()
   d.frame(mx - 5, my - 5, 10, 10, { 0, 0, 0, 1 }, 2)
   d.frame(mx - 4, my - 4, 8, 8, { 1, 1, 1, 1 }, 1)
 
-  -- hue bar
   local hx = sx + sq + gap
   local HN = 36
   local hs = sq / HN
@@ -1654,7 +1566,6 @@ function Editor:drawDialog()
   d.rect(hx - 2, floor(hy), hueW + 4, 1, { 1, 1, 1, 1 })
   self.dlgGeo = { sx = sx, sy = sy, sq = sq, hx = hx, hy = sy, hw = hueW }
 
-  -- preview (old | new) + hex
   local px = hx + hueW + gap
   local pw = bx + bw - pad - px
   local c, o = dl.color, dl.orig
@@ -1669,7 +1580,6 @@ function Editor:drawDialog()
   local hyb = py + ph + lh + 10
   self:button(px, hyb, pw, lh + 10, toHex(c), function() self:dlgEditHex() end, { modal = true, hint = "Click to type a #rrggbb colour" })
 
-  -- quick colours
   cy = sy + sq + 12
   d.text("Quick colours", bx + pad, cy, T.dim)
   cy = cy + lh + 4

@@ -1,10 +1,3 @@
--- suite/tools/updater.lua
--- The Updater tool: opens ONLY as a pop-out window via MONOLITH > Updates.
--- Compares the running Monolith folder against 666mayn/Monolith (`main` by default,
--- or `shell` when opted into Early Access), reads coupled `release.txt` metadata,
--- prompts on custom builds, supports per-file checkbox installation, and restarts
--- Monolith cleanly via suite/restarter.lua.
-
 local glue = require("suite.glue")
 local restarter = require("suite.restarter")
 
@@ -231,7 +224,6 @@ local function hasGitRepo(root)
   return false
 end
 
--- Parse coupled release.txt (first non-empty line = version, subsequent lines = patch notes)
 function Updater.parseRelease(text)
   if type(text) ~= "string" or text == "" then return nil end
   local version, notes = nil, {}
@@ -286,7 +278,6 @@ local function isIgnoredPath(path)
   return false
 end
 
--- Compare remote diff (HEAD..FETCH_HEAD), working tree vs FETCH_HEAD, and git status.
 function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
   local remoteMap = parseNameStatus(remoteDiffOut)
   local workMap = parseNameStatus(workDiffOut)
@@ -310,9 +301,6 @@ function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
     list[#list + 1] = { path = path, kind = kind, selected = true }
   end
 
-  -- Files in FETCH_HEAD that differ from or are missing in the running Monolith folder.
-  -- workMap (working tree vs FETCH_HEAD) is the ground truth: files that already match
-  -- FETCH_HEAD on disk are not re-flagged even if HEAD has not advanced yet.
   for path, wst in pairs(workMap) do
     local rst = remoteMap[path]
     if wst == "D" or rst == "A" then
@@ -675,7 +663,6 @@ function Updater.draw(x, y, w, h)
   d.text(repoTxt, x + w - pad - glue.textWidth(repoTxt), cy, earlyAccess and T.warn or T.dim)
   cy = cy + lh + 8
 
-  -- Status & Release card
   local shownRel = (not earlyAccess) and (remoteRelease or localRelease) or nil
   local noteCount = shownRel and math.min(2, #(shownRel.notes or {})) or 0
   local cardLines = 2 + (earlyAccess and 1 or (1 + noteCount))
@@ -711,7 +698,6 @@ function Updater.draw(x, y, w, h)
   d.text(verLine, x + pad + 10, ly, T.text)
   cy = cy + cardH + 8
 
-  -- Early Access opt-in toggle bar
   local eaH = lh + 10
   local eaRect = { x + pad, cy, innerW, eaH }
   local mx, my = love.mouse.getPosition()
@@ -723,7 +709,6 @@ function Updater.draw(x, y, w, h)
   buttons[#buttons + 1] = { rect = eaRect, run = function() Updater.setEarlyAccess(not earlyAccess) end }
   cy = cy + eaH + 10
 
-  -- Big "Install & Restart" button
   local bigH = lh + 20
   local bigRect = { x + pad, cy, innerW, bigH }
   local bigHot = inRect(bigRect, mx, my)
@@ -740,7 +725,6 @@ function Updater.draw(x, y, w, h)
   buttons[#buttons + 1] = { rect = bigRect, run = Updater.pullAndRestart }
   cy = cy + bigH + 8
 
-  -- Secondary action buttons
   local specs = {
     { label = "Check Updates (C)", run = Updater.check },
     { label = "Restart Only (R)",  run = Updater.restartOnly },
@@ -759,7 +743,6 @@ function Updater.draw(x, y, w, h)
   end
   cy = cy + bh + 10
 
-  -- Custom build prompt or file comparison checklist
   if #diffFiles > 0 then
     if customBuildPrompt == "ask" then
       local askH = lh * 2 + 28
@@ -832,7 +815,6 @@ function Updater.draw(x, y, w, h)
     end
   end
 
-  -- Output log
   local logH = math.max(60, y + h - pad - cy)
   d.rect(x + pad, cy, innerW, logH, T.bar)
   d.frame(x + pad, cy, innerW, logH, T.border, 1)

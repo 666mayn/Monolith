@@ -1,10 +1,3 @@
--- suite/restarter.lua
--- Special restarter for Monolith itself, used by the Updater tool (suite/tools/updater.lua)
--- so pulled updates can be applied cleanly by restarting the main Monolith process.
---
--- Can be required as a module (`require("suite.restarter")`) or executed directly as a
--- detached helper script (`luajit suite/restarter.lua --run-restart --delay=1 --os=Linux -- <exe> [args...]`).
-
 local spawn = require("libs.multidisplay.spawn")
 
 local Restarter = {}
@@ -27,8 +20,6 @@ local function quoteForOS(osName, s)
   return quoteUnix(s)
 end
 
--- Strip child-window flags (--md-child, --md-session, --md-nonce, --md-geom) so a restart
--- always launches the main Monolith window rather than an orphaned tool window.
 function Restarter.filterArgs(args)
   local out = {}
   for _, a in ipairs(args or {}) do
@@ -39,7 +30,6 @@ function Restarter.filterArgs(args)
   return out
 end
 
--- Build the relaunch arguments for Monolith (the source folder if unfused + filtered user args).
 function Restarter.buildArgs(lv, globalArgs)
   local args = {}
   local isFused = lv and lv.filesystem and lv.filesystem.isFused and lv.filesystem.isFused()
@@ -48,13 +38,11 @@ function Restarter.buildArgs(lv, globalArgs)
     if src and src ~= "" then args[#args + 1] = src end
   end
   for _, a in ipairs(Restarter.filterArgs(globalArgs)) do
-    -- avoid duplicating the source folder if it was already in globalArgs
     if a ~= args[1] then args[#args + 1] = a end
   end
   return args
 end
 
--- Locate a Lua/LuaJIT binary on PATH when available, or nil to use shell-level delay fallback.
 function Restarter.findLua(osName, popen)
   popen = popen or io.popen
   if not popen then return nil end
@@ -67,7 +55,6 @@ function Restarter.findLua(osName, popen)
   return nil
 end
 
--- Build the detached OS command that waits `delay` seconds and relaunches Monolith.
 function Restarter.buildCommand(osName, exe, args, opts)
   opts = opts or {}
   if not spawn.supported(osName) then return nil, "unsupported platform: " .. tostring(osName) end
@@ -103,7 +90,6 @@ function Restarter.buildCommand(osName, exe, args, opts)
   return string.format('(sleep %d && %s) >/dev/null 2>&1 &', delay, launchLine)
 end
 
--- Spawn the detached restarter. Returns true, or false + reason.
 function Restarter.restart(opts)
   opts = opts or {}
   local lv = opts.love or love
@@ -133,7 +119,6 @@ function Restarter.restart(opts)
   return true
 end
 
--- Standalone CLI entry point when invoked as a detached restarter process.
 function Restarter.main(cliArgs, execute)
   execute = execute or os.execute
   local delay, osName, sep = 1, "Linux", nil

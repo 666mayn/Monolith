@@ -1,4 +1,3 @@
--- Run from the Monolith folder:  texlua tests/test_ui_editor.lua   (or luajit)
 local files = {}
 local font = { getHeight=function() return 16 end, getWidth=function(_, s) return #tostring(s or "")*8 end, getAscent=function() return 12 end,
                getBaseline=function() return 12 end, getDescent=function() return 4 end }
@@ -44,19 +43,16 @@ local function report()
 end
 report()
 editor.toggle()
--- click on the button to select it
 editor.mousepressed(900, 330, 1)
 local sel, field, buf = editor._selection()
 check("button selected", sel ~= nil and sel.target == row)
 check("a fresh editor has no edits (the tutorial may play)", editor.hasEdits() == false)
 check("fill buffer starts as default", buf.fill == "default")
 
--- TAB walks text,color,font,radius,shape,fill,alpha,move,text
 local seen = {}
 for i = 1, 9 do editor.keypressed("tab") local _, f = editor._selection() seen[#seen+1] = f end
 check("tab order", table.concat(seen, ",") == "color,font,radius,shape,fill,alpha,move,text,color", table.concat(seen, ","))
 
--- SHAPE via keyboard: go to shape field
 local function goto_(name) for i = 1, 12 do local _, f = editor._selection() if f == name then return end editor.keypressed("tab") end end
 goto_("shape")
 editor.keypressed("right"); check("shape -> triangle", row.shape == "triangle", row.shape)
@@ -65,7 +61,6 @@ editor.keypressed("right"); check("shape wraps to round = default(nil)", row.sha
 editor.keypressed("left");  check("shape left wraps to none", row.shape == "none", row.shape)
 editor.keypressed("backspace"); check("backspace resets shape", row.shape == nil)
 
--- FILL via typing
 goto_("fill")
 for c in ("#FF0000"):gmatch(".") do editor.textinput(c) end
 check("fill typed", row.fill and row.fill[1] == 1 and row.fill[2] == 0, row.fill and row.fill[1])
@@ -73,11 +68,9 @@ check("a recorded edit means the defaults are edited", editor.hasEdits() == true
 editor.keypressed("backspace"); check("half-typed fill keeps previous valid", row.fill ~= nil)
 editor.textinput("0")
 check("fill valid again", row.fill and row.fill[1] == 1)
--- clear fill
 for i = 1, 12 do editor.keypressed("backspace") end
 check("empty fill -> default", row.fill == nil)
 
--- ALPHA
 goto_("alpha")
 editor.keypressed("left"); check("alpha -5%", math.abs((row.shapeAlpha or 1) - 0.95) < 1e-9, row.shapeAlpha)
 love.keyboard.isDown = function(k) return k == "lshift" end
@@ -88,12 +81,10 @@ check("alpha floors at 0", row.shapeAlpha == 0, row.shapeAlpha)
 for i = 1, 30 do editor.keypressed("right") end
 check("alpha at 100% is stored as default", row.shapeAlpha == nil, row.shapeAlpha)
 
--- ROUND slider (the edge editor) still works, independent of the new fields
 goto_("radius")
 editor.keypressed("right"); check("round + 1", row.radius == 13, row.radius)
 editor.keypressed("backspace"); check("round back to default", row.radius == nil)
 
--- everything together persists + survives export data path
 row.shape, row.fill, row.shapeAlpha, row.radius = nil, nil, nil, nil
 goto_("shape"); editor.keypressed("right")
 goto_("fill"); for c in ("2EC4FF"):gmatch(".") do editor.textinput(c) end
@@ -107,12 +98,10 @@ check("saved fill", type(e.fill) == "table" and math.abs(e.fill[3] - 1) < 1e-9)
 check("saved alpha", math.abs(e.shapeAlpha - 0.6) < 1e-9, e.shapeAlpha)
 check("saved radius", e.radius == 17, e.radius)
 
--- Delete resets ALL of it
 editor.keypressed("delete")
 check("reset clears shape/fill/alpha/radius", row.shape == nil and row.fill == nil and row.shapeAlpha == nil and row.radius == nil)
 check("reset clears saved edit", (load(files["ultimate_ui_sandbox_edits.txt"])().testMenu or {})["rows#play"] == nil)
 
--- Reload path: saved edit is re-applied to a fresh page (restart)
 goto_("shape"); 
 editor._reset()
 files["ultimate_ui_sandbox_edits.txt"] = saved
@@ -123,12 +112,10 @@ check("edits re-applied on restart: shape", row2.shape == "triangle", row2.shape
 check("edits re-applied on restart: fill", type(row2.fill) == "table")
 check("edits re-applied on restart: alpha", row2.shapeAlpha and math.abs(row2.shapeAlpha - 0.6) < 1e-9)
 
--- drawing the editor panel doesn't crash with the new rows
 editor.toggle(); report(); editor.mousepressed(900, 330, 1)
 local okd, err = pcall(editor.draw)
 check("editor panel draws", okd, err)
 
--- export: widgets screens carry the new item fields through the serializer, in a readable order
 local serialize = require("ultimate_ui.sandbox.serialize")
 local out = serialize.serialize({ text = "PLAY", action = "play", shape = "triangle", fill = { 0.18, 0.77, 1 }, shapeAlpha = 0.6, radius = 17, color = { 1, 1, 1 } })
 print(out)

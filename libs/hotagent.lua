@@ -1,47 +1,3 @@
--- hotagent.lua : live code reload for a running LÖVE 11.x game (LuaJIT).
---
--- Save a .lua file and the running game picks it up: no restart, and the game's state survives.
--- It is OFF unless asked for: set MONOLITH_HOT=1 in the environment (a launcher such as Monolith's Run does
--- this), or pass --hot, or call start(). Otherwise this file does NOTHING (no hooks, no file watching),
--- so it is safe to leave in a release build.
---
--- USE (first line of main.lua, before anything else is required):
---
---     pcall(require, "hotagent")
---
--- You can also switch it on yourself:  love . --hot   (or  require("hotagent").start()  in code).
---
--- WHAT A SAVE DOES
---   * A module you already `require`d is re-run and merged INTO the existing module table, so every
---     file holding `local Player = require("player")` sees the new functions at once.
---   * Module-level locals keep their runtime value (`local score`, `local enemies = {}`) when the game
---     changed them. A local the game never touched takes your edited value (`local SPEED = 200` -> 300).
---     The same rule applies to plain fields of the module table.
---   * main.lua reloads too: love.update / love.draw / ... are swapped, their locals carried over.
---     love.load is NOT run again.
---   * A syntax error or a failing top level keeps the OLD code running. A runtime error in a love
---     callback pauses the game and shows it on screen (no crash, state kept); save a fix to resume.
---   * Output goes to stdout as `[hot] ...` lines plus the raw `file.lua:12: message`, which
---     Monolith's console turns into click / F8 jump targets.
---
--- LIMITS (every hot-swap system has these)
---   * Top-level side effects run again (e.g. a module that registers an event handler registers it twice).
---     Put `-- hot: skip` in the first lines of such a file (never reloaded) or `-- hot: fresh` (no state merge).
---   * A module that returns a function (not a table) is replaced; holders keep the old function.
---   * Functions that were copied into other tables or locals (`local f = M.f`) keep the old code.
---   * LÖVE objects created at a module's top level (images, fonts, worlds) are recreated on reload.
---   * Functions already running (a coroutine, a callback stored in a table of the game) keep their old code.
---   * main.lua's top level runs again on save, so a global it assigns (`score = 0`) is reset; locals are carried.
---   * conf.lua is only read at startup. Assets are not reloaded (see hot.onChange below).
---
--- API (all optional)
---   local hot = require("hotagent")
---   hot.setup{ interval = 0.25, overlay = true, catch = true, main = true, exts = {"lua","glsl"}, log = print }
---   hot.onChange = function(path) end        -- a watched file changed that is not a loaded module
---   hot.onReload = function(name, path) end  -- after a module was reloaded
---   module.on_hot_reload = function(self) end -- a module's own hook, called after ITS reload
---   hot.reload("player.lua")                 -- force one file now        hot.status() -> table
-
 local M = { version = "0.1.0", enabled = false, active = false }
 
 local loadchunk = loadstring or load
@@ -70,10 +26,6 @@ local realRequire
 
 local function out(s) pcall(cfg.log, s) end
 local function note(text, bad, secs) notice = { text = text, bad = bad, till = clock + (secs or 2.5) } end
-
----------------------------------------------------------------------------------------- snapshots --
--- A snapshot records what the SOURCE defined (primitives by value, tables structurally, functions /
--- userdata as a kind). "Untouched at runtime" is then `same(currentValue, snapshot)`.
 
 local NILV = { kind = "nil" }
 
@@ -127,11 +79,8 @@ local function same(cur, sn, seen)
   return cur == sn
 end
 
----------------------------------------------------------------------------------------- function walk --
-
 local function isC(f) local i = debug.getinfo(f, "S"); return not i or i.what == "C" end
 
--- tables the walk must not enter: the standard library, LÖVE, and every OTHER loaded module
 local function skipSet(a, b)
   local s = { [_G] = true, [package] = true, [package.loaded] = true }
   for _, n in ipairs({ "string", "table", "math", "os", "io", "debug", "coroutine", "bit", "jit", "ffi", "love" }) do
@@ -143,8 +92,6 @@ local function skipSet(a, b)
   return s
 end
 
--- keys of `t` whose value is a table or function, in a fixed order: the OLD and the NEW load of a module must
--- visit things in the same order, or a function shared by several others would get different paths in each
 local function sortedKeys(t)
   local ks, n = {}, 0
   for k, v in next, t do
@@ -160,8 +107,6 @@ local function sortedKeys(t)
   return ks
 end
 
--- every Lua function reachable from `root` (table fields, and the upvalues of those functions), by
--- stable paths, so the OLD and the NEW version of a module can be paired function by function
 local function collectFuncs(root, skip)
   local funcs, seenT, seenF, budget = {}, {}, {}, 30000
   local queue, qi = {}, 1
@@ -203,7 +148,6 @@ local function collectFuncs(root, skip)
   return funcs
 end
 
--- load-time snapshot of every upvalue cell the functions use (keyed by the cell's identity)
 local function upSnaps(funcs, skip, into)
   local ups = into or {}
   for _, f in pairs(funcs) do
@@ -219,7 +163,6 @@ local function upSnaps(funcs, skip, into)
   return ups
 end
 
--- keep the old cell (the runtime state) or take the new one (the source's value)?
 local function shouldJoin(ov, nv, prev, map)
   if nv == nil or rawequal(ov, nv) then return true end    -- not initialised by the top level: keep what the game put there
   local tn = type(nv)
@@ -229,8 +172,6 @@ local function shouldJoin(ov, nv, prev, map)
   return not same(ov, prev)                                -- changed by the game -> keep; untouched -> take the edit
 end
 
--- `cells` collects every NEW cell that was joined to an old one (new cell id -> old function + index), so the
--- functions that have no old counterpart (added by this edit) can be pointed at the same old cell afterwards
 local function joinUps(of, nf, map, prevUps, joined, cells)
   local count, seenName = 0, {}
   local i = 1
@@ -263,8 +204,6 @@ local function joinUps(of, nf, map, prevUps, joined, cells)
   return count
 end
 
--- pair old / new functions (path -> function sets) and carry the runtime locals over;
--- returns the new baseline and how many cells were kept
 local function carryLocals(oldF, newF, rec, map)
   local prev, joined, kept, cells = (rec and rec.ups) or {}, {}, 0, {}
   for path, nf in pairs(newF) do
@@ -298,9 +237,6 @@ local function carryLocals(oldF, newF, rec, map)
   return ups, kept
 end
 
----------------------------------------------------------------------------------------- table merge --
-
--- merge `new` INTO `old` (identity of `old` and of its sub-tables is kept)
 local function merge(old, new, sn, map, seen)
   if seen[new] then return end
   seen[new] = true
@@ -338,8 +274,6 @@ local function merge(old, new, sn, map, seen)
     end
   end
 end
-
----------------------------------------------------------------------------------------- love callbacks --
 
 local PROXIED = {}
 for _, n in ipairs({ "load", "update", "draw", "keypressed", "keyreleased", "textinput", "textedited", "mousepressed",
@@ -479,8 +413,6 @@ local function install()
   end
   setmetatable(love, mt)
 end
-
----------------------------------------------------------------------------------------- reloading --
 
 local function compile(src, rel)
   return loadchunk(src, "@" .. rel)
@@ -637,8 +569,6 @@ function M.reload(rel)
   return true
 end
 
----------------------------------------------------------------------------------------- watching --
-
 local function watched(name)
   local e = name:match("%.(%w+)$")
   return e and cfg.exts[e:lower()] or false
@@ -694,7 +624,6 @@ local function check()
       elseif sig ~= rec.sig then
         rec.pend, rec.pendAt = sig, clock + cfg.settle
       elseif os.time() - (info.modtime or 0) <= RECENT then
-        -- two saves in the same second with the same size look identical to stat(): compare the text too
         local src = fs.read(rel)
         if rec.src == nil then rec.src = src
         elseif src ~= nil and src ~= rec.src then rec.src = src; rec.pend, rec.pendAt = sig, clock + cfg.settle end
@@ -724,8 +653,6 @@ function M.poll(dt)
   end
   if clock >= nextScan then pcall(rescan) end
 end
-
----------------------------------------------------------------------------------------- start / config --
 
 function M.setup(opts)
   if type(opts) ~= "table" then return M end

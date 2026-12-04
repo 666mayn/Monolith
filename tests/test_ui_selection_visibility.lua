@@ -1,4 +1,3 @@
--- tests/test_ui_selection_visibility.lua : bug 6 -- selection highlight only with a gamepad . texlua tests/test_ui_selection_visibility.lua
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local pads, mx, my = {}, 5, 5
 love = { graphics = setmetatable({}, {__index=function() return function() end end}),

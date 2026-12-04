@@ -1,17 +1,3 @@
--- cursor.lua
--- Replaces the system mouse cursor with whatever image is in cursor/ (see cursor/README.md).
--- Drop a .png / .jpg / .bmp / .tga there (nested folders are fine; first one by path wins),
--- restart, done. No image = the normal system cursor.
---
---   UI.init() calls cursor.init() for you.
---   cursor.init()        (re)scan cursor/ and apply it
---   cursor.set(path)     use one specific image file (from the game root)
---   cursor.reset()       back to the system cursor
---   cursor.path()        the file in use, or nil
---
--- config.lua:  cursor = true|false,  cursorSize = 32 (longest side, px),
---              cursorHotspot = { 0.5, 0.5 } (the clicking pixel, as fractions of the image)
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 local config = require(ROOT .. ".config")
@@ -43,15 +29,12 @@ local function scan(dir, depth, out)
     end
 end
 
--- Every usable image under cursor/, sorted by path.
 function cursor.list()
     local out = {}
     if love.filesystem.getInfo(DIR, "directory") then scan(DIR, 1, out) end
     return out
 end
 
--- Shrinks `src` so its longest side is `size` px. Averages up to 4x4 samples per pixel
--- (alpha-weighted, so edges don't get dark fringes). Images already that small are kept.
 local function fit(src, size)
     local sw, sh = src:getDimensions()
     local longest = math.max(sw, sh)
@@ -83,7 +66,6 @@ function cursor.reset()
     if love.mouse and love.mouse.setCursor then pcall(love.mouse.setCursor) end   -- no argument = system default
 end
 
--- Applies one image file as the cursor. Returns true on success.
 function cursor.set(path)
     if not (love.mouse and love.mouse.newCursor and love.mouse.isCursorSupported()) then return false end
     local ok, result = pcall(function()

@@ -1,6 +1,3 @@
--- tests/test_module_contracts.lua : the contracts of the two extracted modules, suite/runner.lua and suite/tools/code/options.lua,
--- and that the facades in glue.lua / code.lua still delegate (v0.0.8 modularization).
--- Mocked LOVE over a real temp folder.   texlua tests/test_module_contracts.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -39,7 +36,6 @@ love = {
   },
 }
 
----------------------------------------------------------------------------------------------------- Runner
 local Runner = require("suite.runner")
 local glue = require("suite.glue")
 ok("glue.loveExe is the runner's", glue.loveExe == Runner.loveExe)
@@ -49,7 +45,6 @@ arg = { [-1] = "C:\\Games\\love.exe", [0] = "main.lua" }
 eq("loveExe uses the lowest arg index", Runner.loveExe(), "C:/Games/love.exe")
 arg = realArg
 
--- readLog: advances the offset, restarts when the log shrinks, marks the exit line and drops the pid file
 put(ROOT .. "/job.log", "hello\n"); put(ROOT .. "/job.pid", "4242\n")
 local job = { log = ROOT .. "/job.log", pid = ROOT .. "/job.pid", offset = 0 }
 eq("readLog first chunk", Runner.readLog(job), "hello\n")
@@ -63,7 +58,6 @@ eq("stop never signals an exited job", Runner.stop(job, function() return false 
 eq("stop refuses junk", Runner.stop("junk", function() return false end), false)
 eq("readLog on junk", Runner.readLog(nil), "")
 
--- start: the launcher script is written, the log is created, a job comes back (love itself is not installed here)
 local env = { isWindows = function() return false end, shellQuote = function(s) return "'" .. s .. "'" end,
               saveReal = function(n) return ROOT .. "/save/" .. n end }
 local j, err = Runner.start(ROOT .. "/my_projects/game", env)
@@ -73,7 +67,6 @@ ok("start created the log", slurp(ROOT .. "/save/run.log") ~= nil)
 local j2, err2 = Runner.start(ROOT .. "/x", { isWindows = env.isWindows, shellQuote = env.shellQuote, saveReal = function() return nil end })
 eq("start without a save folder fails with a message", j2, nil); ok("   message given", type(err2) == "string")
 
--- the facade still validates BEFORE delegating
 eq("startGame refuses a non-project", select(1, glue.startGame("/etc")), nil)
 glue.setProject("game")
 ok("startGame accepts the open project", glue.startGame(glue.projectRoot()) ~= nil)
@@ -81,7 +74,6 @@ os.remove(ROOT .. "/my_projects/game/main.lua")
 local _, why = glue.startGame(glue.projectRoot())
 ok("startGame refuses a project without main.lua", tostring(why):find("main.lua", 1, true))
 
----------------------------------------------------------------------------------------------------- Options
 local Options = require("suite.tools.code.options")
 local View = require("code").View
 local C = { line = { 0, 0, 0, 1 } }
@@ -102,25 +94,20 @@ eq("theme switch is recorded", o.look().theme, "midnight")
 ok("theme switch recolors the shared palette (Midnight bg)", math.abs(View.theme.bg[3] - 0.13) < 0.01)
 ok("save wrote the options file", (slurp(ROOT .. "/save/monolith_code_options.txt") or ""):find("theme=midnight", 1, true))
 ok("save told the other windows", bcast >= 1)
--- a code color: set, written, reset
 local tok = o.codeItems()[2]
 ok("code color rows have a flyout", type(tok.sub) == "function")
 tok.sub()[1].run()
 ok("code color is saved", (slurp(ROOT .. "/save/monolith_code_options.txt") or ""):find("color.keyword=#", 1, true))
--- reload picks the file up again (another window changed it)
 put(ROOT .. "/save/monolith_code_options.txt", "theme=graphite\nmaptheme=plum\nwaves=off\n")
 o.load(true)
 eq("reload reads the theme", o.look().theme, "graphite")
 eq("reload reads the map theme", o.look().mapTheme, "plum")
--- garbage in the file falls back, never throws
 put(ROOT .. "/save/monolith_code_options.txt", "theme=nonsense\ncolor.text=zzz\nfontsize=abc\n\0\255\n")
 ok("a damaged options file loads", pcall(o.load))
 ok("   and keeps a valid theme", o.look().theme ~= nil)
--- font size change asks for a relayout through env, not a global
 local n0 = relays
 o.fontSizeItems()[1].run()
 ok("font size change calls env.relayout", relays > n0)
--- the shell may not exist yet (before Code.load): nothing throws
 local early = Options.new{ palette = {}, shell = function() return nil end, relayout = function() end }
 ok("save before the shell exists is safe", pcall(early.save))
 

@@ -1,34 +1,3 @@
--- suite/tools/code.lua
--- The code editor tool: code.Workspace (tabs, save, lint, error jumping) wired to LÖVE through
--- suite/glue.lua, plus the things a window needs that the pure-Lua core does not have:
--- a doc tab strip, quick-open, find / replace, project search, run + console, autocomplete, zoom.
---
---   Ctrl+O  open: pick a project, then one of its files     Ctrl+P  quick-open in the open project
---   Ctrl+N new file   Ctrl+Shift+N new project   Ctrl+W close (twice to discard)
---   Ctrl+S save       Ctrl+Shift+S save as: pick a project, then a file name
---   Only files inside your projects can be opened or saved (see suite/glue.lua).
---   Ctrl+F find (Enter next, Shift+Enter previous)   F3 / Shift+F3   Ctrl+G go to line
---   Ctrl+H replace in this file   (type what to find, Enter; then the replacement:
---                                  Enter = replace ALL, Shift+Enter = replace the next one)
---   Ctrl+Shift+F  find in all project files -> results in the Search panel (click a line to jump)
---   F5 run the project (saves open files first)   Ctrl+F5 restart   Shift+F5 stop
---   Ctrl+`  show / hide the bottom panel          F8 / Shift+F8  next / previous error or result
---   Ctrl+E  jump to the file:line of an error message on the clipboard
---   Ctrl+Space autocomplete (also pops up by itself after 2 letters, or after "." / ":")
---             Up/Down choose, Tab accepts (Enter accepts once you have used Up/Down), Esc closes
---   Ctrl+B  show / hide the Explorer (left sidebar: your project's files + the UI editor's exports/)
---   Ctrl+PgUp/PgDn  switch file      Ctrl+= / Ctrl+- / Ctrl+0  zoom
---   Menus (top-left, or Alt+F / Alt+E / Alt+V / Alt+R / Alt+O): File, Edit, View, Run, Options
---   Options: Code Color, Suite Themes, Suite Font, Map Editor Font, Map Editor Themes, Hints, VSync, Frame Limit, Background Waves, Sound FX (see "options" below)
---   plus everything in code/view.lua's keymap (undo, comment, duplicate line, ...)
---
--- Sounds (assets/*.ogg via suite/sfx.lua): typing, backspace, save, and tab close / error toasts.
--- Options > Sound FX > On / Off mutes or restores them (Code and Map tools; ultimate_ui keeps its own sounds).
---
--- Run starts `love <project>` as its own process (see glue.startGame); the Console tab tails its output.
--- A line like "main.lua:12: attempt to ..." is clickable. Case rule for find / replace / search:
--- smart-case (all lower-case = ignore case; any capital = match case).
-
 local glue = require("suite.glue")
 local code = require("code")
 local Console = code.Console
@@ -65,10 +34,6 @@ local C = {
 local function tabH() return glue.host.lineHeight + 6 end
 local function topH() return tabH() * 2 end      -- menu bar row + doc tab row
 
--------------------------------------------------------------- bottom panel --
--- Two tabs share one panel: "console" (the running game's output + Monolith's own run messages)
--- and "search" (project search results). Each is a code.Console, so lines can carry file:line.
-
 local panel = { open = false, tab = "console", rows = 10, sel = { console = nil, search = nil },
                 scroll = { console = 0, search = 0 }, follow = { console = true, search = true } }
 local runC = Console.new()
@@ -77,7 +42,6 @@ local panelRects = {}      -- { tabs = { console = r, search = r }, buttons = { 
 
 local function panelConsole() return panel.tab == "search" and searchC or runC end
 
--- height the panel takes from the tool's area (0 when closed); never starves the editor
 local function panelH()
   if not panel.open then return 0 end
   local lh = glue.host.lineHeight
@@ -88,7 +52,6 @@ end
 
 local explorer          -- the left sidebar (suite/explorer.lua), created in Code.load
 
--- width the sidebar takes from the left of the tool's area (0 when hidden)
 local function sideW()
   return (explorer and explorer.open) and explorer:widthFor(rect[3]) or 0
 end
@@ -105,9 +68,6 @@ end
 
 local function doc() return ws and ws.active end
 
----------------------------------------------------------------- operations --
-
--- every open goes through here: only files of the open project can be read
 local function openPath(path)
   local d, err = ws:open(glue.relPath(path) or path)
   if not d then shell.toast("Cannot open: " .. tostring(err), 4, "error"); return nil end
@@ -115,7 +75,6 @@ local function openPath(path)
   return d
 end
 
--- File > Open: pick a project, then one of its files. The project switches once a file is chosen.
 local function openFromProject()
   shell.pickProject("Open - project", function(name)
     local ok, why = shell.canOpenProject(name)
@@ -135,7 +94,6 @@ local function openFromProject()
   end)
 end
 
--- Ctrl+P: the files of the open project
 local function quickOpen()
   if not glue.hasProject() then openFromProject(); return end
   local files = glue.listFiles()
@@ -148,8 +106,6 @@ local function quickOpen()
     end,
   }
 end
-
----------------------------------------------------------------- autocomplete --
 
 local index = Complete.newIndex()
 local emmyIndex = EmmyLua.newIndex()
@@ -174,7 +130,6 @@ local function liveTexts()
   return out
 end
 
--- is the cursor in code (not inside a string or a comment)?
 local function inCode(d)
   local b = d.buffer
   for _, t in ipairs(d.view.cache:get(b.lines, b.cl)) do
@@ -183,7 +138,6 @@ local function inCode(d)
   return true
 end
 
--- recompute the popup for the cursor position. force: Ctrl+Space (works with an empty prefix after a dot)
 local function updateAC(force, typed)
   local d = doc()
   if not d then closeAC(); return end
@@ -213,7 +167,6 @@ local function acceptAC()
   local item = ac.items[ac.sel]
   local b = d.buffer
   if item and b.cl == ac.line then
-    -- replace the whole word under the cursor: from where it starts to where it ends (past the cursor too)
     local endCol = b.cc + #(b.lines[b.cl]:sub(b.cc + 1):match("^[%w_]*") or "")
     b:setCursor(ac.line, ac.startCol)
     b:setCursor(ac.line, endCol, true)
@@ -223,7 +176,6 @@ local function acceptAC()
   closeAC()
 end
 
--- a few files per frame, so opening a big project never stalls
 local function stepIndex()
   if indexPending then
     indexPending = false
@@ -239,9 +191,6 @@ local function stepIndex()
   end
 end
 
------------------------------------------------------------ save / find / replace --
-
--- write document d as `rel` inside `project`, opening that project
 local function saveInto(d, project, rel)
   local ok, why = shell.canOpenProject(project, d)
   if not ok then shell.toast(why, 5, "error"); return end
@@ -253,7 +202,6 @@ local function saveInto(d, project, rel)
       shell.toast(rel .. " is open with unsaved changes - save or close it first", 5, "error"); return
     end
   end
-  -- write first: if it fails, nothing about the open document or project has changed
   local wrote, err = glue.writeFile(project, rel, d.buffer:getText())
   if not wrote then shell.toast("Save failed: " .. tostring(err), 5, "error"); return end
   if not shell.openProject(project, true, d) then return end
@@ -288,7 +236,6 @@ local function askFileName(d, project)
   }
 end
 
--- File > Save As: pick a project (listed below the prompt), then name the file
 local function saveAs()
   local d = doc()
   if not d then return end
@@ -343,7 +290,6 @@ local function openFind()
   }
 end
 
--- replace the selection when it IS the match, then select the next one
 local function replaceNext(find, repl)
   local d = doc()
   if not d then return end
@@ -437,7 +383,6 @@ local function zoom(delta)
   relayout()
 end
 
--- Save for the menu: Save As when the file has no path yet
 local function saveActive()
   local d = doc()
   if not d then return end
@@ -448,9 +393,6 @@ local function saveActive()
   else sfx.play("save"); reindex(d); shell.toast("Saved " .. ws:name(d), 1.5, "ok") end
 end
 
---------------------------------------------------------- jump / search results --
-
--- open file:line (selecting the matched text for search hits, marking the line for errors)
 local function jumpTo(file, line, col, len, msg)
   local d = openPath(file)
   if not d then return false end
@@ -517,8 +459,6 @@ local function searchProject()
   }
 end
 
---------------------------------------------------------------------- run game --
-
 local run = { hot = true, job = nil, running = false, stopping = 0, restart = false, announced = false, tail = 0 }
 
 local function runLine(text, kind) runC:add(text, kind or "info", nil, nil) end
@@ -554,7 +494,6 @@ local function stopRun(quiet)
   if not run.running then if not quiet then shell.toast("Nothing is running", 2) end return false end
   if run.stopping > 0 then return true end
   if not glue.stopGame(run.job) then
-    -- the pid file is written a moment after launch: try again shortly rather than giving up
     run.stopping = -0.5
     return true
   end
@@ -568,7 +507,6 @@ end
 
 local function togglePanel() panel.open = not panel.open; relayout() end
 
--- called every frame while Code is the active tool
 local function pumpRun(dt)
   if run.stopping < 0 then                                  -- waiting for the pid file
     run.stopping = run.stopping + dt
@@ -606,8 +544,6 @@ local function pumpRun(dt)
 end
 
 local menu = { open = false, which = 1, sel = 1, subs = {} }
--- menu.sel is the highlighted row of the first dropdown. menu.subs[k] = { sel = n } is an open
--- flyout (a dropdown to the right of the row that opened it): subs[1] is level 2, subs[2] level 3.
 local menuRects = {}          -- { labels = { {x,y,w,h}... }, drops = { {x,y,w,h}... }, drop = drops[1], rowH = n }
 
 local function has() return doc() ~= nil end
@@ -618,21 +554,7 @@ local function toggleExplorer()
   relayout()
 end
 
--------------------------------------------------------------------- options --
--- Options > Code Color        pick a color for each part of the code text (words only: a list of
---                             color names, or a custom #RRGGBB)
--- Options > Suite Themes      the look of the whole Code page (backdrop, bars, panels). Onyx is the original.
--- Options > Suite Font        the typeface of the whole suite (bars, Code, prompts)  -- glue.lua "suite" slot
--- Options > Map Editor Font   the typeface inside the Map tool only                  -- glue.lua "map" slot
--- Options > Map Editor Themes the colors AROUND the map (panels, header, buttons); never the map itself
--- Options > Hints             On / Off: the Map "Start here" card and the UI editor's 3-page tutorial (glue.hints)
--- Options > VSync             On / Off (suite/framerate.lua). On = the display paces the window.
--- Options > Frame Limit       60 / 144 / 240 / 360 / 500 fps. Only selectable while VSync is Off; there is no
---                             "unlimited" choice (suite/framerate.lua explains why).
--- Saved to monolith_code_options.txt in LÖVE's save folder.
-
 local View = code.View
--- the wave pattern sits between the editor's background and its text (the tint follows the Suite Theme)
 View.underlay = function(x, y, w, h) WaveBG.draw(x, y, w, h, C.line) end
 local Options = require("suite.tools.code.options")
 local FrameRate = require("suite.framerate")
@@ -641,8 +563,6 @@ local opts = Options.new{ palette = C, shell = function() return shell end, rela
 local loadLook, codeItems, themeItems, mapThemeItems, fontSizeItems = opts.load, opts.codeItems, opts.themeItems, opts.mapThemeItems, opts.fontSizeItems
 local hintItems, waveItems, vsyncItems, frameLimitItems, fontItems = opts.hintItems, opts.waveItems, opts.vsyncItems, opts.frameLimitItems, opts.fontItems
 local soundItems = opts.soundItems
-
------------------------------------------------------------------------ menus --
 
 local MENUS = {
   { name = "File", key = "f", items = function() return {
@@ -710,7 +630,6 @@ local function menuItems() return MENUS[menu.which].items() end
 
 local function inRect(x, y, r) return r and x >= r[1] and x < r[1] + r[3] and y >= r[2] and y < r[2] + r[4] end
 
--- level 1 = the dropdown under the label; level 2+ = flyouts opened by rows that have a `sub`
 local function menuDepth() return 1 + #menu.subs end
 local function levelSel(k) if k == 1 then return menu.sel end; return menu.subs[k - 1] and menu.subs[k - 1].sel end
 local function levelItems(k)
@@ -730,8 +649,6 @@ local function openMenu(which)
   menu.sel = firstEnabled(menuItems())
 end
 
--- highlight row i of level k and close deeper flyouts. With `openSub` (mouse hover) the flyout of a row
--- that has a `sub` opens right away; with the arrow keys it opens on Right / Enter instead.
 local function setLevelSel(k, i, openSub)
   local it = levelItems(k)[i]
   if not it then return end
@@ -741,7 +658,6 @@ local function setLevelSel(k, i, openSub)
   if openSub and it.sub then menu.subs[k] = { sel = firstEnabled(it.sub()) } end
 end
 
--- (level, row) under the mouse, or nil
 local function menuRowAt(x, y)
   if not menu.open then return nil end
   for k = #(menuRects.drops or {}), 1, -1 do
@@ -755,7 +671,6 @@ local function menuRowAt(x, y)
   return nil
 end
 
--- activate row i of level k: a row with a flyout opens it, anything else runs and closes the menu
 local function runMenuItem(k, i)
   local it = levelItems(k)[i]
   if not it then menu.open = false; return end
@@ -840,7 +755,6 @@ local function drawMenuDrop(d, y, th)
   menuRects.drop = menuRects.drops[1]
 end
 
--- the view fired a non-editing command (see CodeView.keymap)
 function Code.onCommand(cmd, d)
   if cmd == "save" then
     if not d.path then saveAs(); return end
@@ -855,9 +769,6 @@ function Code.onCommand(cmd, d)
   end
 end
 
---------------------------------------------------------------------- tool API --
-
--- forget everything that was cached from the previous project
 local function resetProjectState()
   ws.root = glue.projectRoot()
   armedClose, armedT, lastFind, lastSearch = nil, 0, "", ""
@@ -873,7 +784,6 @@ local function resetProjectState()
   if explorer then explorer.expanded, explorer.scroll = {}, 0; explorer:refresh() end
 end
 
--- startup: one untitled file, no project
 function Code.load(sh)
   shell = sfx.wrap(sh)          -- toast(..., "error") also plays the error sound
   ws = code.Workspace.new(glue.host, { root = glue.projectRoot(), onCommand = Code.onCommand })
@@ -892,8 +802,6 @@ function Code.load(sh)
   relayout()
 end
 
--- Tabs that were saved in the old project close (the shell made sure they are not modified).
--- Untitled tabs, and `keep` (a file being saved into the new project), stay.
 function Code.projectChanged(_, keep)
   if run.running then glue.stopGame(run.job) end      -- a game from the old project must not keep running
   run.job, run.running, run.stopping, run.restart = nil, false, 0, false
@@ -907,7 +815,6 @@ function Code.projectChanged(_, keep)
   relayout()
 end
 
--- Another tool wrote files into the project / backup folder (the UI editor's export): show them on the next frame.
 function Code.refreshExplorer()
   exploreT = 99
   if explorer then explorer:refresh() end
@@ -956,8 +863,6 @@ function Code.update(dt)
   end
 end
 
--------------------------------------------------------------------- drawing --
-
 local KIND_COLOR = { error = C.error, info = C.info, result = C.text, out = C.text }
 
 local function drawPanel(d, x, y, w)
@@ -967,7 +872,6 @@ local function drawPanel(d, x, y, w)
   if total == 0 then panelRects = {}; return end
   d.rect(x, y, w, total, C.panel)
   d.rect(x, y, w, 1, C.line)
-  -- header: tabs on the left, buttons on the right
   d.rect(x, y + 1, w, th - 1, C.tab)
   panelRects = { tabs = {}, buttons = {}, body = { x, y + th, w, rows * lh } }
   local tx = x
@@ -996,7 +900,6 @@ local function drawPanel(d, x, y, w)
     panelRects.buttons[#panelRects.buttons + 1] = { id = b[1], r = { bx, y, bw, th }, disabled = b[3] }
   end
 
-  -- body
   local c = panelConsole()
   local n = #c.lines
   local maxScroll = math.max(0, n - rows)
@@ -1113,7 +1016,6 @@ function Code.draw(x, y, w, h)
   if sw > 0 then explorer:draw(d, x, y + th, sw, h - th) else explorer.geom = nil end
   x, w = x + sw, w - sw                       -- everything below lives right of the sidebar
 
-  -- doc tab strip (second row)
   local ty = y + th
   d.rect(x, ty, w, th, C.tab)
   tabRects = {}
@@ -1173,8 +1075,6 @@ function Code.dirty()
   return false
 end
 
------------------------------------------------------------------------ input --
-
 local MODIFIER_KEY = { lctrl = 1, rctrl = 1, lshift = 1, rshift = 1, lalt = 1, ralt = 1, lgui = 1, rgui = 1, capslock = 1 }
 
 local function menuKey(key, mods)
@@ -1208,7 +1108,6 @@ function Code.keypressed(key, sc, isrepeat, mods)
     end
   end
 
-  -- autocomplete popup keys come before the editor's own (Tab / Enter / arrows would otherwise edit)
   if ac then
     if key == "escape" then closeAC(); return
     elseif key == "up" and not mods.ctrl then ac.sel = (ac.sel - 2) % #ac.items + 1; ac.touched = true; return
@@ -1393,32 +1292,25 @@ function Code.wheelmoved(dx, dy)
   end
 end
 
--- a dropped file opens only when it lives in one of the projects
 function Code.filedropped(file)
   local name, rel = glue.locate(file:getFilename())
   if not name or rel == "" then shell.toast("Only files inside your Monolith projects can be opened", 5, "error"); return end
   if shell.openProject(name) and openPath(rel) then shell.toast("Opened " .. name .. "/" .. rel, 2) end
 end
 
--- exposed for other tools (e.g. "open this script from the map editor")
 function Code.open(path) return openPath(path) end
 
----------------------------------------------------------------- pop-out windows --
--- The options file was changed in another window (shell.listen "settings"): read it again.
 function Code.reloadOptions()
   if not ws then return end
   loadLook(true)
 end
 
--- a file dropped on another window's UI: open it here if it is inside the open project
 function Code.openDropped(path)
   if type(path) == "string" and glue.relPath(path) then openPath(path) end
 end
 Code.remote = { open = true, refreshExplorer = true, openDropped = true }
 Code.window = { width = 1280, height = 800 }
 
--- Moves the tool to another window: open files with their cursor and scroll, unsaved text, the bottom panel, the
--- running game. Text is only included for files with unsaved changes (and untitled ones). Undo history stays behind.
 function Code.snapshot()
   local s = { docs = {}, panel = { open = panel.open, tab = panel.tab }, explorer = explorer and explorer.open or false,
               lastFind = lastFind, lastSearch = lastSearch, console = {} }
@@ -1473,12 +1365,10 @@ function Code.restore(s)
   end
   relayout()
 end
--- the rows a top menu would show right now ("File", "Edit", "View", "Run", "Options"); nil for an unknown name
 function Code.menuItems(name)
   for _, m in ipairs(MENUS) do if m.name == name then return m.items() end end
 end
 function Code.workspace() return ws end
--- also for tests / other tools: the run state and the two panel consoles
 function Code.console() return runC end
 function Code.searchResults() return searchC end
 function Code.isRunning() return run.running end

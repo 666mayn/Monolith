@@ -1,7 +1,3 @@
--- tests/test_code_framerate_menu.lua : Code page Options > VSync / Frame Limit (menu, rules, saving, loading).
---   texlua tests/test_code_framerate_menu.lua    (from the Monolith folder)
--- the Code tool's file explorer (suite/explorer.lua) + the exports/ access in suite/glue.lua,
--- against a mocked LOVE over a real temp folder.   texlua tests/test_explorer.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -56,7 +52,6 @@ love = {
   },
 }
 
-
 local glue = require("suite.glue")
 glue.setFontSize(16)
 local View = require("code").View
@@ -70,7 +65,6 @@ local function near(a, b) return math.abs(a - b) < 0.01 end
 local function saved() local f = io.open(ROOT .. "/save/monolith_code_options.txt"); if not f then return "" end local s = f:read("a"); f:close(); return s end
 frame()
 
--- ============================================================ VSync + Frame Limit menu ==
 local FrameRate = require("suite.framerate")
 local function row(menu, label) for _, it in ipairs(Code.menuItems(menu)) do if it.label == label then return it end end end
 local function rows(it) return it.sub() end
@@ -88,13 +82,11 @@ eq("greyed row shows no extra text (menu width unchanged)", fl.key, "")
 ok("and carries the reason", fl.note and fl.note:find("VSync Off", 1, true))
 for _, it in ipairs(rows(fl)) do eq("limit row disabled while VSync On: " .. it.label, it.enabled, false) end
 
--- a disabled Frame Limit row cannot be opened (keyboard): VSync is row 8 -> Down skips Frame Limit and wraps to row 1
 key("o", { alt = true }); for _ = 1, 7 do key("down") end
 eq("Down x7 lands on VSync, Down again skips the disabled Frame Limit", (function() key("down"); key("right"); return "ok" end)(), "ok")
 eq("no limit was changed by trying", FrameRate.limit(), 60)
 key("escape"); key("escape")
 
--- clicking the greyed row explains itself and changes nothing
 do
   local toasts = {}
   local oldToast = shell.toast
@@ -111,7 +103,6 @@ do
   shell.toast = oldToast
 end
 
--- keyboard: VSync > Off
 key("o", { alt = true }); for _ = 1, 7 do key("down") end
 key("right"); key("down"); key("return")
 eq("VSync Off through the menu", FrameRate.vsyncOn(), false)
@@ -124,25 +115,21 @@ eq("shows the current limit", fl.key, "60")
 for _, it in ipairs(rows(fl)) do eq("row enabled: " .. it.label, it.enabled, true) end
 eq("60 is marked current", rows(fl)[1].key, "current")
 
--- keyboard: Frame Limit > 240 (Down from VSync lands on Frame Limit now)
 key("o", { alt = true }); for _ = 1, 8 do key("down") end
 key("right"); key("down"); key("down"); key("return")
 eq("Frame Limit 240 through the menu", FrameRate.limit(), 240)
 ok("saved framelimit=240", saved():find("framelimit=240", 1, true) ~= nil)
 eq("240 now marked current", rows(row("Options", "Frame Limit"))[3].key, "current")
 
--- the row refuses an out-of-list limit even if something calls it directly
 for _, bad in ipairs({ 0, 1000, 5000, math.huge, "unlimited" }) do eq("direct setLimit refuses " .. tostring(bad), FrameRate.setLimit(bad), false) end
 eq("limit still 240", FrameRate.limit(), 240)
 
--- back On: the limit is kept but locked again
 key("o", { alt = true }); for _ = 1, 7 do key("down") end
 key("right"); key("return")
 eq("VSync On through the menu", FrameRate.vsyncOn(), true)
 eq("limit kept", FrameRate.limit(), 240)
 eq("Frame Limit disabled again", row("Options", "Frame Limit").enabled, false)
 
--- a VSync change the display refuses (with or without a reason) never shows "nil" in the toast
 do
   local toasts, oldToast, oldSet = {}, shell.toast, FrameRate.setVSync
   shell.toast = function(text) toasts[#toasts + 1] = text end
@@ -157,7 +144,6 @@ do
   eq("VSync is still On after the refusal", FrameRate.vsyncOn(), true)
 end
 
--- a saved file is honoured on the next start; garbage in it can only become 60
 local function writeOptions(text) local f = assert(io.open(ROOT .. "/save/monolith_code_options.txt", "wb")); f:write(text); f:close() end
 writeOptions("theme=onyx\nvsync=off\nframelimit=360\n")
 Code.load(shell)

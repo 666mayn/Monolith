@@ -1,5 +1,3 @@
--- Safe serializer for IPC and layout files. Never uses load/loadstring.
--- Supports nil, boolean, number, string and tables (no cycles, no functions).
 local M = {}
 
 local MAX_DEPTH = 32
@@ -40,7 +38,6 @@ local function encodeValue(v, out, depth, seen)
   end
 end
 
---- Returns the encoded string, or nil and an error message.
 function M.encode(v)
   local out = {}
   local ok, err = pcall(encodeValue, v, out, 0, {})
@@ -90,7 +87,6 @@ local function decodeValue(s, i, depth)
   error("unknown tag", 0)
 end
 
---- Returns true and the value, or false and an error message.
 function M.decode(s)
   if type(s) ~= "string" then return false, "expected a string" end
   local ok, value, nextIndex = pcall(decodeValue, s, 1, 0)
@@ -99,7 +95,6 @@ function M.decode(s)
   return true, value
 end
 
---- Deep copy that also validates that a value can cross the bridge.
 function M.copy(v)
   local s, err = M.encode(v)
   if not s then return false, err end

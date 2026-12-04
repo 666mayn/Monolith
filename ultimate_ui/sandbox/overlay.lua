@@ -1,18 +1,3 @@
--- sandbox/overlay.lua
--- Draws the sandbox's on-screen tooling on top of your game: a one-line
--- status strip, the F1 panel, and the event log. Purely presentational --
--- init.lua hands it ready-made text via `info`:
---
---   info.strip   string   always-visible line, bottom-left
---   info.hints   table?   extra hint lines stacked directly above the strip (editor mode)
---   info.saveToast { text, kind="ok"|"warn"|"error", alpha, slide }?  top-center banner for exports
---   info.toast   string?  most recent message (fades out), above the strip
---   info.rows    table?   F1 panel rows: { heading = "..." } or { key =, value = }
---   info.log     table?   event-log lines, oldest first
---
--- It uses the template font (via sandbox/theme.lua) and push("all")/pop, so it can't disturb the
--- UI being tested (colors, fonts, transforms all restored afterwards).
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")
 local theme = require(ROOT .. ".sandbox.theme")
 
@@ -43,13 +28,7 @@ local function text(str, x, y, c, alpha)
     love.graphics.print(str, x, y)
 end
 
--- push("all") SAVES the graphics state but does not reset it, so anything the game left
--- behind (a canvas, shader, scissor, blend mode, color mask, stencil) would apply to the
--- overlay too and could hide it -- most often in the game state, where the world and the
--- screen filter are drawn. Put everything back to plain defaults first.
 function overlay.cleanState()
-    -- Each call is protected on its own: one that a LOVE version dislikes must never stop
-    -- the rest (or the overlay itself) from running.
     local g = love.graphics
     if g.getCanvas and g.getCanvas() ~= targetCanvas then
         pcall(g.setCanvas, targetCanvas)
@@ -77,13 +56,11 @@ function overlay.draw(info)
     local pad = math.max(8, math.floor(font:getHeight() / 2))
     local y = h - pad
 
-    -- Status strip (bottom-left)
     local stripW = font:getWidth(info.strip) + pad * 2
     y = y - (lh + pad)
     box(pad, y, stripW, lh + pad)
     text(info.strip, pad * 2, y + pad / 2, COLORS.strip)
 
-    -- Hint lines (editor mode), bottom line closest to the strip
     if info.hints then
         for i = #info.hints, 1, -1 do
             local hw = font:getWidth(info.hints[i]) + pad * 2
@@ -93,7 +70,6 @@ function overlay.draw(info)
         end
     end
 
-    -- Toast (fades during its last second)
     if info.toast then
         local toastW = font:getWidth(info.toast.text) + pad * 2
         y = y - (lh + pad) - 2
@@ -101,7 +77,6 @@ function overlay.draw(info)
         text(info.toast.text, pad * 2, y + pad / 2, COLORS.toast, info.toast.alpha)
     end
 
-    -- Save toast (top-center): green = saved, amber = saved elsewhere, red = failed
     if info.saveToast then
         local t = info.saveToast
         local tw = font:getWidth(t.text) + pad * 4
@@ -119,7 +94,6 @@ function overlay.draw(info)
         text(t.text, x + pad * 2, ty + pad, accent, t.alpha)
     end
 
-    -- Event log (newest at the bottom, stacked upward)
     if info.log and #info.log > 0 then
         local maxLines = math.max(1, math.min(#info.log, math.floor((y - 20) / lh)))
         local first = #info.log - maxLines + 1
@@ -135,8 +109,6 @@ function overlay.draw(info)
         end
     end
 
-    -- F1 panel (top-right). Two even columns -- key, then description -- sized to
-    -- the widest entry so nothing runs off the edge.
     if info.rows then
         local gap = pad * 2
         local keyW, valW = 0, 0

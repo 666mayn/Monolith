@@ -1,7 +1,3 @@
--- tests/test_memory_bounds.lua : the allocation trims behave EXACTLY like the code they replaced (v0.0.8 garbage collection),
--- the new bounds hold (undo text, scan cache), nothing is left behind after open/close cycles, and per-frame allocation stays under a ceiling.
--- Measuring tool for the numbers: tools/profile_gc.lua.
--- Mocked LOVE over a real temp folder.   texlua tests/test_memory_bounds.lua   (from the Monolith folder; Linux/macOS)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -22,7 +18,6 @@ local font = { getWidth = function(_, s) return #s * 8 end, getHeight = function
 local noop = function() end
 local gfx = setmetatable({ newFont = function() return font end, getFont = function() return font end, getDimensions = function() return 1280, 720 end,
   print = function(s, x, y) if prints.on then prints[#prints + 1] = { s, x, y } end end,
-  -- records the last scissor WITHOUT allocating: a `{ ... }` here would charge the mock's own garbage (dozens of clips a frame) to the code under test
   setScissor = function(a, b, c, d) local t = prints.scissor; if not t then t = {}; prints.scissor = t end t[1], t[2], t[3], t[4] = a, b, c, d end },
   { __index = function() return noop end })
 love = {
@@ -48,9 +43,7 @@ love = {
   },
 }
 
----------------------------------------------------------------------------- Complete.matches == the old implementation
 local Complete = require("code.complete")
--- reference: the implementation the trim replaced, verbatim
 local function oldMatches(name, prefix, lp)
   if prefix == "" then return 0 end
   if name:sub(1, #prefix) == prefix then return 3 end
@@ -65,7 +58,6 @@ local function oldMatches(name, prefix, lp)
   end
   return nil
 end
--- the candidates() result for a fixed world must equal the old scoring: rebuild it through the old function
 local names = { "drawTiles", "draw_tiles", "DrawTiles", "dt", "dtx", "getDeltaTime", "get_delta_time", "love", "Love", "lovely",
   "player", "playerUpdate", "pu", "p", "_private", "__index", "x1", "X_Y_Z", "XYZ", "xYz", "aB", "ab", "AB", "a_b", "a__b", "HTTPServer" }
 math.randomseed(7)
@@ -80,7 +72,6 @@ local live = table.concat(names, " = 1\nlocal ") .. " = 1\n"
 for _ = 1, 400 do
   local prefix = randomPrefix()
   local res = Complete.candidates(prefix, nil, { live = { live }, limit = 100 })
-  -- oracle: score every word the same way the module does, using the OLD matcher
   local want = {}
   local lp = prefix:lower()
   local seen = {}
@@ -96,7 +87,6 @@ for _ = 1, 400 do
   for _, w in ipairs(KW) do offer(w, "keyword", 400, 0) end
   local n2 = Complete.scan(live)
   for w, c in pairs(n2) do offer(w, "local", 300, c) end
-  -- the module also offers Lua/LOVE globals; compare only words present in BOTH worlds (the live names)
   local got = {}
   for _, e in ipairs(res) do got[e.text] = true end
   for text, e in pairs(seen) do
@@ -104,7 +94,6 @@ for _ = 1, 400 do
   end
 end
 eq("candidates: no live word the old matcher accepted is lost (" .. checked .. " accepted)", mismatches, 0)
--- and nothing the old matcher rejected is newly accepted
 local extra = 0
 for _ = 1, 400 do
   local prefix = randomPrefix(); local lp = prefix:lower()
@@ -115,7 +104,6 @@ for _ = 1, 400 do
 end
 eq("candidates: nothing new is accepted", extra, 0)
 
--- scan cache: same answer, bounded, still follows edits
 local n1 = Complete.candidates("pla", nil, { live = { "local playerOne = 1\n" } })
 local n1b = Complete.candidates("pla", nil, { live = { "local playerOne = 1\n" } })
 eq("cached scan: same result twice", #n1, #n1b)
@@ -123,12 +111,10 @@ local n2b = Complete.candidates("pla", nil, { live = { "local playerTwo = 1\n" }
 eq("a changed text is scanned again", n2b[1] and n2b[1].text, "playerTwo")
 for i = 1, 200 do Complete.candidates("zz", nil, { live = { "local zz" .. i .. " = 1\n" } }) end
 local cached = 0; local dbg = debug.getupvalue
--- the cache is an upvalue of Complete.clearScanCache's module: count entries via the function's environment
 for i = 1, 20 do local name, v = debug.getupvalue(Complete.clearScanCache, i); if name == "scanCache" then cached = #v end end
 ok("scan cache is bounded (<= 8 entries after 200 distinct texts, has " .. cached .. ")", cached >= 1 and cached <= 8)
 Complete.clearScanCache()
 
----------------------------------------------------------------------------- glue draw helpers == the old ones
 local glue = require("suite.glue")
 glue.setFontSize(14)
 local cw = glue.host.charWidth
@@ -136,7 +122,6 @@ local function oldTextWidth(s) local n = 0; for _ in tostring(s):gmatch("[%z\1-\
 for _, s in ipairs({ "", "a", "hello world", "tab\there", "h\195\169llo", "\226\130\172 100", "日本語", 12345 }) do
   eq("textWidth " .. tostring(s), glue.textWidth(s), oldTextWidth(s))
 end
--- draw.text: force the non-monospaced path by giving the font an uneven width, compare per-character calls
 local uneven = { getWidth = function(_, s) return s == "i" and 5 or 8 end, getHeight = function() return 13 end, setFilter = function() end }
 gfx.newFont = function() return uneven end
 glue.setFontSize(15)
@@ -156,7 +141,6 @@ for _, s in ipairs({ "plain ascii text", "caf\195\169", "x" }) do
   for i = 1, #want do if not prints[i] or prints[i][1] ~= want[i][1] or prints[i][2] ~= want[i][2] then same = false end end
   ok("draw.text characters and x positions for '" .. s .. "'", same)
 end
--- draw.clip: with and without a base clip, results identical to the old arithmetic
 glue.setBaseClip(nil)
 glue.draw.clip(5, 6, 70, 80); eq("clip without base", table.concat(prints.scissor, ","), "5,6,70,80")
 glue.setBaseClip(0, 0, 50, 50)
@@ -169,7 +153,6 @@ glue.setBaseClip(nil)
 gfx.newFont = function() return font end
 glue.setFontSize(14)
 
----------------------------------------------------------------------------- Buffer undo budget
 local Buffer = require("code.buffer")
 local b = Buffer.new()
 local big = string.rep("local x = 1 -- padding padding padding\n", 2500)      -- ~95 KB
@@ -189,7 +172,6 @@ small:typeChar("a"); small:typeChar("b"); small:undo()
 ok("normal typing is untouched by the cap", small:getText() ~= nil and small.undoBytes >= 0)
 b:setText("x"); eq("setText forgets the history and the count", b.undoBytes, 0)
 
----------------------------------------------------------------------------- nothing left behind
 local Code = require("suite.tools.code")
 local shell; shell = { toast = noop, openProject = function(n) return glue.setProject(n) end, canOpenProject = function() return true end,
   pickProject = noop, prompt = noop, broadcast = noop }
@@ -206,8 +188,6 @@ local function cycle()
     Code.workspace():close(d); frame()
   end
 end
--- warm up until the heap settles: PUC Lua is flat after 2 cycles, but LuaJIT keeps its compiled traces on the GC heap and needs ~30 before
--- they stop growing it (measured: +~300 KB over cycles 1-30, then ~5 KB per 100 cycles).  Stop at 3 quiet cycles in a row, cap at 80.
 do
   local prev, quiet = live(), 0
   for _ = 1, 80 do
@@ -217,7 +197,6 @@ do
     if quiet >= 3 then break end
   end
 end
--- a real leak grows in EVERY window of 15 cycles (300 files); a late JIT trace compile only lands in one, so judge the quietest window
 local growth
 for _ = 1, 4 do
   local before = live()
@@ -231,7 +210,6 @@ local before2 = live()
 for _ = 1, 10 do glue.setProject("game"); Code.projectChanged(nil); frame() end
 ok(("10 project switches: live memory is flat (%+.1f KB)"):format(live() - before2), live() - before2 < 64)
 
----------------------------------------------------------------------------- a per-frame ceiling (regression guard; see tools/profile_gc.lua)
 local function perFrame(fn, n)
   for _ = 1, 20 do fn() end
   collectgarbage(); collectgarbage("stop")

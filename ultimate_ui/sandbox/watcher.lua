@@ -1,11 +1,3 @@
--- sandbox/watcher.lua
--- Polls the modification time of every .lua file in the project so edits
--- can trigger an automatic restart. Plain polling (no OS file events) keeps
--- it dependency-free and identical on Windows / macOS / Linux.
---
--- Works when LOVE runs the project from a folder (`love .`). A .love file or
--- fused build has no live files to watch -- the sandbox is a dev tool.
-
 local watcher = {}
 
 local snapshot = {}
@@ -28,7 +20,6 @@ local function scan(dir, out)
     return out
 end
 
--- Take the baseline snapshot. `ignoreList` is a list of folder names to skip.
 function watcher.start(ignoreList, root)
     rootDir = root or rootDir
     ignore = {}
@@ -44,8 +35,6 @@ function watcher.count()
     return n
 end
 
--- Call every frame. Every `interval` seconds it re-scans; returns the path
--- of a changed / added / removed file, or nil if nothing changed.
 function watcher.update(dt, interval)
     elapsed = elapsed + dt
     if elapsed < interval then return nil end

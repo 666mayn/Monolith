@@ -1,6 +1,3 @@
--- tests/utf8_shim.lua : a pure-Lua stand-in for LOVE's built-in `utf8` module, so the suite runs under plain `luajit`
--- (stock LuaJIT is Lua 5.1 and has no utf8 library; LOVE injects one at runtime). Real utf8 (Lua 5.3+/texlua/LOVE) wins when present.
--- Use:  utf8 = utf8 or require("tests.utf8_shim")
 local M = {}
 M.charpattern = "[\0-\x7F\xC2-\xFD][\x80-\xBF]*"
 
@@ -16,7 +13,6 @@ function M.char(...)
   return table.concat(out)
 end
 
--- decode the character starting at byte i -> codepoint, next byte index  (nil when i is not a valid start)
 local function decode(s, i)
   local c = s:byte(i)
   if not c then return nil end

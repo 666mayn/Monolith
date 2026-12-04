@@ -1,14 +1,3 @@
--- suite/themes.lua
--- The color themes shared by the Code page and the Map editor's surrounding UI
--- (Options > Suite Themes / Map Editor Themes). Onyx is the original look and is written out
--- exactly; the others are derived from a backdrop color + an accent.
---
---   themes.list                       { { id, name, code = {chrome, view}, map = {...} }, ... }
---   themes.byId(id) -> theme          (falls back to Onyx)
---   code: chrome = the Code page palette (tabs, bars, menus, panel), view = the editor's own palette
---   map:  the Map editor's PANEL colors only (header, panels, buttons, borders, the backdrop behind
---         them). The map itself (canvas, grid, tiles) is never part of a theme.
-
 local themes = {}
 
 local function clamp01(v) return math.max(0, math.min(1, v)) end

@@ -1,8 +1,5 @@
--- Monitor queries, ultrawide classification and aspect-ratio math.
 local M = {}
 
---- "portrait", "narrow" (4:3, 5:4), "standard" (16:10, 16:9), "wide" (2:1),
---- "ultrawide" (21:9 class) or "superwide" (32:9 class).
 function M.classify(width, height)
   local a = width / math.max(height, 1)
   if a < 1 then return "portrait", a
@@ -14,7 +11,6 @@ function M.classify(width, height)
   return "superwide", a
 end
 
---- All connected monitors. LÖVE 11 does not expose how they are arranged.
 function M.list(lv)
   lv = lv or love
   local result = {}
@@ -29,16 +25,12 @@ function M.list(lv)
   return result
 end
 
---- A centred region no wider than maxAspect: keeps HUDs and menus readable.
 function M.centerRegion(width, height, maxAspect)
   maxAspect = maxAspect or 16 / 9
   local w = math.min(width, math.floor(height * maxAspect + 0.5))
   return math.floor((width - w) / 2), 0, w, height
 end
 
---- Resolution-independent game viewport. Wider screens see more of the world
---- (up to maxAspect), then pillarbox. Never stretches.
---- opts: minAspect (default vw/vh), maxAspect (default 32/9)
 function M.viewport(vw, vh, width, height, opts)
   opts = opts or {}
   local base = vw / vh
@@ -59,7 +51,6 @@ function M.viewport(vw, vh, width, height, opts)
   return view
 end
 
---- Keep a saved window reachable after monitors change.
 function M.clampGeometry(lv, g)
   local count = lv.window.getDisplayCount()
   local display = g.display
@@ -73,7 +64,6 @@ function M.clampGeometry(lv, g)
            w = math.floor(w), h = math.floor(h) }
 end
 
---- Borderless "desktop" fullscreen at the monitor's native size.
 function M.goNative(lv, index)
   lv = lv or love
   if not index then

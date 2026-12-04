@@ -1,29 +1,3 @@
--- ai/chunker.lua
--- Finds function boundaries in Lua source, for the AI Assistant's small-context requests.
--- PURE LUA: no `love`, no file I/O, no dependencies. Works on LuaJIT (5.1 syntax) and Lua 5.3.
---
---   local chunks, problems = Chunker.index(src)
---       chunks   = { {index, name, form, line_start, line_end, complete, parent, signature}, ... }
---                  in order of appearance (an outer function comes before the ones inside it).
---                  name  = "update" | "Player:hit" | "M.draw" | nil (an anonymous callback)
---                  form  = "function"  (function name() ... end)
---                          "local"     (local function name() ... end, or local name = function)
---                          "assigned"  (M.name = function() ... end)
---                          "field"     (a table field:  name = function() ... end,)
---                          "anon"      (any other function expression, e.g. a callback argument)
---                  complete = false when the function never got its `end` (line_end is then nil)
---                  parent   = index of the enclosing function chunk, or nil
---       problems = { {kind="unclosed", opener, line, fn_start} | {kind="stray_end", line}, ... }
---                  empty for any file the Lua compiler accepts.
---
---   Chunker.at(src, line)               -> the innermost NAMED complete function containing `line`
---   Chunker.repair_range(src, errmsg)   -> { line_start, line_end, how, guessed, ... } or nil
---                                          the range to hand the model for a compile or runtime error
---   Chunker.text(src, range)            -> the range's lines as one string (LF line endings)
---   Chunker.splice(src, range, newText) -> new source (keeps CRLF and the final newline), or nil, why
---
--- Nothing here changes a file. The caller does the reading, the validating and the writing.
-
 local Chunker = {}
 
 local KW = {}
@@ -33,8 +7,6 @@ end
 
 local function countNL(s) local _, n = s:gsub("\n", ""); return n end
 
--- Split into lines WITHOUT the "\n" (a "\r" from CRLF stays on the line).
--- Second result: true when the source ended with a newline.
 local function split(src)
   local lines, n, pos = {}, 0, 1
   while true do
@@ -49,9 +21,6 @@ end
 
 local function indentOf(line) return #line:match("^[ \t]*") end
 
---------------------------------------------------------------------------------------- tokenizer --
--- Words, punctuation, strings and numbers with their line numbers. Comments and the inside of
--- strings are skipped, so a keyword in a string or comment can never be miscounted.
 local function tokenize(src)
   local toks, n = {}, 0
   local i, line, len = 1, 1, #src
@@ -118,7 +87,6 @@ end
 local function isName(t) return t and t.t == "name" and not KW[t.v] end
 local function isPunct(t, v) return t and t.t == "punct" and t.v == v end
 
--- `function a.b:c(` -> "a.b:c" (nil for an anonymous `function(`)
 local function nameAfter(toks, idx)
   local t = toks[idx + 1]
   if not isName(t) then return nil end
@@ -130,8 +98,6 @@ local function nameAfter(toks, idx)
   return name
 end
 
--- `x = function(`, `local x = function(`, `a.b = function(`, `{ f = function(` : look backwards.
--- Returns name, form, index of the token the statement starts at.
 local function lvalueBefore(toks, idx)
   if not isPunct(toks[idx - 1], "=") then return nil end
   local j = idx - 2
@@ -147,7 +113,6 @@ local function lvalueBefore(toks, idx)
   return name, form, startIdx
 end
 
-------------------------------------------------------------------------------------------- scan --
 local function scan(src)
   local toks = tokenize(src)
   local lines = split(src)
@@ -219,8 +184,6 @@ end
 
 function Chunker.index(src) return scan(src) end
 
--- The innermost NAMED, complete function containing `line` (an anonymous callback hands the
--- request up to the named function around it). nil when the line is outside every function.
 function Chunker.at(src, line)
   local chunks = scan(src)
   local best
@@ -233,16 +196,12 @@ function Chunker.at(src, line)
   return best and chunks[best] or nil, best
 end
 
------------------------------------------------------------------------------------- repair range --
 local function errLine(msg) return msg and tonumber(msg:match(":(%d+):")) or nil end
 local function isBlockError(msg)
   return msg ~= nil and (msg:find("'end' expected", 1, true) or msg:find("<eof>", 1, true)
     or msg:find("'until' expected", 1, true)) and true or false
 end
 
--- Where a function that never closed probably stops: the next line indented no deeper than its
--- header (that line is the function's `end` when it starts with `end`, otherwise the function
--- ended on the line before). Falls back to the last body line at the end of the file.
 local function guessEnd(lines, start)
   local base, last = indentOf(lines[start] or ""), start
   for i = start + 1, #lines do
@@ -258,11 +217,6 @@ local function guessEnd(lines, start)
   return last
 end
 
--- The range of source to give the model for an error.
---   errmsg = the message Lua gave (runtime error, or the compile error from load / loadstring)
---   how    = "error_line" a runtime error: the named function around the reported line
---            "unclosed"   a function missing its `end` (guessed end, guessed = true)
---            "stray_end"  one `end` too many: from the function before it to the stray `end`
 function Chunker.repair_range(src, errmsg)
   local chunks, problems = scan(src)
   local lines = split(src)
@@ -306,7 +260,6 @@ function Chunker.repair_range(src, errmsg)
   return nil
 end
 
-------------------------------------------------------------------------------- text and splice --
 function Chunker.text(src, range)
   local lines, out = split(src), {}
   for i = range.line_start, range.line_end do
@@ -316,8 +269,6 @@ function Chunker.text(src, range)
   return table.concat(out, "\n")
 end
 
--- Replace lines line_start..line_end with `newText`. Keeps the file's line endings and whether
--- it ended with a newline. Returns nil and a reason when the range does not fit the source.
 function Chunker.splice(src, range, newText)
   local lines, endsNL = split(src)
   local a, b = range.line_start, range.line_end

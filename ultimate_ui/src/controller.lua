@@ -1,19 +1,3 @@
--- controller.lua
--- Rebindable GAMEPAD button actions. Same shape as keybinds.lua, driven by
--- ui/controller_menu.lua. Uses LOVE GamepadButtons ("a", "b", "x", "y",
--- "dpup", "leftshoulder", ...). Analog sticks are not rebindable here --
--- read them yourself with joystick:getGamepadAxis().
---
--- TO USE IN YOUR GAME
---   1. Replace the placeholder entries in ACTIONS (same ids as keybinds.lua
---      is a good idea -- input.lua then lets one call cover both devices).
---   2. In gameplay:   controller.isDown("placeholder_jump")
---                     controller.matches("placeholder_jump", button)
---   3. Rebinding is wired by menu_input.lua. Binds persist to ultimate_ui_controller.txt.
---
--- "b" is used as the global BACK button in menus, but you can still bind it
--- to gameplay actions.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local debuglog = require(ROOT .. ".src.debuglog")
 
@@ -58,12 +42,8 @@ local DISPLAY_NAMES = {
     dpleft = "D-PAD LEFT", dpright = "D-PAD RIGHT",
 }
 
--- ==========================================
--- Queries used by gameplay
--- ==========================================
 function controller.getButton(id) return bindings[id] end
 
--- Checks every connected gamepad.
 function controller.isDown(id)
     local button = bindings[id]
     if not button then return false end
@@ -73,14 +53,10 @@ function controller.isDown(id)
     return false
 end
 
--- True if `button` (from love.gamepadpressed) is the button bound to `id`.
 function controller.matches(id, button)
     return bindings[id] ~= nil and bindings[id] == button
 end
 
--- ==========================================
--- Queries used by ui/controller_menu.lua
--- ==========================================
 function controller.getDisplayName(id)
     local button = bindings[id]
     if not button then return "UNBOUND" end
@@ -96,9 +72,6 @@ end
 
 function controller.cancelCapture() capturingAction = nil end
 
--- Feed every love.gamepadpressed button here while isCapturing() is true.
--- "start" cancels; any other button is bound (swapping with whichever
--- action already used it). Returns true if the press was consumed.
 function controller.handleGamepadPressed(button)
     if not capturingAction then return false end
     if button == "start" then
@@ -124,9 +97,6 @@ function controller.resetToDefaults()
     controller.save()
 end
 
--- ==========================================
--- Persistence
--- ==========================================
 function controller.save()
     local lines = {}
     for _, def in ipairs(ACTIONS) do
@@ -136,7 +106,6 @@ function controller.save()
     if not ok then debuglog.log("controller.save() failed: %s", tostring(err)) end
 end
 
--- isGamepadDown raises on a name that is not a LOVE GamepadButton; the saved file is user-editable
 local VALID_BUTTON = {}
 for b in ("a b x y back guide start leftstick rightstick leftshoulder rightshoulder dpup dpdown dpleft dpright"):gmatch("%S+") do
     VALID_BUTTON[b] = true
@@ -153,7 +122,6 @@ function controller.load()
             bindings[id] = button
         end
     end
-    -- a hand-edited file can bind one button twice: the first action keeps it, the others go back to their default
     local seen = {}
     for _, def in ipairs(ACTIONS) do
         local b = bindings[def.id]

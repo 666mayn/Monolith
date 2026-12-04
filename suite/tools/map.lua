@@ -1,11 +1,3 @@
--- suite/tools/map.lua
--- The Map tool: a top-down 2D editor for voxel maps (map2d/), living inside the Monolith window.
--- It needs nothing but this repo (no g3d). Maps are plain Lua files in maps/ and use the same
--- "g3d-mapedit" format as the standalone 3D editor, so both open each other's files.
---
---   Ctrl+S save   Ctrl+O open   Ctrl+N new   Ctrl+G export to levels/   F1 help   F5 play-test
--- Everything else (tools, layers, palette, entities) is documented in map2d/editor.lua and F1.
-
 local glue = require("suite.glue")
 local Project = require("suite.project")      -- the one active project (or the no-project fallback)
 local Editor = require("map2d.editor")
@@ -15,8 +7,6 @@ local sfx = require("suite.sfx")              -- satisfaction sounds: save, dele
 
 local Map = { id = "map", title = "Map" }
 
--- Options > Map Editor Font: while any Map function runs, text is measured / drawn with the map font slot
--- (glue.lua); the rest of the suite keeps the Suite Font. Always switches back, even on an error.
 local unpack = unpack or table.unpack   -- LuaJIT / 5.1 vs 5.2+ (Windows LOVE has no table.pack / table.unpack)
 local function pack2(...) return { n = select("#", ...), ... } end
 
@@ -30,8 +20,6 @@ local function inMapFont(fn)
   end
 end
 
--- Options > Map Editor Themes: recolors the panels around the map (never the map itself) by writing
--- into Editor.theme in place. See suite/themes.lua.
 local themes = require("suite.themes")
 function Map.applyTheme(id)
   local def = themes.byId(id).map
@@ -42,7 +30,6 @@ local shell, ed
 local savedRepeat
 local tiledView = nil   -- active when viewing a Tiled (.tmj / .json / Tiled .lua) map
 
--- every map under dir (inside the PROJECT), one folder level deep: "demo", "mylevel/mylevel_full", ...
 local function listMaps(dir)
   local out, seen = {}, {}
   local function scan(d, prefix, depth)
@@ -60,8 +47,6 @@ local function listMaps(dir)
   return out
 end
 
--- the map core reads/writes through the project (glue.fs), not love.filesystem / Monolith's own folder
--- (no project open: Monolith's own maps/ + levels/, see suite/project.lua)
 MapCore.io = {
   read = function(path) return Project.read(path) end,
   write = function(path, text)
@@ -75,7 +60,6 @@ local create
 create = inMapFont(function()
   local P = Project.get()
   local names = listMaps(P.rel.maps)
-  -- nil: start on a blank map (also with no project open: Monolith's demo maps are opened on request, not on start)
   local first = (P.loaded and names[1]) and (P.rel.maps .. "/" .. names[1] .. ".lua") or nil
   ed = Editor.new{
     d = glue.draw, host = glue.host, textWidth = glue.textWidth,
@@ -167,7 +151,6 @@ local function drawTiledView(x, y, w, h)
   local viewW = math.max(100, w - panelW)
   local lh = glue.host.lineHeight
 
-  -- Canvas background + scissor
   lg.setScissor(x, y, viewW, h)
   lg.setColor(T.backdrop)
   lg.rectangle("fill", x, y, viewW, h)
@@ -179,7 +162,6 @@ local function drawTiledView(x, y, w, h)
   lg.pop()
   lg.setScissor()
 
-  -- Right sidebar panel
   local px = x + viewW
   lg.setColor(T.panel)
   lg.rectangle("fill", px, y, panelW, h)
@@ -199,7 +181,6 @@ local function drawTiledView(x, y, w, h)
   lg.print(("Grid: %dx%d  Tile: %dx%d"):format(m.width, m.height, m.tilewidth, m.tileheight), cx, cy); cy = cy + lh + 2
   lg.print(("Tilesets: %d  Objects: %d"):format(#m.tilesets, #m.objects), cx, cy); cy = cy + lh + 10
 
-  -- Buttons
   tiledView.btns = {}
   local function btn(id, label)
     local bw, bh = panelW - 20, lh + 8
@@ -218,7 +199,6 @@ local function drawTiledView(x, y, w, h)
   btn("exit",    "Back to 2D Editor (Esc)")
   cy = cy + 6
 
-  -- Layers
   lg.setColor(0.55, 0.60, 0.70, 1)
   lg.print("LAYERS (click to toggle)", cx, cy); cy = cy + lh + 4
   tiledView.layerRects = {}
@@ -234,8 +214,6 @@ end
 
 function Map.load(sh) shell = sfx.wrap(sh) end
 
--- Pop-out windows: where the map editor is (file, unsaved edits, camera). The map text is only sent when it has
--- unsaved changes (or has no file yet); otherwise the other window opens the file. Undo history stays behind.
 function Map.snapshot()
   if not ed then return nil end
   local s = { path = ed.path or false, modified = ed:isModified(), tool = ed.tool, layer = ed.layer, cur = ed.cur,
@@ -276,10 +254,8 @@ function Map.restore(s)
   if s.isolate ~= nil then ed.isolate = s.isolate end
 end
 
--- an edited map that was never saved belongs to no project yet: it travels to the next one
 local function unsavedNew() return ed ~= nil and ed.path == nil and ed:isModified() end
 
--- a different project: its own maps/ and levels/
 function Map.projectChanged()
   tiledView = nil
   if ed and not unsavedNew() then create() end      -- never entered yet: create() happens lazily in enter()
@@ -322,7 +298,6 @@ Map.draw = inMapFont(function(x, y, w, h)
   if ed then ed:draw(x, y, w, h) end
 end)
 
--- the Map Editor Font changed: re-measure the editor's panels
 function Map.refreshFont()
   if ed and shell then Map.layout(shell.contentRect()) end
 end
@@ -408,7 +383,6 @@ Map.wheelmoved = inMapFont(function(dx, dy)
   if ed then ed:wheelmoved(dx, dy) end
 end)
 
--- dropping a map file on the window opens it (Tiled .tmj/.json/.lua OR g3d-mapedit .lua)
 Map.filedropped = inMapFont(function(file)
   if not ed then return end
   local name = file:getFilename():gsub("\\", "/")

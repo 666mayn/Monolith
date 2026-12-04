@@ -1,27 +1,3 @@
--- menu_input.lua
--- Keyboard / mouse / gamepad navigation for every menu screen, in one place.
--- main.lua forwards love.keypressed / love.mousepressed / love.gamepadpressed
--- here; this file decides which screen is on top, moves the cursor, runs the
--- activated row, and drives the rebind captures for keybinds.lua and
--- controller.lua.
---
--- Screen priority (top wins), resolved from the flags in ui_state.lua:
---   texture filter > other settings > controller > keyboard > settings
---   > pause > main menu > (none: you're in the game)
--- Because the top-most flag wins, closing a sub-menu naturally reveals
--- whichever screen it was opened from -- no "return to" bookkeeping needed.
---
--- Menu controls: mouse click (mouse + keyboard menus are click-only), D-pad + A on a controller.
--- Esc / B go back. Keys are used only where needed (rebinding, typing).
--- Esc / Start pause during gameplay.
---
--- Hook your game in with menu_input.configure{ onPlay=, onResume=,
--- onExitToMenu=, onExit= } -- see main.lua.
---
--- Click sound: every button activation (mouse click on a button, Enter, gamepad A, and
--- Esc / B for "back") plays the UI sound from ui_sounds.lua. Clicking empty space is
--- silent. Replace the sound by dropping ui.ogg into ultimate_ui/sounds/.
-
 local ROOT = (...):match("^(.*)%.[^.]+%.[^.]+$")   -- the library folder (this file lives in src/)
 local ui = require(ROOT .. ".ui")
 local ui_state = require(ROOT .. ".src.ui_state")
@@ -45,9 +21,6 @@ function menu_input.configure(opts)
     for k, v in pairs(opts or {}) do hooks[k] = v end
 end
 
--- ==========================================
--- Screen helpers
--- ==========================================
 local SCREENS -- forward declaration (screens reference each other)
 
 local function currentScreen()
@@ -83,8 +56,6 @@ function menu_input.openPause()
     open("gamePaused", "pauseSelection", "pauseMenu")
 end
 
--- Turns a row from a menu's getRowAt() into the same table the menu's
--- click handler returns, so mouse and keyboard/gamepad share one code path.
 local function rowToResult(row)
     if not row then return nil end
     if row.type == "keybind" then return { action = "rebind", id = row.id } end
@@ -92,9 +63,6 @@ local function rowToResult(row)
     return { action = row.id } -- "reset" / "back"
 end
 
--- ==========================================
--- What each screen does when a row is chosen
--- ==========================================
 local function doMain(action)
     if action == "play" then
         hooks.onPlay()
@@ -174,9 +142,6 @@ local function doTextureFilter(result)
     end
 end
 
--- Each screen: which ui_state flag/cursor it uses, how to count its rows,
--- how to turn a mouse click or a cursor index into an action, and what BACK
--- does. Listed in priority order (top-most first).
 SCREENS = {
     { name = "textureFilter", flag = "showTextureFilterMenu", sel = "textureFilterSelection", popup = "textureFilterMenu",
       count = ui.getTextureFilterRowCount,
@@ -241,16 +206,10 @@ local function moveCursor(scr, dir)
     state[scr.sel] = ((state[scr.sel] - 1 + dir) % count) + 1
 end
 
--- True while a rebind is waiting for input; gameplay should ignore input then.
 function menu_input.isCapturing()
     return keybinds.isCapturing() or controller.isCapturing()
 end
 
--- ==========================================
--- Entry points called from main.lua
--- Each returns true if the event was consumed by the menus (so gameplay
--- should ignore it), false if no menu is open and it's yours to handle.
--- ==========================================
 function menu_input.keypressed(key)
     if keybinds.isCapturing() then
         keybinds.handleKeyPressed(key)
@@ -267,9 +226,6 @@ function menu_input.keypressed(key)
         return false
     end
 
-    -- Mouse + keyboard menus are CLICK-ONLY: Up / Down / Enter do nothing, so typing never
-    -- triggers a button. Keys are used only where needed (rebind capture above, Esc to go back).
-    -- Cursor navigation (Up / Down / Enter) is for a connected controller via gamepadpressed.
     if key == "escape" then
         if scr.name ~= "main" then sounds.playUI() end -- main menu has nothing to go back to
         scr.back()
@@ -280,7 +236,6 @@ end
 function menu_input.mousepressed(x, y, button, screenWidth, screenHeight, uiScale)
     if button ~= 1 then return currentScreen() ~= nil end
 
-    -- A click while waiting for a rebind just cancels it.
     if keybinds.isCapturing() then keybinds.cancelCapture() return true end
     if controller.isCapturing() then controller.cancelCapture() return true end
 

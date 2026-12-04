@@ -1,7 +1,3 @@
--- tests/test_shell_popout.lua : suite/shell.lua's pop-out layer (ownership gating, unsaved-work reporting, refusals,
--- settings rows, tab/Alt+W/middle-click routing) against a mocked LOVE and the REAL bridge (suite/popout.lua, local sockets).
--- Nothing here starts a second process: only the paths that refuse, report or route are driven.
---   texlua tests/test_shell_popout.lua   (from the Monolith folder)
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -56,7 +52,6 @@ Shell.register(tool("map",  "Map",  { dirty = function() return state.mapDirty e
 Shell.register(tool("build", "Build"))
 Shell.load({ "--windowed" })
 
--- ------------------------------------------------------------------ Shell.unsaved --
 eq("nothing unsaved at start", #Shell.unsaved(), 0)
 state.codeDirty = true
 local u = Shell.unsaved()
@@ -68,11 +63,9 @@ eq("... minus the caller", #Shell.unsaved("map"), 1)
 state.codeDirty, state.mapDirty = false, false
 eq("clean again", #Shell.unsaved(), 0)
 
--- ------------------------------------------------------------------ ownership --
 for _, id in ipairs({ "code", "map", "build" }) do eq("docked tool is not windowed: " .. id, Shell.windowed(id), false) end
 eq("unknown tool is not windowed", Shell.windowed("nope"), false)
 
--- ------------------------------------------------------------------ refusals (no process is started) --
 local r, why = Shell.popOut("nope")
 eq("popOut of an unknown tool is refused", r, false); ok("... with a reason", type(why) == "string" and #why > 0)
 state.mapDirty = true
@@ -85,7 +78,6 @@ eq("dock of a tool that is not away is refused", (Shell.dock("code")), false)
 Shell.dockAll()   -- nothing is away: must not raise
 ok("dockAll with nothing open is harmless", true)
 
--- ------------------------------------------------------------------ Alt+W routing --
 do
   local toasts, oldToast = {}, Shell.toast
   Shell.toast = function(text, secs, kind) toasts[#toasts + 1] = { text = text, kind = kind } end
@@ -99,7 +91,6 @@ do
   Shell.toast = oldToast
 end
 
--- ------------------------------------------------------------------ quit guard sees unsaved work --
 do
   state.codeDirty = true
   eq("quit is held back while a tool has unsaved work", Shell.quit(), true)
@@ -107,7 +98,6 @@ do
   eq("quit goes through when everything is saved", not Shell.quit(), true)
 end
 
--- ------------------------------------------------------------------ settings rows --
 Shell.openSettings()
 ok("settings open", Shell.settingsOpen())
 local labels = {}
@@ -121,14 +111,12 @@ ok("settings has Dock all windows", joined:find("Dock all windows", 1, true))
 ok("settings has Reopen windows on start", joined:find("Reopen windows on start", 1, true))
 Shell.closeSettings()
 
--- ------------------------------------------------------------------ broadcast / listen are safe --
 local got
 local unlisten = Shell.listen("ping", function(d) got = d end)
 Shell.broadcast("ping", { n = 1 })       -- only OTHER windows hear it: must not raise, must not echo back
 eq("a window does not hear its own broadcast", got, nil)
 ok("callTool on a docked tool with no remote method does not raise", pcall(Shell.callTool, "code", "open", "x"))
 
--- ------------------------------------------------------------------ a crashed tool keeps its unsaved flag --
 do
   local crash = false
   local t = Shell.tool("code")

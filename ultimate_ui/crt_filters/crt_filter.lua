@@ -1,7 +1,5 @@
--- crt_filter.lua
 local crt_filter = {}
 
--- Combined CRT shader: Barrel Distortion + Vignette + Scanlines + Green Tint + Chromatic Aberration + VHS Tracking
 local crt_shader_code = [[
 extern number time;
 extern vec2 resolution;
@@ -20,25 +18,25 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
     vec2 uv = texture_coords * 2.0 - vec2(1.0);
     uv *= scaleFactor;
     uv += (uv.yx * uv.yx) * uv * (distortionFactor - 1.0);
-    
+
     // Feather mask to smoothly fade out the distorted edges to transparent
     float mask = (1.0 - smoothstep(1.0 - feather, 1.0, abs(uv.x)))
                * (1.0 - smoothstep(1.0 - feather, 1.0, abs(uv.y)));
-               
+
     uv = (uv + vec2(1.0)) / 2.0;
 
     // --- VHS Tracking Ripple (Tuned for discrete, smooth artifacts) ---
     // Slower traveling wave down the screen
     float waveY = mod(time * vhsRippleSpeed, 2.5) - 0.5; 
     float distToWave = abs(uv.y - waveY);
-    
+
     // Softer, wider Gaussian band (reduced from 25.0 to 12.0 for less harsh edges)
     float vhsBand = exp(-pow(distToWave * 12.0, 2.0));
-    
+
     // Lower-frequency, smoother wobble (reduced from 100.0 to 35.0)
     float wobble = sin(uv.y * 35.0 + time * 8.0) * vhsRippleStrength;
     float vhsShift = wobble * vhsBand;
-    
+
     // Apply the shift to the base UV coordinates
     uv.x += vhsShift;
 
@@ -54,7 +52,7 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
     // --- Vignette (darker edges) ---
     vec2 coord = screen_coords / resolution;
     float dist = distance(coord, vec2(0.5, 0.5));
-    
+
     // Strength now comes from Settings -> CRT Filters (default 0.2).
     float vignette = 1.0 - dist * vignetteStrength; 
 
@@ -68,7 +66,7 @@ vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)
     float final_b = texcolor.b * 0.8 + texcolor.r * 0.3 + texcolor.g * 0.2;
 
     // --- Combine Effects ---
-    
+
     // CHANGE 2: Added a global brightness multiplier. 
     // 1.0 is normal brightness. Try 1.2 for 20% brighter, or 1.3 for 30% brighter.
     float brightnessBoost = 1.00; 
@@ -83,20 +81,16 @@ function crt_filter.init()
     crt_filter.shader = love.graphics.newShader(crt_shader_code)
     crt_filter.enabled = true
     crt_filter.time = 0
-    
-    -- Default values for the barrel distortion
+
     crt_filter.distortionFactor = {1.18, 1.18}
     crt_filter.scaleFactor = {0.95, 0.95}
     crt_filter.feather = 0.02
 
-    -- Default value for chromatic aberration
     crt_filter.aberrationAmount = 0.001
 
-    -- NEW: VHS Tracking Ripple settings (Tuned for subtlety)
     crt_filter.vhsRippleStrength = 0.003 -- Lowered for a gentler shift
     crt_filter.vhsRippleSpeed = 0.3      -- Ripple speed
 
-    -- Previously hardcoded in the shader
     crt_filter.scanlineStrength = 0.07
     crt_filter.vignetteStrength = 0.2
 end
@@ -153,12 +147,6 @@ function crt_filter.setVignetteStrength(v)
     crt_filter.vignetteStrength = v
 end
 
--- ==========================================
--- SETTINGS CONTRACT (read by crt_manager.lua / ui/crt_filters_menu.lua)
--- Each row cycles through `options`; `apply(value)` pushes the chosen
--- value into this filter. defaultIndex must match the init() defaults
--- above. Choices are saved per-filter by crt_manager.
--- ==========================================
 crt_filter.settings = {
     { id = "curvature", label = "SCREEN CURVE", defaultIndex = 3,
       apply = function(v) crt_filter.setDistortionFactor(v) end,
@@ -212,7 +200,7 @@ function crt_filter.apply()
     if not crt_filter.enabled or not crt_filter.shader then
         return
     end
-    
+
     crt_filter.shader:send("time", crt_filter.time)
     crt_filter.shader:send("resolution", {love.graphics.getWidth(), love.graphics.getHeight()})
     crt_filter.shader:send("distortionFactor", crt_filter.distortionFactor)

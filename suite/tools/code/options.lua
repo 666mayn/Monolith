@@ -1,23 +1,3 @@
--- suite/tools/code/options.lua
--- The Code tool's Options: look (suite theme, map theme, code colors), fonts, hints, background waves,
--- VSync, Frame Limit and Sound FX, saved to / loaded from monolith_code_options.txt in LOVE's save folder.
--- Split out of suite/tools/code.lua ; the behaviour is unchanged.
---
--- CONTRACT
---   Options.new(env) -> o      env = {
---       palette  = C,                     the tool's chrome palette (tables are recolored IN PLACE)
---       shell    = function() -> shell,   the (sfx-wrapped) shell; may return nil before Code.load
---       relayout = function(),            called after a font / font-size change
---   }
---   o.load(reload)       read the file and apply everything (reload=true: another window changed it)
---   o.save()             write the file and tell the other windows (shell.broadcast "settings")
---   o.look()             the live look table { theme, mapTheme, colors }   (read-only for callers)
---   o.codeItems / o.themeItems / o.mapThemeItems / o.fontSizeItems / o.hintItems / o.waveItems /
---   o.vsyncItems / o.frameLimitItems / o.soundItems     menu rows for Options > ...      o.fontItems(slot)
--- Sound FX (Options > Sound FX > On / Off) only flips suite/sfx.lua's `enabled` flag, i.e. Monolith's own
--- assets/*.ogg for the Code and Map tools. The UI tool and ultimate_ui/ keep their own sounds and never read it.
--- Nothing here touches the editor, the workspace or any global.
-
 local glue = require("suite.glue")
 local code = require("code")
 local WaveBG = require("suite.wavebg")
@@ -31,7 +11,6 @@ local Options = {}
 function Options.new(env)
 local C = env.palette
 local View = code.View
--- `shell` is only known after Code.load; look it up at the moment of use
 local shell = setmetatable({}, { __index = function(_, k) local s = env.shell(); return s and s[k] end })
 local function relayout() env.relayout() end
 
@@ -42,8 +21,6 @@ local function clamp01(v) return math.max(0, math.min(1, v)) end
 local function shade(c, add, a) return { clamp01(c[1] + add), clamp01(c[2] + add), clamp01(c[3] + add), a or 1 } end
 local function scale(c, k, a) return { clamp01(c[1] * k), clamp01(c[2] * k), clamp01(c[3] * k), a or 1 } end
 
-
--- the parts of the code text that can be recolored: theme key(s) in code/view.lua
 local TOKENS = {
   { id = "text",     label = "Text",      keys = { "text", "name" } },
   { id = "keyword",  label = "Keywords",  keys = { "keyword" } },
@@ -83,7 +60,6 @@ end
 
 local function tokenColor(tok) return look.colors[tok.id] or SYNTAX_DEFAULT[tok.id] end
 
--- push the current choices into the live palette (in place: the Explorer and every open view share these tables)
 local function applyLook()
   local th = themeById(look.theme).code
   for k, c in pairs(th.chrome) do C[k] = copyColor(c) end
@@ -140,8 +116,6 @@ local function loadLook(reload)
       elseif k == "ailinelimit" then
         local n = tonumber(v)
         for _, lim in ipairs(AI_LIMITS) do if lim == n then aiLineLimit = n; break end end
-      -- Bold Pixels is reserved for the MONOLITH label now; an old saved "suitefont=boldpixels" (the previous
-      -- default) must not keep the Code suite on it, so it is read as "no choice" = the JetBrains default.
       elseif k == "suitefont" then if v ~= "boldpixels" then suiteFont = v end
       elseif k == "mapfont" then mapFont = v
       elseif k == "fontsize" then fontSize = tonumber(v) or fontSize
@@ -151,14 +125,11 @@ local function loadLook(reload)
       end
     end
   end
-  -- Only what really changed is applied, so a reload (another window changed an option) does not rebuild fonts
-  -- or bring back a hint card that was put away with GOT IT.
   if not reload then glue.setHints(true) end
   if glue.hintsOn() ~= hints then glue.setHints(hints) end
   if glue.fontChoice.suite ~= suiteFont then glue.setFontChoice("suite", suiteFont) end
   if glue.fontChoice.map ~= mapFont then glue.setFontChoice("map", mapFont); MapTool.refreshFont() end
   if glue.fontSize ~= fontSize then glue.setFontSize(fontSize); relayout(); MapTool.refreshFont() end
-  -- limit first, then VSync: anything unreadable becomes On / 60, never "unlimited"
   FrameRate.restore(savedVSync, savedLimit)
   if not WaveBG.setLevel(waves) then WaveBG.setLevel("subtle") end
   sfx.enabled = sound
@@ -252,8 +223,6 @@ local function mapThemeItems()
   return items
 end
 
--- Options > Hints: On shows the first-run tips (each until you press GOT IT), Off never shows them.
--- Choosing On, even when it is already On, brings back hints you put away this session.
 local function setHints(on)
   glue.setHints(on); saveLook()
   shell.toast(on and "Hints on" or "Hints off", 2)
@@ -267,7 +236,6 @@ local function hintItems()
   }
 end
 
--- Options > Background Waves: the moving line pattern behind the Code editor text (GPU)
 local function setWaves(id)
   WaveBG.setLevel(id); saveLook()
   shell.toast("Background waves: " .. id, 2)
@@ -282,8 +250,6 @@ local function waveItems()
   return items
 end
 
--- Options > Sound FX: On plays Monolith's own sounds (assets/*.ogg) in the Code and Map tools, Off silences them.
--- The UI tool / ultimate_ui keep their own sounds and are not affected.
 local function setSound(on)
   sfx.enabled = on and true or false
   saveLook()
@@ -298,7 +264,6 @@ local function soundItems()
   }
 end
 
--- Options > VSync: On = the display paces the window. Off = Monolith paces it to the Frame Limit below.
 local function setVSyncOption(on)
   local ok, why = FrameRate.setVSync(on)
   saveLook()
@@ -314,8 +279,6 @@ local function vsyncItems()
   }
 end
 
--- Options > Frame Limit: 60 / 144 / 240 / 360 / 500. Every row is only enabled while VSync is Off
--- (and FrameRate.setLimit refuses it again if anything else tries). There is no unlimited row.
 local function setFrameLimitOption(n)
   local ok, why = FrameRate.setLimit(n)
   if not ok then shell.toast(tostring(why), 4, "error"); return end
@@ -331,7 +294,6 @@ local function frameLimitItems()
   return items
 end
 
--- the 12 fonts of ultimate_ui/fonts/, for one font slot ("suite" or "map")
 local function fontItems(slot)
   local items, cur = {}, glue.fontIdOf(slot)
   for _, f in ipairs(glue.FONT_CHOICES) do
@@ -340,7 +302,6 @@ local function fontItems(slot)
   return items
 end
 
--- Options > Suite Font Size: one size for the Code tool and the Map editor (not the MONOLITH label)
 local function fontSizeItems()
   local items = {}
   for _, px in ipairs(glue.FONT_SIZES) do

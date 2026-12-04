@@ -1,5 +1,3 @@
--- tests/test_dev_updater.lua : tests for tools/ default explorer access, Dev Mode greenlisting,
--- suite/restarter.lua, and suite/tools/updater.lua.
 package.path = "./?.lua;./?/init.lua;" .. package.path
 local passed, failed = 0, 0
 local function eq(n, got, want)
@@ -64,7 +62,6 @@ local Restarter = require("suite.restarter")
 local Updater = require("suite.tools.updater")
 local Shell = require("suite.shell")
 
--- 1. tools/ default access
 eq("devmode: off by default", glue.isDevMode(), false)
 local tDirs, tFiles = glue.listTools("")
 eq("tools: lists dir", tDirs[1], "custom")
@@ -76,7 +73,6 @@ local tWrote, tWErr = glue.fs.write("tools:custom/helper.lua", "return 2\n")
 eq("tools: fs.write works by default (" .. tostring(tWErr) .. ")", tWrote, true)
 eq("tools: fs.read sees updated file", glue.fs.read("tools:custom/helper.lua"), "return 2\n")
 
--- 2. Dev Mode greenlisting
 local dDirs, dFiles = glue.listDev("")
 eq("devmode off: listDev dirs empty", #dDirs, 0)
 eq("devmode off: listDev files empty", #dFiles, 0)
@@ -103,7 +99,6 @@ eq("devmode on: fs.write dev:main.lua works", dWriteOn, true)
 ex:refresh()
 ok("explorer: MONOLITH (DEV) shown when on", hasSection("MONOLITH (DEV)"))
 
--- 3. Options > Dev Mode toggle & persistence
 local refreshed = 0
 local opts = Options.new{
   palette = {},
@@ -124,7 +119,6 @@ eq("options: reload keeps devmode=on", glue.isDevMode(), true)
 opts.devModeItems()[2].run() -- Off
 eq("options: toggled Dev Mode Off", glue.isDevMode(), false)
 
--- 4. Restarter
 local filtered = Restarter.filterArgs({ "--windowed", "--md-child=updater", "--md-session=abc", "--md-nonce=1", "--md-geom=1,2,3,4,5", "--project=demo" })
 eq("restarter: filterArgs count", #filtered, 2)
 eq("restarter: keeps --windowed", filtered[1], "--windowed")
@@ -143,7 +137,6 @@ local okMain = Restarter.main({ "--run-restart", "--delay=0", "--os=Linux", "--"
 eq("restarter: main succeeds", okMain, true)
 ok("restarter: main executes relaunch", executed[1] and executed[1]:find("/usr/bin/love", 1, true) ~= nil)
 
--- 5. Updater contract & popoutOnly
 eq("updater: id", Updater.id, "updater")
 eq("updater: popoutOnly", Updater.popoutOnly, true)
 eq("updater: repo", Updater.REPO, "666mayn/Monolith")
@@ -154,7 +147,6 @@ Shell.register(Updater)
 Shell.load({})
 eq("updater: Shell.switch('updater') refused in main window", Shell.switch("updater"), false)
 
--- 6. Coupled release.txt parsing & toast
 local parsedRel = Updater.parseRelease("v0.0.8-alpha-dev\n- Live hot reload\n- Pop-out windows\n")
 eq("updater: parseRelease version", parsedRel and parsedRel.version, "v0.0.8-alpha-dev")
 eq("updater: parseRelease notes count", parsedRel and #parsedRel.notes, 2)
@@ -170,7 +162,6 @@ Updater.load(mockShell)
 Updater.enter(mockShell)
 ok("updater: enter toasts current release version", toasts[#toasts] and toasts[#toasts].msg:find("v0.0.8-alpha-dev", 1, true) ~= nil)
 
--- 7. File diff classification (missing, outdated, modified, deleted_remote)
 local diffs, dirty = Updater.classifyDiffs(
   "A\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nD\told_file.lua\n",
   "D\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nM\tmain.lua\nA\told_file.lua\n",
@@ -185,7 +176,6 @@ eq("updater: outdated file detected", byPath["suite/shell.lua"] and byPath["suit
 eq("updater: modified file detected", byPath["main.lua"] and byPath["main.lua"].kind, "modified")
 eq("updater: deleted_remote file detected", byPath["old_file.lua"] and byPath["old_file.lua"].kind, "deleted_remote")
 
--- Regression: files already matching FETCH_HEAD on disk are not re-flagged even if HEAD is behind
 local alreadyMatched, dirtyUntracked = Updater.classifyDiffs(
   "A\tsuite/tools/ai.lua\nM\tsuite/shell.lua\nD\told_file.lua\n",
   "",
@@ -194,7 +184,6 @@ local alreadyMatched, dirtyUntracked = Updater.classifyDiffs(
 eq("updater: classifyDiffs empty when working tree matches FETCH_HEAD", #alreadyMatched, 0)
 eq("updater: classifyDiffs ignores untracked files for dirty", dirtyUntracked, false)
 
--- Excluded folder: reference_screenshots/ is ignored in repo comparisons
 local ignoredShots, ignoredDirty = Updater.classifyDiffs(
   "A\treference_screenshots/new.png\nM\treference_screenshots/old.png\n",
   "D\treference_screenshots/new.png\nM\treference_screenshots/old.png\n",
@@ -203,7 +192,6 @@ local ignoredShots, ignoredDirty = Updater.classifyDiffs(
 eq("updater: reference_screenshots excluded from diffs", #ignoredShots, 0)
 eq("updater: reference_screenshots excluded from dirty", ignoredDirty, false)
 
--- 8. Early Access opt-in ('shell' branch & experimental toast)
 Updater.setEarlyAccess(true)
 eq("updater: early access sets branch to shell", Updater.BRANCH, "shell")
 eq("updater: isEarlyAccess true", Updater.isEarlyAccess(), true)
@@ -217,7 +205,6 @@ eq("updater: disabling early access restores main branch", Updater.BRANCH, "main
 eq("updater: isEarlyAccess false", Updater.isEarlyAccess(), false)
 ok("updater: disabling early access toasts release version", toasts[#toasts] and toasts[#toasts].msg:find("v0.0.8-alpha-dev", 1, true) ~= nil)
 
--- 9. Custom build prompt & draw smoke test
 Updater.answerCustomBuild(true)
 eq("updater: custom build leaves versioning alone", Updater.getState().customBuildPrompt, "custom")
 eq("updater: pullAndRestart refused when custom build", Updater.pullAndRestart(), false)
@@ -228,7 +215,6 @@ Updater.setEarlyAccess(true, true)
 Updater.draw(0, 0, 780, 560)
 Updater.setEarlyAccess(false, true)
 
--- 10. Non-git Monolith folder: check & install against main and shell branches
 do
   local remoteRepo = "/tmp/monolith_dev_updater_remote"
   os.execute(("rm -rf %s && mkdir -p %s/suite"):format(remoteRepo, remoteRepo))
@@ -271,7 +257,6 @@ do
       }
     end,
   }
-  -- Override thread:start via love.thread.newChannel/newThread so push triggers execution synchronously
   local lastReq, lastRes
   love.thread.newThread = function(code)
     local fn = assert(load(code))

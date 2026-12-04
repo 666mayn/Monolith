@@ -1,4 +1,3 @@
--- Launch another instance of the running game. Uses os.execute only (no FFI).
 local M = {}
 
 local supported = { Windows = true, Linux = true, ["OS X"] = true }
@@ -10,13 +9,11 @@ local function quoteUnix(s)
 end
 
 local function quoteWindows(s)
-  -- cmd.exe cannot safely carry these inside quotes.
   if s:find('["%%]') then return nil, 'path contains " or %, which cmd.exe cannot pass safely' end
   local trailing = s:match("\\*$")
   return '"' .. s .. trailing .. '"'
 end
 
---- Build the shell command that starts `exe` with `args` in the background.
 function M.command(osName, exe, args)
   if not supported[osName] then return nil, "unsupported platform: " .. tostring(osName) end
   local parts = { exe }
@@ -51,12 +48,9 @@ local function currentPath(lv, args)
   return nil
 end
 
---- Path of the program to relaunch.
 function M.executable(lv, args, getenv)
   getenv = getenv or os.getenv
   local path = currentPath(lv, args)
-  -- Inside an AppImage the real path is a temporary mount; relaunch the image.
-  -- APPDIR check: the variables may be inherited from an unrelated parent app.
   local image, mount = getenv("APPIMAGE"), getenv("APPDIR")
   if image and image ~= "" and mount and mount ~= "" and path
     and path:sub(1, #mount) == mount then
@@ -65,7 +59,6 @@ function M.executable(lv, args, getenv)
   return path
 end
 
---- opts: executable (override), globalArgs (LÖVE's `arg`), toolArgs, execute
 function M.launch(lv, opts)
   local osName = lv.system.getOS()
   local exe = opts.executable or M.executable(lv, opts.globalArgs)

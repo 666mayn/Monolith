@@ -1,31 +1,3 @@
--- code/view.lua
--- The code editor as a widget: scrolling, hit-testing, key bindings, and drawing.
--- Still no LÖVE: everything that touches the outside world goes through two tables you pass in.
--- THIS FILE IS THE CONTRACT the real glue (and your ui.lua / F11 overlay) has to satisfy.
---
--- host  (what the view needs to know / do)
---   host.lineHeight      number   pixel height of one text line
---   host.charWidth       number   pixel width of one character (the font MUST be monospace)
---   host.clipboardGet()  -> string
---   host.clipboardSet(s)
---
--- draw  (what the view draws with; the glue maps these onto love.graphics)
---   draw.rect(x, y, w, h, color)      color = { r, g, b, a? } in 0..1
---   draw.text(str, x, y, color)       y is the TOP of the text line
---   draw.clip(x, y, w, h)             start clipping (a scissor)
---   draw.unclip()
---
--- events in (the glue forwards LÖVE callbacks; `mods` = { ctrl=, alt=, shift= }, map cmd -> ctrl on macOS)
---   view:keypressed(key, mods) -> handled      key = LÖVE KeyConstant ("left", "return", "a", ...)
---   view:textinput(text)
---   view:mousepressed(x, y, button, clicks, mods) -> handled
---   view:mousemoved(x, y)  view:mousereleased(x, y, button)  view:wheelmoved(dx, dy, mods)
---   view:update(dt)    view:draw(draw, theme?)
---
--- events out
---   view.onCommand(name)   fired for keys that are not editing: "save", "find", "findNext",
---                          "findPrev", "gotoLine", "complete" (rebind in CodeView.keymap)
-
 local BASE = ((...) or ""):match("^(.*%.)[^.]+$") or ""
 local Lexer = require(BASE .. "lexer")
 
@@ -53,14 +25,8 @@ CodeView.theme = {
   comment = { 0.43, 0.49, 0.58, 1 },
   operator = { 0.74, 0.78, 0.86, 1 },
   bracket = { 0.95, 0.85, 0.50, 1 },
-  -- scrollbar: optional. When a theme leaves these out they are mixed from its own bg / text
-  -- (see scrollColors), so the bar picks up every theme's tint on its own.
-  -- scrollTrack, scrollThumb, scrollThumbHover, scrollThumbActive
 }
 
----------------------------------------------------------- text geometry --
-
--- how many columns wide the text before byte `col` is on screen (tabs expand, UTF-8 chars count once)
 local function visualCol(line, col, tw)
   local v = 0
   local lim = min(col, #line)
@@ -72,7 +38,6 @@ local function visualCol(line, col, tw)
   return v
 end
 
--- columns that bytes a..e of `line` add when the text before them already ends at visual column v
 local function advanceCols(line, a, e, v, tw)
   local start = v
   for i = a, e do
@@ -83,7 +48,6 @@ local function advanceCols(line, a, e, v, tw)
   return v - start
 end
 
--- inverse of visualCol, rounding to the nearest character boundary (for clicks)
 local function byteColFromVisual(line, target, tw)
   local v, i, n = 0, 1, #line
   while i <= n do
@@ -100,8 +64,6 @@ local function byteColFromVisual(line, target, tw)
   return n
 end
 CodeView.visualCol, CodeView.byteColFromVisual = visualCol, byteColFromVisual
-
-------------------------------------------------------------------- new --
 
 function CodeView.new(buffer, host, opts)
   opts = opts or {}
@@ -136,21 +98,15 @@ end
 
 function CodeView:textOrigin() return self.x + self:gutterWidth() + self.pad end
 
----------------------------------------------------------------- scrollbar --
--- A plain vertical bar on the far right edge of the view. The track is always reserved (the text
--- never runs underneath it); the thumb only appears when there is something to scroll.
-
 local SB_MIN_THUMB = 24
 
 function CodeView:scrollbarWidth() return max(8, floor(self.host.charWidth * 0.9 + 0.5)) end
 
--- largest legal scrollY (clampScroll uses the same number)
 function CodeView:maxScrollY()
   local lh = self.host.lineHeight
   return max(0, self.buffer:lineCount() * lh - self.h + lh * 3)
 end
 
--- the bar's geometry: track rect, and the thumb rect (nil when nothing scrolls)
 function CodeView:scrollbarRects()
   local sw = self:scrollbarWidth()
   local tx = self.x + self.w - sw
@@ -165,7 +121,6 @@ end
 
 local function inBox(r, px, py) return r and px >= r[1] and px < r[1] + r[3] and py >= r[2] and py < r[2] + r[4] end
 
--- scroll so the thumb's top edge sits at screen y `top` (clamped)
 function CodeView:scrollToThumbTop(top)
   local _, thumb = self:scrollbarRects()
   if not thumb then return end
@@ -179,8 +134,6 @@ local function mix(a, b, t, alpha)
   return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, alpha or 1 }
 end
 
--- track / thumb / hover / drag colors. Mixed from the theme's bg and text so they blend with any
--- palette (a warm theme gets a warm bar, a blue one a blue bar); a theme can still set its own.
 function CodeView.scrollColors(theme)
   local bg, fg = theme.bg, theme.text or theme.gutterText
   return theme.scrollTrack       or mix(bg, fg, 0.04),
@@ -196,7 +149,6 @@ function CodeView:visibleLines()
   return first, last
 end
 
--- pixel x of byte column c on line l (before scrolling is applied to the origin)
 function CodeView:xOf(l, c)
   local line = self.buffer.lines[l]
   return self:textOrigin() - self.scrollX + visualCol(line, c, self.tabWidth) * self.host.charWidth
@@ -204,7 +156,6 @@ end
 
 function CodeView:yOf(l) return self.y + (l - 1) * self.host.lineHeight - self.scrollY end
 
--- screen point -> line, byte column
 function CodeView:posFromPoint(px, py)
   local lh, cw = self.host.lineHeight, self.host.charWidth
   local l = floor((py - self.y + self.scrollY) / lh) + 1
@@ -251,13 +202,9 @@ function CodeView:gotoLine(n, col)
   self:resetBlink()
 end
 
--------------------------------------------------------- bracket matching --
-
 local PAIRS = { ["("] = ")", ["{"] = "}", ["["] = "]" }
 local REVERSE = { [")"] = "(", ["}"] = "{", ["]"] = "[" }
 
--- Returns l1, c1, l2, c2 (0-based byte columns of both brackets) or nil.
--- Uses the lexer, so brackets inside strings and comments are ignored.
 function CodeView:matchBracket()
   local b = self.buffer
   local function bracketAt(l, col)
@@ -297,8 +244,6 @@ function CodeView:matchBracket()
   end
   return nil
 end
-
------------------------------------------------------------------ actions --
 
 local function readClipboard(v) return (v.host.clipboardGet() or ""):gsub("\r\n", "\n") end
 
@@ -385,7 +330,6 @@ CodeView.keymap = {
   ["ctrl+c"] = "copy", ["ctrl+x"] = "cut", ["ctrl+v"] = "paste",
   ["ctrl+/"] = "comment", ["ctrl+d"] = "duplicate", ["ctrl+shift+k"] = "deleteline",
   ["alt+up"] = "moveup", ["alt+down"] = "movedown", ["ctrl+shift+i"] = "reindent",
-  -- not editing: forwarded to view.onCommand
   ["ctrl+s"] = "cmd:save", ["ctrl+f"] = "cmd:find", ["f3"] = "cmd:findNext",
   ["shift+f3"] = "cmd:findPrev", ["ctrl+g"] = "cmd:gotoLine", ["ctrl+space"] = "cmd:complete",
 }
@@ -418,8 +362,6 @@ function CodeView:textinput(t)
   self:ensureCursorVisible()
   return true
 end
-
------------------------------------------------------------------- mouse --
 
 function CodeView:contains(px, py)
   return px >= self.x and px < self.x + self.w and py >= self.y and py < self.y + self.h
@@ -474,8 +416,6 @@ function CodeView:wheelmoved(dx, dy, mods)
   self:clampScroll()
 end
 
------------------------------------------------------------------ drawing --
-
 function CodeView:draw(d, theme)
   theme = theme or self.theme
   local b = self.buffer
@@ -486,7 +426,6 @@ function CodeView:draw(d, theme)
   local sl, sc, el, ec = b:selection()
 
   d.rect(self.x, self.y, self.w, self.h, theme.bg)
-  -- optional decoration between the background and the text (the host sets CodeView.underlay; nil = nothing)
   local underlay = self.underlay or CodeView.underlay
   if underlay then underlay(self.x + gw, self.y, self.w - gw - sbw, self.h) end
   d.clip(self.x + gw, self.y, self.w - gw - sbw, self.h)
@@ -507,9 +446,6 @@ function CodeView:draw(d, theme)
       if l == m1l then d.rect(self:xOf(l, m1c), y, cw, lh, theme.bracketMatch) end
       if l == m2l then d.rect(self:xOf(l, m2c), y, cw, lh, theme.bracketMatch) end
     end
-    -- Tokens are walked left to right with the visual column carried along, so a line costs one pass
-    -- (xOf per token restarted from the line start: quadratic on a minified / single-line file).
-    -- Tokens left of the view are skipped without building their string; drawing stops at the right edge.
     do
       local tw = self.tabWidth
       local x0 = self:textOrigin() - self.scrollX
@@ -543,7 +479,6 @@ function CodeView:draw(d, theme)
   end
   d.unclip()
 
-  -- gutter, drawn last so scrolled text never shows through it
   d.rect(self.x, self.y, gw, self.h, theme.gutter)
   d.clip(self.x, self.y, gw, self.h)
   for l = first, last do
@@ -556,7 +491,6 @@ function CodeView:draw(d, theme)
   end
   d.unclip()
 
-  -- scrollbar, last: track always, thumb only when there is something to scroll
   local cTrack, cThumb, cHover, cActive = CodeView.scrollColors(theme)
   local track, thumb = self:scrollbarRects()
   d.rect(track[1], track[2], track[3], track[4], cTrack)
@@ -566,7 +500,6 @@ function CodeView:draw(d, theme)
   end
 end
 
--- a draw table that records calls instead of drawing: for tests and for debugging layout
 function CodeView.recorder()
   local calls = {}
   local function rec(name) return function(...) calls[#calls + 1] = { name, ... } end end

@@ -1,13 +1,3 @@
--- suite/tools/tool_installer.lua
--- Curated & Community Tool Installer for Monolith (MONOLITH > Tool Installer).
--- Pulls listings from:
---   1. 666mayn (https://github.com/666mayn) — backported Monolith tools, tagged [tested]
---   2. awesome-love2d (https://github.com/love2d-community/awesome-love2d) — tagged [experimental] until verified
---   3. Local tools/ folder — manual tools auto-wrapped via suite/tool_suite_template.lua
--- Supports toggling [experimental] <-> [tested] tags, [installed] status badges,
--- category/source/tag filtering, live search, background git clone + ToolGrabber wiring,
--- and clean restart via suite/restarter.lua.
-
 local glue = require("suite.glue")
 local Template = require("suite.tool_suite_template")
 local ToolGrabber = require("suite.tool_grabber")
@@ -120,7 +110,6 @@ while true do
 end
 ]]
 
--- Parse awesome-love2d README.md into catalog entries (all default to [experimental]).
 function ToolInstaller.parseAwesomeReadme(md)
   if type(md) ~= "string" or md == "" then return {} end
   local out, seen = {}, {}
@@ -159,11 +148,9 @@ local function unescapeJsonStr(s)
   return (s or ""):gsub('\\"', '"'):gsub("\\\\", "\\"):gsub("\\/", "/"):gsub("\\n", " ")
 end
 
--- Lightweight pure-Lua parser for GitHub /users/666mayn/repos JSON array.
 function ToolInstaller.parseGitHubReposJson(jsonStr)
   if type(jsonStr) ~= "string" or jsonStr == "" then return {} end
   local out = {}
-  -- Split top-level repo objects cleanly by matching `"html_url":"https://github.com/..."` blocks
   for obj in jsonStr:gmatch("%b{}") do
     local name = obj:match('"name"%s*:%s*"([^"]+)"')
     local htmlUrl = obj:match('"html_url"%s*:%s*"(https://github%.com/[^"]+)"')
@@ -506,13 +493,11 @@ function ToolInstaller.draw(x, y, w, h)
   d.text(hint, x + w - pad - glue.textWidth(hint), cy, T.dim)
   cy = cy + lh + 6
 
-  -- Status bar
   d.rect(x + pad, cy, innerW, lh + 14, T.panel)
   d.frame(x + pad, cy, innerW, lh + 14, T.border, 1)
   d.text(statusMsg, x + pad + 10, cy + 7, pendingRestart and T.warn or T.text)
   cy = cy + lh + 20
 
-  -- Action buttons
   local mx, my = love.mouse.getPosition()
   local actions = {
     { label = "Refresh Catalog (R)", run = ToolInstaller.refreshRegistry },
@@ -531,7 +516,6 @@ function ToolInstaller.draw(x, y, w, h)
   end
   cy = cy + bh + 8
 
-  -- Filter tabs
   local tabs = {
     { id = "all", label = "All" },
     { id = "666mayn", label = "666mayn" },
@@ -554,14 +538,12 @@ function ToolInstaller.draw(x, y, w, h)
   end
   cy = cy + lh + 14
 
-  -- Search bar
   d.rect(x + pad, cy, innerW, lh + 10, T.bar)
   d.frame(x + pad, cy, innerW, lh + 10, T.border, 1)
   local sTxt = searchQuery ~= "" and ("Search: " .. searchQuery) or "Type to search tools, categories, or descriptions..."
   d.text(sTxt, x + pad + 10, cy + 5, searchQuery ~= "" and T.text or T.dim)
   cy = cy + lh + 16
 
-  -- Optional library picker when a cloned repo has multiple top-level folders/files
   if pickerState then
     local pH = lh * 2 + 28
     d.rect(x + pad, cy, innerW, pH, T.panel)
@@ -588,7 +570,6 @@ function ToolInstaller.draw(x, y, w, h)
     cy = cy + pH + 8
   end
 
-  -- Tool list
   local listH = math.max(80, y + h - pad - cy)
   d.rect(x + pad, cy, innerW, listH, T.bar)
   d.frame(x + pad, cy, innerW, listH, T.border, 1)

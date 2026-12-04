@@ -1,12 +1,7 @@
--- Split-pane tree: pure geometry, no LÖVE calls, usable on its own.
--- Branch: { dir = "row" | "column", weight = 1, child, child, ... }
--- Leaf:   { tool = "id", weight = 1 }
 local M = {}
 
 local floor, max, min = math.floor, math.max, math.min
 
---- Pick a variant. A variant: { minAspect =, minWidth =, tree = }. First match
---- wins; the last one is the fallback.
 function M.pick(variants, width, height)
   local aspect = width / max(height, 1)
   for i, v in ipairs(variants) do
@@ -15,7 +10,6 @@ function M.pick(variants, width, height)
   return variants[#variants], #variants
 end
 
---- Split `total` pixels by weight while honouring minimum sizes.
 function M.distribute(total, weights, mins)
   local n, sizes, fixed = #weights, {}, {}
   total = max(0, total)
@@ -42,7 +36,6 @@ function M.distribute(total, weights, mins)
       end
     until not changed
   end
-  -- Round cumulatively so the pieces always add up exactly.
   local acc, used = 0, 0
   for i = 1, n do
     acc = acc + (sizes[i] or 0)
@@ -121,8 +114,6 @@ local function walk(node, x, y, w, h, opts, panes, splitters)
   end
 end
 
---- Returns panes and splitters for a tree inside rect {x, y, w, h}.
---- opts: gap, visible(id), minOf(id) -> minWidth, minHeight
 function M.compute(tree, rect, opts)
   opts = opts or {}
   local panes, splitters = {}, {}
@@ -132,8 +123,6 @@ function M.compute(tree, rect, opts)
   return panes, splitters
 end
 
---- Move a splitter `delta` pixels from where the drag began. Pass the splitter
---- captured at drag start, and its starting weights.
 function M.drag(s, delta, weightA, weightB)
   local both = s.sizeA + s.sizeB
   local low, high = min(s.minA, s.sizeA), both - min(s.minB, s.sizeB)
@@ -158,7 +147,6 @@ function M.tools(node, out)
   return out
 end
 
---- Check a tree and raise a readable error if it is malformed.
 function M.validate(tree, known)
   local seen = {}
   local function check(node)
@@ -177,7 +165,6 @@ function M.validate(tree, known)
   return tree
 end
 
---- Apply a saved tree (weights and swapped tools) only if it still matches.
 function M.restore(tree, saved)
   if type(saved) ~= "table" then return false end
   local function same(a, b)

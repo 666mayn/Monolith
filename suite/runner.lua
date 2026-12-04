@@ -1,30 +1,7 @@
--- suite/runner.lua
--- Starts, stops and tails a LOVE game as its own process. Split out of suite/glue.lua .
--- Standalone: it knows nothing about projects or the editor; the caller validates the folder first.
---
--- CONTRACT
---   Runner.start(root, env) -> job | nil, err   env = { saveReal, isWindows, shellQuote, hot, agentDir } (hot ~= false sets MONOLITH_HOT=1 and, with agentDir,
---                                                 LUA_PATH so the game finds hotagent.lua in Monolith's own folder)
---   Runner.stop(job, isWindows) -> bool         kills the game if a live pid is known
---   Runner.readLog(job) -> text                 output since the last call (at most Runner.MAX_READ_BYTES); marks job.exited on the exit line
---   Runner.loveExe() -> path                    the love executable this process runs under, or "love"
--- Cleanup: a finished game's pid file is removed by readLog; stop() never signals an exited job.
-
 local Runner = {}
-
--- Run Project: start `love <projectRoot>` as its own process, stdout+stderr into a log file in the save
--- folder (the console panel tails it), and a pid file so Stop can kill it. A tiny wrapper script (written
--- fresh each time, so there is no quoting to get wrong) runs the game and appends an
--- "[monolith] game exited (code N)" line when it ends: the editor learns the game is over from the log,
--- with no polling of the process table.
--- As of v0.0.8: the Windows launcher (PowerShell + .bat, including the LUA_PATH hot-reload hookup) is confirmed on a real
--- machine; the sh launcher (Linux/macOS) is covered by the mock tests and awaits its live Linux pass.
 
 local RUN_LOG, RUN_PID = "run.log", "run.pid"
 
--- stdout redirected to a file is block-buffered, so a crashing game's traceback could sit in a buffer while its error
--- screen stays open. stdbuf (Linux coreutils) turns the buffering off; elsewhere the game can do it itself
--- with io.stdout:setvbuf("no") (see the README).
 local SH = [[#!/bin/sh
 if [ "$5" = "hot" ]; then
   MONOLITH_HOT=1; export MONOLITH_HOT
@@ -49,7 +26,6 @@ $p = Start-Process -FilePath $bat -ArgumentList @("`"$exe`"", "`"$root`"", "`"$l
 Set-Content -Path $pidfile -Value $p.Id
 ]]
 
--- the love executable this editor runs under (the lowest arg index), or "love" from PATH
 function Runner.loveExe()
   if love.filesystem.isFused and love.filesystem.isFused() then return "love" end   -- a fused Monolith cannot run other games
   local a = rawget(_G, "arg")
@@ -61,9 +37,6 @@ function Runner.loveExe()
   return "love"
 end
 
--- Start `love <root>` (root: real path of a project folder the CALLER has already validated).
--- env = { saveReal(name) -> real path in LOVE's save folder | nil, isWindows() -> bool, shellQuote(s) -> s }
--- Returns a job { log, pid, offset, root }, or nil + a message.
 function Runner.start(root, env)
   local saveReal, isWindows, shellQuote = env.saveReal, env.isWindows, env.shellQuote
   love.filesystem.write(RUN_LOG, "")
@@ -73,7 +46,6 @@ function Runner.start(root, env)
   os.remove(pidfile)
   local f = io.open(log, "wb"); if f then f:close() end
   local exe = Runner.loveExe()
-  -- hot reload (libs/hotagent.lua) is ON unless the caller passes env.hot = false: the game gets MONOLITH_HOT=1
   local hot = (env.hot == false) and "cold" or "hot"
   local agentDir = env.agentDir or ""   -- real path of the folder holding hotagent.lua (Monolith's libs/)
   if isWindows() then
@@ -102,9 +74,7 @@ local function readPid(job)
   return tonumber((t or ""):match("%d+"))
 end
 
--- kill the game. true when a pid was known (the exit line may or may not follow, see the console tool)
 function Runner.stop(job, isWindows)
-  -- a game that already exited leaves its pid behind: the number may belong to some other program by now
   local pid = job and not job.exited and readPid(job)
   if not pid or pid < 2 then return false end
   if isWindows() then pcall(os.execute, ("taskkill /PID %d /T /F >nul 2>nul"):format(pid))
@@ -112,12 +82,9 @@ function Runner.stop(job, isWindows)
   return true
 end
 
--- At most this many bytes come back per poll, so a game that spams its output can never become one giant string.
--- The rest is read by the next polls (job.offset only advances by what was returned).
 Runner.MAX_READ_BYTES = 64 * 1024
 local EXIT_MARK = "[monolith] game exited"
 
--- text appended to the log since the last call, at most MAX_READ_BYTES of it (advances job.offset)
 function Runner.readLog(job)
   if type(job) ~= "table" or type(job.log) ~= "string" then return "" end
   local f = io.open(job.log, "rb")
@@ -136,7 +103,6 @@ function Runner.readLog(job)
     if whole then text = whole end
   end
   job.offset = job.offset + #text
-  -- the exit line may straddle two chunks (only possible inside one giant line): look at the end of the last chunk too
   local seen = (job.carry or "") .. text
   job.carry = seen:sub(-(#EXIT_MARK - 1))
   if seen:find(EXIT_MARK, 1, true) then                       -- the game is over: its pid must never be killed again
