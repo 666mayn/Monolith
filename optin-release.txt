@@ -1,0 +1,2 @@
+v0.1.0-alpha-dev
+- General stability and bug fixes, optimization
