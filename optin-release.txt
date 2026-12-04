@@ -1,3 +1,3 @@
-v0.1.05-alpha-dev
+v0.0.95-alpha-dev
 - General stability and bug fixes, optimization
 - Improved JSON Parsing
