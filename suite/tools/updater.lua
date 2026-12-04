@@ -39,7 +39,7 @@ local earlyAccess = false
 local localHead = nil
 local remoteHead = nil
 local behindCount = 0
-local localRelease = { version = "v0.0.8-alpha-dev", notes = {} }
+local localRelease = { version = "v0.0.9-alpha-dev", notes = {} }
 local remoteRelease = nil
 local diffFiles = {}       -- { { path, kind, selected } }
 local hasLocalDirty = false
@@ -158,7 +158,13 @@ while true do
         local _, st = runGit(req.root, "-c core.fileMode=false status --porcelain", req.isWin, req.gitDir)
         statusOut = st
       end
-      local rOk, rel = runGit(req.root, "show FETCH_HEAD:release.txt", req.isWin, req.gitDir)
+      local rOk, rel
+      if req.earlyAccess then
+        rOk, rel = runGit(req.root, "show FETCH_HEAD:optin-release.txt", req.isWin, req.gitDir)
+      end
+      if not rOk then
+        rOk, rel = runGit(req.root, "show FETCH_HEAD:release.txt", req.isWin, req.gitDir)
+      end
       if rOk then remoteReleaseOut = rel end
     end
   elseif ok and req.kind == "pull" then
@@ -241,18 +247,24 @@ function Updater.parseRelease(text)
   return { version = version, notes = notes }
 end
 
-local function readLocalRelease()
+local function readReleaseFile(filename)
   local text = nil
   if love and love.filesystem and love.filesystem.read then
-    text = love.filesystem.read("release.txt")
+    text = love.filesystem.read(filename)
   end
   if not text then
     local root = repoRoot()
     if root then
-      local f = io.open(root .. "/release.txt", "rb")
+      local f = io.open(root .. "/" .. filename, "rb")
       if f then text = f:read("*a"); f:close() end
     end
   end
+  return text
+end
+
+local function readLocalRelease()
+  local text = earlyAccess and readReleaseFile("optin-release.txt") or nil
+  if not text then text = readReleaseFile("release.txt") end
   local parsed = Updater.parseRelease(text)
   if parsed then localRelease = parsed end
   return localRelease
@@ -323,7 +335,7 @@ local function toastCurrentVersion()
   if earlyAccess then
     shell.toast(EXPERIMENTAL_WARNING, 6, "warn")
   else
-    local ver = (localRelease and localRelease.version) or "v0.0.8-alpha-dev"
+    local ver = (localRelease and localRelease.version) or "v0.0.9-alpha-dev"
     shell.toast("Monolith " .. ver, 4, "info")
   end
 end
@@ -361,6 +373,7 @@ function Updater.setEarlyAccess(on, quiet)
   remoteRelease = nil
   behindCount = 0
   state = "idle"
+  readLocalRelease()
   if on then
     statusMsg = "Early Access [shell] enabled. Click 'Check Updates' to compare with shell."
     addLog("Switched to Early Access updater (branch: shell).")
@@ -465,6 +478,7 @@ local function startGitJob(kind, gitArgs, opts)
       files = opts.files,
       repoUrl = Updater.REPO_URL,
       branch = Updater.BRANCH,
+      earlyAccess = earlyAccess,
       isWin = isWin,
     })
     activeJob = { kind = kind, thread = thread, reqCh = reqCh, resCh = resCh, id = nextReqId }
@@ -663,9 +677,10 @@ function Updater.draw(x, y, w, h)
   d.text(repoTxt, x + w - pad - glue.textWidth(repoTxt), cy, earlyAccess and T.warn or T.dim)
   cy = cy + lh + 8
 
-  local shownRel = (not earlyAccess) and (remoteRelease or localRelease) or nil
+  local hasNewerRemote = remoteRelease and behindCount > 0
+  local shownRel = hasNewerRemote and remoteRelease or localRelease
   local noteCount = shownRel and math.min(2, #(shownRel.notes or {})) or 0
-  local cardLines = 2 + (earlyAccess and 1 or (1 + noteCount))
+  local cardLines = 2 + (earlyAccess and 1 or 0) + (1 + noteCount)
   local cardH = lh * cardLines + 18 + (cardLines - 1) * 3
   d.rect(x + pad, cy, innerW, cardH, T.panel)
   d.frame(x + pad, cy, innerW, cardH, earlyAccess and T.warn or T.border, 1)
@@ -677,20 +692,19 @@ function Updater.draw(x, y, w, h)
   if earlyAccess then
     d.text("DEV MODE: " .. EXPERIMENTAL_WARNING:sub(1, 88), x + pad + 10, ly, T.warn)
     ly = ly + lh + 3
-  else
-    local lVer = (localRelease and localRelease.version) or "unknown"
-    local rVer = remoteRelease and remoteRelease.version or nil
-    local relLine = rVer and rVer ~= lVer
-      and ("Release: %s  ->  Latest: %s"):format(lVer, rVer)
-      or ("Release: %s"):format(lVer)
-    d.text(relLine, x + pad + 10, ly, T.ok)
+  end
+  local lVer = (localRelease and localRelease.version) or "unknown"
+  local rVer = remoteRelease and remoteRelease.version or nil
+  local relLine = (hasNewerRemote and rVer and rVer ~= lVer)
+    and ("Release: %s  ->  Latest: %s"):format(lVer, rVer)
+    or ("Release: %s"):format(lVer)
+  d.text(relLine, x + pad + 10, ly, T.ok)
+  ly = ly + lh + 3
+  for i = 1, noteCount do
+    local note = shownRel.notes[i]
+    if #note > 94 then note = note:sub(1, 91) .. "..." end
+    d.text("  " .. note, x + pad + 10, ly, T.dim)
     ly = ly + lh + 3
-    for i = 1, noteCount do
-      local note = shownRel.notes[i]
-      if #note > 94 then note = note:sub(1, 91) .. "..." end
-      d.text("  " .. note, x + pad + 10, ly, T.dim)
-      ly = ly + lh + 3
-    end
   end
 
   local verLine = ("Local HEAD: %s    Remote %s: %s"):format(

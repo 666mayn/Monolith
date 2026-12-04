@@ -10,6 +10,7 @@ os.execute(("rm -rf %s && mkdir -p %s/my_projects/demo %s/tools/custom %s/suite 
 local function put(rel, text) local f = assert(io.open(ROOT .. "/" .. rel, "wb")); f:write(text); f:close() end
 put("main.lua", "-- monolith root\n")
 put("release.txt", "v0.0.8-alpha-dev\n- Live hot reload\n- Pop-out windows\n")
+put("optin-release.txt", "v0.1.0-alpha-dev\n- General stability and bug fixes, optimization\n")
 put("suite/shell.lua", "-- shell\n")
 put("tools/profile_gc.lua", "-- gc\n")
 put("tools/custom/helper.lua", "return 1\n")
@@ -195,6 +196,8 @@ eq("updater: reference_screenshots excluded from dirty", ignoredDirty, false)
 Updater.setEarlyAccess(true)
 eq("updater: early access sets branch to shell", Updater.BRANCH, "shell")
 eq("updater: isEarlyAccess true", Updater.isEarlyAccess(), true)
+eq("updater: early access loads optin-release.txt", Updater.getState().localRelease and Updater.getState().localRelease.version, "v0.1.0-alpha-dev")
+eq("updater: early access loads optin-release.txt notes", Updater.getState().localRelease and Updater.getState().localRelease.notes[1], "- General stability and bug fixes, optimization")
 eq("updater: early access toasts experimental warning",
   toasts[#toasts] and toasts[#toasts].msg,
   "You are on an experimental version of Monolith installed from the development branch of the repo, use with caution. Check README for more information...")
@@ -225,6 +228,7 @@ do
   os.execute(("cd %s && git init -q -b main && git config user.email t@t && git config user.name t && git add . && git commit -q -m main"):format(remoteRepo))
   os.execute(("cd %s && git checkout -q -b shell"):format(remoteRepo))
   rput("release.txt", "v0.0.10-shell\n- Shell experimental\n")
+  rput("optin-release.txt", "v0.1.0-alpha-dev\n- General stability and bug fixes, optimization\n")
   rput("suite/shell.lua", "-- experimental shell\n")
   os.execute(("cd %s && git add . && git commit -q -m shell"):format(remoteRepo))
 
@@ -288,7 +292,7 @@ do
   local stShell = Updater.getState()
   eq("nogit: shell branch used", stShell.branch, "shell")
   eq("nogit: shell state is available", stShell.state, "available")
-  eq("nogit: shell remoteRelease parsed", stShell.remoteRelease and stShell.remoteRelease.version, "v0.0.10-shell")
+  eq("nogit: shell remoteRelease parsed from optin-release.txt", stShell.remoteRelease and stShell.remoteRelease.version, "v0.1.0-alpha-dev")
 
   Updater.answerCustomBuild(false)
   Updater.pullAndRestart()
