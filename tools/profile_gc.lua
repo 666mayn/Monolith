@@ -176,7 +176,6 @@ end
 print("\n-- running game with console output")
 local FAKE = "/tmp/monolith_profile_fake_love.sh"
 local function fakeLove(body) local f = assert(io.open(FAKE, "wb")); f:write("#!/bin/sh\n" .. body .. "\n"); f:close(); os.execute("chmod +x " .. FAKE) end
-local Code = require("suite.tools.code")
 local function runningGame(label, body, n)
   fakeLove(body)
   arg = { [-1] = FAKE, [0] = "." }
@@ -236,7 +235,7 @@ do
   local l0 = live(); local t0 = os.clock(); collectgarbage("stop")
   local ids, allocated, blockStart = { "code", "map", "ui", "build" }, 0, kb()
   for n = 1, N do
-    if n % 250 == 1 then silently(Shell.switch, ids[(n // 250) % 4 + 1]) end
+    if n % 250 == 1 then silently(Shell.switch, ids[math.floor(n / 250) % 4 + 1]) end
     if n % 5 == 0 then Shell.textinput(string.char(97 + n % 26)) end
     frame()
     if n % 100 == 0 then                                  -- count this block's allocations, then collect
@@ -250,7 +249,6 @@ do
 end
 WaveBG.setLevel(savedLevel)
 
-if arg_where or (... == "where") then end
 if WHERE then
   for _, id in ipairs({ "code", "map", "build", "ui" }) do
     Shell.switch(id); for _ = 1, 30 do frame() end

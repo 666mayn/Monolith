@@ -121,6 +121,24 @@ eq("installer: g3d-map-editor flagged isBuiltin", maynItems[2] and maynItems[2].
 eq("installer: builtin g3d-map-editor isInstalled", ToolInstaller.isInstalled(maynItems[2]), true)
 eq("installer: TileBrush not installed", ToolInstaller.isInstalled(maynItems[3]), false)
 
+-- escaped quotes / newlines in descriptions survive (they used to be cut at the first \")
+local escItems = ToolInstaller.parseGitHubReposJson('[{"name":"Quoty","html_url":"https://github.com/666mayn/Quoty","clone_url":"https://github.com/666mayn/Quoty.git","description":"say \\"hi\\"\\nthere {braces}"}]')
+eq("installer: json description keeps escaped quotes", escItems[1] and escItems[1].description, 'say "hi" there {braces}')
+-- null description falls back, non-github html_url and API error objects are ignored
+local nullDesc = ToolInstaller.parseGitHubReposJson('[{"name":"NoDesc","html_url":"https://github.com/666mayn/NoDesc","clone_url":"https://github.com/666mayn/NoDesc.git","description":null},{"name":"Evil","html_url":"https://example.com/x","clone_url":"https://example.com/x.git"}]')
+eq("installer: json null description -> default text", nullDesc[1] and nullDesc[1].description, "Backported Monolith tool by 666mayn")
+eq("installer: json non-github html_url skipped", #nullDesc, 1)
+eq("installer: json rate-limit object -> empty", #ToolInstaller.parseGitHubReposJson('{"message":"API rate limit exceeded"}'), 0)
+eq("installer: json garbage -> empty", #ToolInstaller.parseGitHubReposJson("<html>nope"), 0)
+
+-- awesome-list separators: ASCII + UTF-8 dashes are removed whole, other UTF-8 lead bytes are untouched
+local sepItems = ToolInstaller.parseAwesomeReadme("## Misc\n* [A](https://github.com/o/a) \226\128\147 En dash desc\n* [B](https://github.com/o/b) \226\128\148 Em dash desc\n* [C](https://github.com/o/c) \226\134\146 Arrow desc\n* [D](https://github.com/o/d): colon desc\n* [E](https://github.com/o/e) \226\128\166 Ellipsis desc\n")
+eq("installer: en dash stripped", sepItems[1] and sepItems[1].description, "En dash desc")
+eq("installer: em dash stripped", sepItems[2] and sepItems[2].description, "Em dash desc")
+eq("installer: arrow kept intact (valid UTF-8)", sepItems[3] and sepItems[3].description, "\226\134\146 Arrow desc")
+eq("installer: colon stripped", sepItems[4] and sepItems[4].description, "colon desc")
+eq("installer: ellipsis kept intact (valid UTF-8)", sepItems[5] and sepItems[5].description, "\226\128\166 Ellipsis desc")
+
 local poppedOut = nil
 ToolInstaller.load({ toast = function() end, back = function() end, popOut = function(id) poppedOut = id; return true end })
 eq("installer: openUpdater pops out updater", ToolInstaller.openUpdater(), true)

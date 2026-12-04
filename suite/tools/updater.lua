@@ -600,12 +600,19 @@ function Updater.load(sh)
   readLocalRelease()
 end
 
+-- Quotes a filesystem path for io.popen / os.execute. POSIX shells expand $ and backticks inside double
+-- quotes, so paths are single-quoted there; cmd.exe only understands double quotes.
+local function quotePath(p)
+  if package.config:sub(1, 1) == "\\" then return '"' .. p:gsub('"', '\\"') .. '"' end
+  return "'" .. p:gsub("'", "'\\''") .. "'"
+end
+
 function Updater.enter(sh)
   shell = sh or shell
   readLocalRelease()
   local root = repoRoot()
   if root and hasGitRepo(root) and not localHead then
-    local f = io.popen('git -C "' .. root .. '" rev-parse --short HEAD 2>/dev/null')
+    local f = io.popen("git -C " .. quotePath(root) .. " rev-parse --short HEAD 2>/dev/null")
     if f then
       local out = f:read("*l")
       f:close()

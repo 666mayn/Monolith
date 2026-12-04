@@ -2,6 +2,7 @@ local glue = require("suite.glue")
 local Template = require("suite.tool_suite_template")
 local ToolGrabber = require("suite.tool_grabber")
 local restarter = require("suite.restarter")
+local Json = require("ai.json")
 
 local ToolInstaller = {
   id = "tool_installer",
@@ -110,6 +111,24 @@ while true do
 end
 ]]
 
+-- Drops the " - " / " : " / " – " / " — " that separates a title from its description in a README list
+-- item. En/em dashes are multi-byte UTF-8, so they are matched as whole strings: putting them inside a
+-- Lua character class ("[%s%-–—]") would match their individual bytes and leave invalid UTF-8 behind
+-- when a description starts with another character that shares a lead byte (e.g. "→", "…", "’").
+local SEPARATORS = { "-", ":", "\226\128\147", "\226\128\148" }
+local function stripLeadingSeparators(text)
+  text = text or ""
+  while true do
+    local before = text
+    text = text:gsub("^%s+", "")
+    for _, sep in ipairs(SEPARATORS) do
+      if text:sub(1, #sep) == sep then text = text:sub(#sep + 1) end
+    end
+    if text == before then break end
+  end
+  return (text:gsub("%s+$", ""))
+end
+
 function ToolInstaller.parseAwesomeReadme(md)
   if type(md) ~= "string" or md == "" then return {} end
   local out, seen = {}, {}
@@ -122,7 +141,7 @@ function ToolInstaller.parseAwesomeReadme(md)
       local name, url, rest = line:match("^%s*[%*%-]%s*%[([^%]]+)%]%((https?://github%.com/[^%s%)]+)%)%s*(.*)$")
       if name and url and not seen[url] and category ~= "Contents" and category ~= "Table of Contents" then
         seen[url] = true
-        local desc = (rest or ""):gsub("^[%s%-%–%—:]+", ""):match("^%s*(.-)%s*$")
+        local desc = stripLeadingSeparators(rest)
         local owner = url:match("github%.com/([^/]+)/") or "community"
         local id = Template.sanitizeId(name)
         if not Template.RESERVED_IDS[id] then
@@ -144,35 +163,34 @@ function ToolInstaller.parseAwesomeReadme(md)
   return out
 end
 
-local function unescapeJsonStr(s)
-  return (s or ""):gsub('\\"', '"'):gsub("\\\\", "\\"):gsub("\\/", "/"):gsub("\\n", " ")
-end
-
 function ToolInstaller.parseGitHubReposJson(jsonStr)
   if type(jsonStr) ~= "string" or jsonStr == "" then return {} end
+  local repos = Json.decode(jsonStr)
+  if type(repos) ~= "table" then return {} end   -- malformed, or an API error object such as a rate-limit message
   local out = {}
-  for obj in jsonStr:gmatch("%b{}") do
-    local name = obj:match('"name"%s*:%s*"([^"]+)"')
-    local htmlUrl = obj:match('"html_url"%s*:%s*"(https://github%.com/[^"]+)"')
-    local cloneUrl = obj:match('"clone_url"%s*:%s*"([^"]+)"')
-    local desc = obj:match('"description"%s*:%s*"((?:[^"\\]|\\.)*)"')
-      or obj:match('"description"%s*:%s*"([^"]*)"')
-    if name and htmlUrl and cloneUrl then
-      local id = Template.sanitizeId(name)
-      if not Template.RESERVED_IDS[id] then
-        out[#out + 1] = {
-          id = id,
-          title = name,
-          url = htmlUrl,
-          cloneUrl = cloneUrl,
-          author = "666mayn",
-          category = "666mayn",
-          description = (desc and desc ~= "") and unescapeJsonStr(desc) or "Backported Monolith tool by 666mayn",
-          source = "666mayn",
-          defaultTag = "tested",
-          isBuiltin = BUILTIN_IDS[id] == true,
-          isMonolith = MONOLITH_IDS[id] == true,
-        }
+  for _, repo in ipairs(repos) do
+    if type(repo) == "table" then
+      local name, htmlUrl, cloneUrl = repo.name, repo.html_url, repo.clone_url
+      if type(name) == "string" and name ~= ""
+        and type(htmlUrl) == "string" and htmlUrl:find("^https://github%.com/")
+        and type(cloneUrl) == "string" and cloneUrl ~= "" then
+        local id = Template.sanitizeId(name)
+        if not Template.RESERVED_IDS[id] then
+          local desc = type(repo.description) == "string" and repo.description:gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
+          out[#out + 1] = {
+            id = id,
+            title = name,
+            url = htmlUrl,
+            cloneUrl = cloneUrl,
+            author = "666mayn",
+            category = "666mayn",
+            description = desc ~= "" and desc or "Backported Monolith tool by 666mayn",
+            source = "666mayn",
+            defaultTag = "tested",
+            isBuiltin = BUILTIN_IDS[id] == true,
+            isMonolith = MONOLITH_IDS[id] == true,
+          }
+        end
       end
     end
   end

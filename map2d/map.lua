@@ -471,7 +471,9 @@ local function ensureDir(full)
   local f = io.open(dir .. "/.mapdir_probe", "wb")
   if f then f:close(); os.remove(dir .. "/.mapdir_probe"); return end   -- already exists
   local win = package.config:sub(1, 1) == "\\"
-  pcall(os.execute, win and ('mkdir "' .. dir:gsub("/", "\\") .. '" >nul 2>nul') or ('mkdir -p "' .. dir .. '"'))
+  -- POSIX: single quotes (double quotes would still expand $ and backticks in the path)
+  pcall(os.execute, win and ('mkdir "' .. dir:gsub("/", "\\") .. '" >nul 2>nul')
+    or ("mkdir -p '" .. dir:gsub("'", "'\\''") .. "'"))
 end
 
 local function plainWrite(full, str)
