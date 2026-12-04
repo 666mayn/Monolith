@@ -36,9 +36,9 @@ love = {
   filesystem = {
     getSource = function() return "." end, getSaveDirectory = function() return SAVE end,
     getInfo = function(p)
+      if isDir(p) then return { type = "directory" } end
       local f = io.open(p, "rb"); if f then f:close(); return { type = "file", modtime = 1 } end
       f = io.open(SAVE .. "/" .. p, "rb"); if f then f:close(); return { type = "file", modtime = 1 } end
-      if isDir(p) then return { type = "directory" } end
     end,
     read = function(p) local f = io.open(p, "rb") or io.open(SAVE .. "/" .. p, "rb"); if not f then return nil end local s = f:read("a"); f:close(); return s end,
     write = function(p, s) local f = io.open(SAVE .. "/" .. p, "wb"); if not f then return false end f:write(s); f:close(); return true end,
@@ -161,6 +161,20 @@ print = noop
 UI_TOOL.leave()
 print = realprint
 ok("leaving the tool does not throw", true)
+
+do
+  print = noop
+  local opened = glue.setProject("demo_project")
+  UI_TOOL.reload()
+  print = realprint
+  ok("demo_project opens", opened ~= nil)
+  ok("UI tool boots demo_project ultimate_ui (passes module name to loader)", UI_TOOL.fullscreen == true)
+  if not UI_TOOL.fullscreen then print(UI_TOOL.status()) end
+  print = noop
+  UI_TOOL.leave()
+  glue.setProject(nil)
+  print = realprint
+end
 
 print(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

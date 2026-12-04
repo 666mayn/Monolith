@@ -181,7 +181,7 @@ local function installProjectLoader()
     for _, rel in ipairs(candidates) do
       local src = glue.fs and glue.fs.read and glue.fs.read(rel)
       if type(src) == "string" then
-        return function() return compileLua(src, rel)() end
+        return function(...) return compileLua(src, rel)(...) end
       end
     end
     return nil
