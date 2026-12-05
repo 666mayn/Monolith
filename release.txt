@@ -1,2 +1,2 @@
-v0.0.9-alpha-dev
-- see: readme for full patch notes
+v0.0.91-alpha-dev
+- Stable Updater Patch
