@@ -1,3 +1,5 @@
-v0.0.95-alpha-dev
+v0.0.96-alpha-dev
 - General stability and bug fixes, optimization
 - Improved JSON Parsing
+- Improved AI Tool
+- Added Issue Reporter
