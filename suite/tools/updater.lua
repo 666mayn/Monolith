@@ -587,20 +587,11 @@ function Updater.pullAndRestart()
       return false
     end
     local allSelected = (#selected == #diffFiles)
-    local root = repoRoot()
-    if root and hasGitRepo(root) and allSelected and not hasLocalDirty and behindCount > 0 then
-      addLog("> git pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH)
-      return startGitJob("pull", "pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH, { installMode = "pull" })
-    end
     addLog(("> Installing %d selected file(s) from %s..."):format(#selected, Updater.BRANCH))
     return startGitJob("pull", "", { installMode = "checkout", files = selected, advanceHead = allSelected })
   end
-  if hasLocalDirty and behindCount > 0 then
-    addLog("> Advancing HEAD to " .. Updater.BRANCH .. "...")
-    return startGitJob("pull", "", { installMode = "checkout", files = {}, advanceHead = true })
-  end
-  addLog("> git pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH)
-  return startGitJob("pull", "pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH, { installMode = "pull" })
+  addLog("> Advancing HEAD to " .. Updater.BRANCH .. "...")
+  return startGitJob("pull", "", { installMode = "checkout", files = {}, advanceHead = true })
 end
 
 local function urlEncode(str)
