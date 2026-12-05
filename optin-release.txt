@@ -1,2 +1,5 @@
-v0.1.0-alpha-dev
+v0.0.96-alpha-dev
 - General stability and bug fixes, optimization
+- Improved JSON Parsing
+- Improved AI Tool
+- NEW: Main-->Shell-->Main Updating
