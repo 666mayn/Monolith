@@ -3,6 +3,8 @@ local restarter = require("suite.restarter")
 
 local EXPERIMENTAL_WARNING = "You are on an experimental version of Monolith installed from the development branch of the repo, use with caution. Check README for more information..."
 local OPTIONS_FILE = "monolith_updater_options.txt"
+local LOG_FILE = "monolith_updater.log"
+local LOG_MAX_BYTES = 262144
 
 local Updater = {
   id = "updater",
@@ -208,9 +210,24 @@ while true do
 end
 ]]
 
+local function persistLogLine(line)
+  if not (love and love.filesystem) then return end
+  local stamp = os.date("%Y-%m-%d %H:%M:%S")
+  local entry = ("[%s] %s\n"):format(stamp, line)
+  local info = love.filesystem.getInfo and love.filesystem.getInfo(LOG_FILE)
+  if info and (info.size or 0) > LOG_MAX_BYTES and love.filesystem.write then
+    love.filesystem.write(LOG_FILE, entry)
+  elseif love.filesystem.append then
+    love.filesystem.append(LOG_FILE, entry)
+  elseif love.filesystem.write then
+    love.filesystem.write(LOG_FILE, entry)
+  end
+end
+
 local function addLog(text)
   for line in tostring(text or ""):gmatch("[^\r\n]+") do
     logLines[#logLines + 1] = line
+    persistLogLine(line)
   end
   while #logLines > 200 do table.remove(logLines, 1) end
 end
@@ -589,6 +606,69 @@ function Updater.pullAndRestart()
   return startGitJob("pull", "pull --ff-only " .. Updater.REPO_URL .. " " .. Updater.BRANCH, { installMode = "pull" })
 end
 
+local function urlEncode(str)
+  return (tostring(str or ""):gsub("([^%w%-_%.~])", function(c)
+    return string.format("%%%02X", string.byte(c))
+  end))
+end
+
+local function sanitizeLog(text)
+  local out = tostring(text or "")
+  local root = repoRoot()
+  if root and root ~= "" then
+    out = out:gsub(root:gsub("([^%w])", "%%%1"), "<MONOLITH_ROOT>")
+  end
+  if love and love.filesystem and love.filesystem.getSaveDirectory then
+    local save = love.filesystem.getSaveDirectory()
+    if save and save ~= "" then
+      out = out:gsub(save:gsub("([^%w])", "%%%1"), "<SAVE_DIR>")
+    end
+  end
+  return out
+end
+
+function Updater.buildIssueUrl(reason)
+  local ver = (localRelease and localRelease.version) or "unknown"
+  local osName = (love and love.system and love.system.getOS and love.system.getOS()) or "unknown"
+  local title = reason and reason ~= ""
+    and ("[Updater] %s (%s / %s)"):format(reason, ver, Updater.BRANCH)
+    or ("[Updater Report] %s (%s / %s)"):format(ver, Updater.BRANCH, osName)
+  local tail = {}
+  local startIdx = math.max(1, #logLines - 24)
+  for i = startIdx, #logLines do
+    tail[#tail + 1] = sanitizeLog(logLines[i])
+  end
+  local logBlock = #tail > 0 and table.concat(tail, "\n") or "(no log entries)"
+  if #logBlock > 1200 then logBlock = "..." .. logBlock:sub(-1197) end
+  local body = table.concat({
+    "**Monolith Version:** " .. ver,
+    "**Branch:** " .. Updater.BRANCH .. (earlyAccess and " (early access)" or ""),
+    "**OS:** " .. osName,
+    "**HEAD:** " .. (localHead or "(unknown)") .. " -> " .. (remoteHead or "(not checked)") .. (" (%d behind)"):format(behindCount or 0),
+    "**Status:** " .. sanitizeLog(statusMsg),
+    "",
+    "**Updater Log:**",
+    "```",
+    logBlock,
+    "```",
+  }, "\n")
+  return ("https://github.com/%s/issues/new?title=%s&body=%s"):format(
+    Updater.REPO, urlEncode(title), urlEncode(body))
+end
+
+function Updater.reportIssue(reason)
+  local url = Updater.buildIssueUrl(reason)
+  addLog("> Opening GitHub issue report...")
+  if love and love.system and love.system.openURL then
+    local ok = love.system.openURL(url)
+    if shell then
+      shell.toast(ok ~= false and "Opening GitHub issue report..." or "Could not open browser", 3, ok ~= false and "info" or "error")
+    end
+    return ok ~= false, url
+  end
+  return false, url
+end
+
 function Updater.restartOnly()
   addLog("> Launching suite/restarter.lua...")
   return applyRestart()
@@ -749,6 +829,7 @@ function Updater.draw(x, y, w, h)
   local specs = {
     { label = "Check Updates (C)", run = Updater.check },
     { label = "Restart Only (R)",  run = Updater.restartOnly },
+    { label = "Report Issue (G)",  run = function() Updater.reportIssue() end, warn = (state == "error") },
     { label = "Close (Esc)",       run = function() if shell then shell.back() end end },
   }
   local bx, bh = x + pad, lh + 10
@@ -757,8 +838,8 @@ function Updater.draw(x, y, w, h)
     local r = { bx, cy, bw, bh }
     local hot = inRect(r, mx, my)
     d.rect(r[1], r[2], r[3], r[4], hot and T.selected or T.panel)
-    d.frame(r[1], r[2], r[3], r[4], T.border, 1)
-    d.text(spec.label, r[1] + 9, r[2] + 5, T.text)
+    d.frame(r[1], r[2], r[3], r[4], spec.warn and T.err or T.border, 1)
+    d.text(spec.label, r[1] + 9, r[2] + 5, spec.warn and T.err or T.text)
     buttons[#buttons + 1] = { rect = r, run = spec.run }
     bx = bx + bw + 8
   end
@@ -864,6 +945,7 @@ function Updater.keypressed(key, _, isrepeat, mods)
   if key == "c" then Updater.check()
   elseif key == "u" then Updater.pullAndRestart()
   elseif key == "r" then Updater.restartOnly()
+  elseif key == "g" then Updater.reportIssue()
   elseif key == "e" then Updater.setEarlyAccess(not earlyAccess)
   elseif key == "escape" then if shell then shell.back() end end
 end

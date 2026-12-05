@@ -4,7 +4,7 @@ local themes  = require("suite.themes")
 local WaveBG  = require("suite.wavebg")
 local code    = require("code")
 local Chunker = require("ai.chunker")
-local Ollama  = require("ai.ollama")
+local Backend = require("ai.backend")
 
 local Lexer = code.Lexer
 local View  = code.View
@@ -15,14 +15,14 @@ AI.window = { width = 1180, height = 740 }
 local SETTINGS = "monolith_ai.txt"
 local shell
 
-local cfg = { url = Ollama.DEFAULT_URL, model = Ollama.DEFAULT_MODEL, timeout = 60 }
+local cfg = { backend = "auto", url = Backend.DEFAULT_URL, model = Backend.DEFAULT_MODEL, timeout = Backend.DEFAULT_TIMEOUT }
 local models = {}
 local connState = "idle"   -- "idle" | "checking" | "online" | "offline"
 local connInfo  = "Not checked"
 local busy      = false
 local reqId     = 0
 local pendingId = nil
-local ctxState  = Ollama.newState()
+local ctxState  = Backend.newState()
 local thread, reqCh, resCh
 local auditJob  = nil      -- { file, src, model, queue = {...}, idx = 1, entries = {} }
 
@@ -33,11 +33,11 @@ local chunks        = {}
 local problems      = {}
 local selChunkIdx   = 1
 local checkedChunks = {}   -- idx -> true (multi-function checkbox selection)
-local LINE_LIMIT    = Ollama.DEFAULT_LINE_LIMIT
+local LINE_LIMIT    = Backend.DEFAULT_LINE_LIMIT
 
 local promptText   = "Explain what this function does and flag any bugs."
 local promptFocus  = false
-local lastResult   = nil   -- Ollama.askFunction result
+local lastResult   = nil   -- Backend.askFunction result
 local fnScroll     = 0
 local replyScroll  = 0
 local fileScroll   = 0
@@ -54,14 +54,19 @@ local function loadSettings()
     return love.filesystem.getInfo(SETTINGS) and love.filesystem.read(SETTINGS)
   end)
   if not ok or type(text) ~= "string" then return end
+  local b = text:match("backend=([^\r\n]+)")
   local u = text:match("url=([^\r\n]+)")
   local m = text:match("model=([^\r\n]+)")
+  if b and b ~= "" then cfg.backend = b end
   if u and u ~= "" then cfg.url = u end
   if m and m ~= "" then cfg.model = m end
 end
 
 local function saveSettings()
-  local body = ("url=%s\nmodel=%s\n"):format(cfg.url or Ollama.DEFAULT_URL, cfg.model or Ollama.DEFAULT_MODEL)
+  local body = ("backend=%s\nurl=%s\nmodel=%s\n"):format(
+    cfg.backend or "auto",
+    cfg.url or Backend.DEFAULT_URL,
+    cfg.model or Backend.DEFAULT_MODEL)
   pcall(love.filesystem.write, SETTINGS, body)
 end
 
@@ -81,7 +86,7 @@ local function dispatch(op, payload)
     return nil
   end
   reqId = reqId + 1
-  local msg = { id = reqId, op = op, cfg = { url = cfg.url, model = cfg.model, timeout = cfg.timeout } }
+  local msg = { id = reqId, op = op, cfg = { backend = cfg.backend, url = cfg.url, model = cfg.model, timeout = cfg.timeout } }
   for k, v in pairs(payload or {}) do msg[k] = v end
   reqCh:push(msg)
   return reqId
@@ -91,7 +96,8 @@ local function refreshModels()
   if busy then return end
   connState = "checking"
   connInfo  = "Connecting..."
-  pendingId = dispatch("listModels")
+  local op = (cfg.backend == "auto") and "probeBackends" or "listModels"
+  pendingId = dispatch(op)
 end
 
 local SKIP_DIRS = { [".git"] = true, build = true, exports = true }
@@ -249,7 +255,7 @@ end
 
 local function clearContext()
   auditJob = nil
-  Ollama.clearContext(ctxState)
+  Backend.clearContext(ctxState)
   lastResult = nil
   replyScroll = 0
   shell.toast("Context cleared", 1.5, "info")
@@ -289,10 +295,10 @@ local function startAudit()
     return shell.toast("Open a project first (Ctrl+Shift+O)", 3, "error")
   end
   if not cfg.model or cfg.model == "" or cfg.model == "none" then
-    return shell.toast("No model selected — ping Ollama (T) or set model (Shift+M)", 3.5, "error")
+    return shell.toast("No model selected — ping backend (T) or set model (Shift+M)", 3.5, "error")
   end
   if busy or auditJob then
-    return shell.toast("Ollama is still running...", 2, "info")
+    return shell.toast("AI is still running...", 2, "info")
   end
   if not path or #chunks == 0 then
     return shell.toast("Select a Lua file with functions first", 3, "error")
@@ -333,10 +339,10 @@ local function sendPrompt(overrideInstruction)
     return shell.toast("Open a project first (Ctrl+Shift+O)", 3, "error")
   end
   if not cfg.model or cfg.model == "" or cfg.model == "none" then
-    return shell.toast("No model selected — ping Ollama (T) or set model (Shift+M)", 3.5, "error")
+    return shell.toast("No model selected — ping backend (T) or set model (Shift+M)", 3.5, "error")
   end
   if busy then
-    return shell.toast("Ollama is still generating...", 2, "info")
+    return shell.toast("AI is still generating...", 2, "info")
   end
   local selRanges, totalLines, checkedCount = activeSelection()
   if #selRanges == 0 then
@@ -378,7 +384,7 @@ local function applyPatch()
     return shell.toast("Save unsaved work in " .. table.concat(unsaved, ", ") .. " first", 4, "error")
   end
 
-  local patched, err = Ollama.applyPatch(fileSrc, lastResult.range, lastResult.code, path)
+  local patched, err = Backend.applyPatch(fileSrc, lastResult.range, lastResult.code, path)
   if not patched then
     return shell.toast("Patch rejected: " .. tostring(err), 5, "error")
   end
@@ -398,15 +404,42 @@ local function applyPatch()
   shell.callTool("code", "open", path)
 end
 
+local function backendLabel()
+  if cfg.backend == "auto" then return "Auto" end
+  local b = Backend.backendById(cfg.backend)
+  return b and b.name or cfg.backend
+end
+
+local function cycleBackend()
+  local list = { { id = "auto", name = "Auto", url = cfg.url } }
+  for _, b in ipairs(Backend.BACKENDS) do list[#list + 1] = b end
+  local idx = 1
+  for i, b in ipairs(list) do
+    if b.id == cfg.backend then idx = (i % #list) + 1; break end
+  end
+  local nxt = list[idx]
+  cfg.backend = nxt.id
+  if nxt.id ~= "auto" then cfg.url = nxt.url end
+  saveSettings()
+  shell.toast("Backend: " .. nxt.name, 2, "info")
+  refreshModels()
+end
+
 local function editUrl()
   shell.prompt{
-    label = "Local Ollama HTTP URL",
+    label = "Local AI HTTP URL (e.g. http://127.0.0.1:11434 or :1337/v1)",
     text  = cfg.url,
     selectAll = true,
     onSubmit = function(text)
       text = (text or ""):match("^%s*(.-)%s*$")
       if text == "" then return "keep" end
       cfg.url = text:gsub("/+$", "")
+      local port = cfg.url:match(":(%d+)")
+      if port then
+        for _, b in ipairs(Backend.BACKENDS) do
+          if b.url:match(":(%d+)") == port then cfg.backend = b.id; break end
+        end
+      end
       saveSettings()
       refreshModels()
     end,
@@ -415,7 +448,7 @@ end
 
 local function editModel()
   shell.prompt{
-    label = "Ollama model name (e.g. qwen2.5-coder:7b)",
+    label = "Model name (e.g. qwen2.5-coder:7b)",
     text  = cfg.model == "none" and "" or cfg.model,
     selectAll = true,
     onSubmit = function(text)
@@ -595,7 +628,7 @@ end
 
 function AI.projectChanged()
   lastResult = nil
-  Ollama.clearContext(ctxState)
+  Backend.clearContext(ctxState)
   rescanProject()
 end
 
@@ -610,12 +643,14 @@ function AI.update()
   while true do
     local msg = resCh:pop()
     if not msg then break end
-    if msg.op == "listModels" then
+    if msg.op == "listModels" or msg.op == "probeBackends" then
       local res = msg.result
       if res.ok then
         models = res.models or {}
+        if res.url and res.url ~= "" then cfg.url = res.url end
+        local bName = res.backend or Backend.detectBackend(cfg).name
         connState = "online"
-        connInfo  = ("Online (%d models)"):format(#models)
+        connInfo  = ("%s: Online (%d models)"):format(bName, #models)
         if #models > 0 then
           local found = false
           for _, m in ipairs(models) do if m == cfg.model then found = true; break end end
@@ -628,7 +663,7 @@ function AI.update()
     elseif msg.op == "askFunction" and msg.id == pendingId then
       busy = false
       local res = msg.result
-      Ollama.clearContext(ctxState)
+      Backend.clearContext(ctxState)
       if auditJob then
         local cur = auditJob.queue[auditJob.idx]
         auditJob.entries[#auditJob.entries + 1] = {
@@ -657,8 +692,8 @@ function AI.update()
         else
           local job = auditJob
           auditJob = nil
-          local outPath = Ollama.auditPath(job.file)
-          local report  = Ollama.formatAuditReport(job.file, job.model, job.entries)
+          local outPath = Backend.auditPath(job.file)
+          local report  = Backend.formatAuditReport(job.file, job.model, job.entries)
           local okW, werr
           if isVirtualPath(job.file) then
             okW, werr = glue.fs.write(outPath, report)
@@ -726,6 +761,7 @@ function AI.keypressed(key, _, isrepeat, mods)
   elseif key == "space" and #chunks > 0 then toggleChunk(selChunkIdx)
   elseif key == "a" then applyPatch()
   elseif key == "t" then refreshModels()
+  elseif key == "k" then cycleBackend()
   elseif key == "u" then editUrl()
   elseif key == "m" then if mods.shift then editModel() else cycleModel() end
   elseif key == "r" or key == "f5" then rescanProject(); shell.toast("Rescanned project", 1.5)
@@ -746,6 +782,7 @@ function AI.wheelmoved(_, dy)
 end
 
 local ACTIONS = {
+  backend = cycleBackend,
   url     = editUrl,
   model   = cycleModel,
   test    = refreshModels,
@@ -802,7 +839,7 @@ function AI.draw(x, y, w, h)
   local topH = lh + 10
   d.rect(x, y, w, topH, { C.bar[1], C.bar[2], C.bar[3], 0.92 })
   d.rect(x, y + topH, w, 1, C.divider)
-  d.text("AI ASSISTANT  -  Single-Function Ollama Reviewer", cx, y + 5, C.text)
+  d.text("AI ASSISTANT  -  Single-Function Reviewer", cx, y + 5, C.text)
 
   local badgeColor = connState == "online" and C.ok or (connState == "checking" and C.warn or C.err)
   local statusTxt  = busy and "Thinking..." or connInfo
@@ -814,9 +851,10 @@ function AI.draw(x, y, w, h)
   local bh = lh + 8
   local bx = cx
   local topBtns = {
-    { "url",   "URL: " .. cfg.url .. "  (U)" },
-    { "model", "Model: " .. cfg.model .. "  (M)" },
-    { "test",  "Ping / Models  (T)" },
+    { "backend", "Backend: " .. backendLabel() .. "  (K)" },
+    { "url",     "URL: " .. cfg.url .. "  (U)" },
+    { "model",   "Model: " .. cfg.model .. "  (M)" },
+    { "test",    "Ping / Models  (T)" },
   }
   for _, spec in ipairs(topBtns) do
     local bw = glue.textWidth(spec[2]) + 18
@@ -1022,7 +1060,7 @@ function AI.draw(x, y, w, h)
   d.text(replyHeader, rightX + 10, ry + 4, (lastResult and not lastResult.ok) and C.err or C.dim)
 
   local bodyText = ""
-  if busy then bodyText = "Waiting for local Ollama response..."
+  if busy then bodyText = "Waiting for local AI response..."
   elseif lastResult then bodyText = lastResult.ok and lastResult.reply or tostring(lastResult.error)
   else bodyText = "Select a function on the left, enter a prompt (press / or click the box), and press Enter." end
 

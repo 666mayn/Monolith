@@ -53,6 +53,7 @@ love = {
       local s = f:read("*a"); f:close(); return s
     end,
     write = function(p, text) savedFiles[p] = text; return true end,
+    append = function(p, text) savedFiles[p] = (savedFiles[p] or "") .. text; return true end,
   },
 }
 
@@ -305,6 +306,17 @@ do
   Updater.REPO_URL = origUrl
   Updater.setEarlyAccess(false, true)
   os.execute(("rm -rf %s"):format(remoteRepo))
+end
+
+do
+  ok("updater: persistent log written", type(savedFiles["monolith_updater.log"]) == "string" and #savedFiles["monolith_updater.log"] > 0)
+  local openedUrl
+  love.system.openURL = function(u) openedUrl = u; return true end
+  local okOpen, url = Updater.reportIssue("pull failed")
+  ok("updater: reportIssue opens URL", okOpen == true and type(openedUrl) == "string")
+  ok("updater: issue URL targets GitHub repo", url:find("https://github.com/666mayn/Monolith/issues/new?", 1, true) == 1)
+  ok("updater: issue URL includes version", url:find(Updater.getState().localRelease.version, 1, true) ~= nil)
+  ok("updater: issue URL does not leak ROOT path", url:find("monolith_dev_updater_test", 1, true) == nil)
 end
 
 os.execute(("rm -rf %s"):format(ROOT))
