@@ -16,7 +16,7 @@ local Updater = {
   BRANCH = "main",
   EARLY_ACCESS_BRANCH = "shell",
   EXPERIMENTAL_WARNING = EXPERIMENTAL_WARNING,
-  IGNORED_PREFIXES = { "reference_screenshots/" },
+  IGNORED_PREFIXES = { "reference_screenshots/", "my_projects/", "exports/", "save/" },
 }
 
 local T = {
