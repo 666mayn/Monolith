@@ -1,0 +1,23 @@
+Monolith AI File Audit: ai_tests/ai_error_tester.lua
+Model: qwen3.8-27b:2  |  Functions: 4  |  Date: 2026-12-05 00:59:30
+Context policy: single-function isolation (context cleared after every function)
+
+================================================================
+[1/4] Tester.update_patrol_and_aggro (lines 3-48)
+----------------------------------------------------------------
+ERROR: Ollama unreachable: timeout
+
+================================================================
+[2/4] Tester.process_wave_drops (lines 50-78)
+----------------------------------------------------------------
+ERROR: Ollama unreachable: timeout
+
+================================================================
+[3/4] Tester.resolve_combat_hit (lines 80-108)
+----------------------------------------------------------------
+ERROR: Ollama unreachable: timeout
+
+================================================================
+[4/4] Tester.apply_status_effects (lines 110-134)
+----------------------------------------------------------------
+ERROR: Ollama unreachable: timeout

@@ -151,7 +151,7 @@ while true do
       end
       if req.noGit then
         runGit(req.root, "add -A", req.isWin, req.gitDir)
-        local _, wd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status --diff-filter=MD FETCH_HEAD", req.isWin, req.gitDir)
+        local _, wd = runGit(req.root, "-c core.fileMode=false diff --no-renames --name-status --diff-filter=AMD FETCH_HEAD", req.isWin, req.gitDir)
         workDiffOut = wd
         statusOut = ""
       else
@@ -180,13 +180,9 @@ while true do
         ok = cOk
         if cOut and cOut ~= "" then out = out .. "\n" .. cOut end
         if ok and req.advanceHead then
-          local hasHead = runGit(req.root, "rev-parse --verify -q HEAD", req.isWin, req.gitDir)
-          local canReset = not hasHead or runGit(req.root, "merge-base --is-ancestor HEAD FETCH_HEAD", req.isWin, req.gitDir)
-          if canReset then
-            local rOk, rOut = runGit(req.root, "reset -q --mixed FETCH_HEAD", req.isWin, req.gitDir)
-            if rOut and rOut ~= "" then out = out .. "\n" .. rOut end
-            if not rOk then ok = false end
-          end
+          local rOk, rOut = runGit(req.root, "reset -q --mixed FETCH_HEAD", req.isWin, req.gitDir)
+          if rOut and rOut ~= "" then out = out .. "\n" .. rOut end
+          if not rOk then ok = false end
         end
       end
     else
@@ -336,6 +332,7 @@ function Updater.classifyDiffs(remoteDiffOut, workDiffOut, statusOut)
       add(path, "missing")
     elseif rst == "D" then
       add(path, "deleted_remote")
+    elseif wst == "A" then
     elseif rst == "M" and not dirtyMap[path] then
       add(path, "outdated")
     else

@@ -301,6 +301,19 @@ do
   local fShell = assert(io.open(ROOT .. "/suite/shell.lua", "rb"))
   local gotShell = fShell:read("*a"); fShell:close()
   eq("nogit: installed suite/shell.lua from shell branch", gotShell, "-- experimental shell\n")
+  ok("nogit: optin-release.txt exists on shell", io.open(ROOT .. "/optin-release.txt", "rb") ~= nil)
+
+  Updater.setEarlyAccess(false, true)
+  eq("nogit: check main after shell starts", Updater.check(), true)
+  Updater.update(0.016)
+  eq("nogit: rollback from ask without selecting custom", Updater.pullAndRestart(), true)
+  Updater.update(0.016)
+  local fMain = assert(io.open(ROOT .. "/suite/shell.lua", "rb"))
+  local gotMain = fMain:read("*a"); fMain:close()
+  eq("nogit: reverted suite/shell.lua back to main", gotMain, "-- shell\n")
+  eq("nogit: deleted shell-only optin-release.txt on rollback", io.open(ROOT .. "/optin-release.txt", "rb"), nil)
+  local stAfter = Updater.getState()
+  eq("nogit: HEAD moved back to main", stAfter.localHead, stMain.remoteHead)
 
   love.thread = nil
   Updater.REPO_URL = origUrl
